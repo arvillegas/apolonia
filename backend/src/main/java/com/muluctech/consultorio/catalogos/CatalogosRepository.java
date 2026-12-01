@@ -1,0 +1,471 @@
+package com.muluctech.consultorio.catalogos;
+
+import com.muluctech.consultorio.catalogos.CatalogosDtos.*;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+import java.util.List;
+import java.util.NoSuchElementException;
+import java.util.UUID;
+
+@Repository
+public class CatalogosRepository {
+
+    private final JdbcClient jdbc;
+
+    public CatalogosRepository(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    // -------------------------------------------------------------------------
+    // 1. TRATAMIENTOS
+    // -------------------------------------------------------------------------
+    public List<TratamientoCatalogoDto> listarTratamientos(boolean incluirInactivos) {
+        String sql = """
+                SELECT id, codigo, nombre, categoria, descripcion, precio_base, duracion_estimada_min, activo
+                FROM catalogo_tratamientos
+                """ + (incluirInactivos ? "" : " WHERE activo = TRUE ") + """
+                ORDER BY activo DESC, categoria, nombre
+                """;
+        return jdbc.sql(sql)
+                .query((rs, rowNum) -> new TratamientoCatalogoDto(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("codigo"),
+                        rs.getString("nombre"),
+                        rs.getString("categoria"),
+                        rs.getString("descripcion"),
+                        rs.getBigDecimal("precio_base"),
+                        rs.getInt("duracion_estimada_min"),
+                        rs.getBoolean("activo")
+                ))
+                .list();
+    }
+
+    public TratamientoCatalogoDto crearTratamiento(TratamientoRequest req) {
+        UUID id = jdbc.sql("""
+                INSERT INTO catalogo_tratamientos (codigo, nombre, categoria, descripcion, precio_base, duracion_estimada_min)
+                VALUES (:codigo, :nombre, :categoria, :descripcion, :precioBase, :duracion)
+                RETURNING id
+                """)
+                .param("codigo", req.codigo().trim().toUpperCase())
+                .param("nombre", req.nombre().trim())
+                .param("categoria", req.categoria().trim())
+                .param("descripcion", blankToNull(req.descripcion()))
+                .param("precioBase", req.precioBase())
+                .param("duracion", req.duracionEstimadaMin())
+                .query(UUID.class)
+                .single();
+        return obtenerTratamiento(id);
+    }
+
+    public TratamientoCatalogoDto actualizarTratamiento(UUID id, TratamientoRequest req) {
+        int rows = jdbc.sql("""
+                UPDATE catalogo_tratamientos
+                SET codigo = :codigo,
+                    nombre = :nombre,
+                    categoria = :categoria,
+                    descripcion = :descripcion,
+                    precio_base = :precioBase,
+                    duracion_estimada_min = :duracion
+                WHERE id = :id
+                """)
+                .param("id", id)
+                .param("codigo", req.codigo().trim().toUpperCase())
+                .param("nombre", req.nombre().trim())
+                .param("categoria", req.categoria().trim())
+                .param("descripcion", blankToNull(req.descripcion()))
+                .param("precioBase", req.precioBase())
+                .param("duracion", req.duracionEstimadaMin())
+                .update();
+        if (rows == 0) throw new NoSuchElementException("Tratamiento no encontrado");
+        return obtenerTratamiento(id);
+    }
+
+    public void cambiarEstadoTratamiento(UUID id, boolean activo) {
+        int rows = jdbc.sql("UPDATE catalogo_tratamientos SET activo = :activo WHERE id = :id")
+                .param("id", id).param("activo", activo).update();
+        if (rows == 0) throw new NoSuchElementException("Tratamiento no encontrado");
+    }
+
+    private TratamientoCatalogoDto obtenerTratamiento(UUID id) {
+        return jdbc.sql("""
+                SELECT id, codigo, nombre, categoria, descripcion, precio_base, duracion_estimada_min, activo
+                FROM catalogo_tratamientos WHERE id = :id
+                """)
+                .param("id", id)
+                .query((rs, rowNum) -> new TratamientoCatalogoDto(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("codigo"),
+                        rs.getString("nombre"),
+                        rs.getString("categoria"),
+                        rs.getString("descripcion"),
+                        rs.getBigDecimal("precio_base"),
+                        rs.getInt("duracion_estimada_min"),
+                        rs.getBoolean("activo")
+                ))
+                .single();
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. CONSULTORIOS
+    // -------------------------------------------------------------------------
+    public List<ConsultorioCatalogoDto> listarConsultorios(boolean incluirInactivos) {
+        String sql = """
+                SELECT id, codigo, nombre, ubicacion, equipamiento, activo
+                FROM catalogo_consultorios
+                """ + (incluirInactivos ? "" : " WHERE activo = TRUE ") + """
+                ORDER BY activo DESC, codigo, nombre
+                """;
+        return jdbc.sql(sql)
+                .query((rs, rowNum) -> new ConsultorioCatalogoDto(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("codigo"),
+                        rs.getString("nombre"),
+                        rs.getString("ubicacion"),
+                        rs.getString("equipamiento"),
+                        rs.getBoolean("activo")
+                ))
+                .list();
+    }
+
+    public ConsultorioCatalogoDto crearConsultorio(ConsultorioRequest req) {
+        UUID id = jdbc.sql("""
+                INSERT INTO catalogo_consultorios (codigo, nombre, ubicacion, equipamiento)
+                VALUES (:codigo, :nombre, :ubicacion, :equipamiento)
+                RETURNING id
+                """)
+                .param("codigo", req.codigo().trim().toUpperCase())
+                .param("nombre", req.nombre().trim())
+                .param("ubicacion", blankToNull(req.ubicacion()))
+                .param("equipamiento", blankToNull(req.equipamiento()))
+                .query(UUID.class)
+                .single();
+        return obtenerConsultorio(id);
+    }
+
+    public ConsultorioCatalogoDto actualizarConsultorio(UUID id, ConsultorioRequest req) {
+        int rows = jdbc.sql("""
+                UPDATE catalogo_consultorios
+                SET codigo = :codigo,
+                    nombre = :nombre,
+                    ubicacion = :ubicacion,
+                    equipamiento = :equipamiento
+                WHERE id = :id
+                """)
+                .param("id", id)
+                .param("codigo", req.codigo().trim().toUpperCase())
+                .param("nombre", req.nombre().trim())
+                .param("ubicacion", blankToNull(req.ubicacion()))
+                .param("equipamiento", blankToNull(req.equipamiento()))
+                .update();
+        if (rows == 0) throw new NoSuchElementException("Consultorio no encontrado");
+        return obtenerConsultorio(id);
+    }
+
+    public void cambiarEstadoConsultorio(UUID id, boolean activo) {
+        int rows = jdbc.sql("UPDATE catalogo_consultorios SET activo = :activo WHERE id = :id")
+                .param("id", id).param("activo", activo).update();
+        if (rows == 0) throw new NoSuchElementException("Consultorio no encontrado");
+    }
+
+    private ConsultorioCatalogoDto obtenerConsultorio(UUID id) {
+        return jdbc.sql("""
+                SELECT id, codigo, nombre, ubicacion, equipamiento, activo
+                FROM catalogo_consultorios WHERE id = :id
+                """)
+                .param("id", id)
+                .query((rs, rowNum) -> new ConsultorioCatalogoDto(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("codigo"),
+                        rs.getString("nombre"),
+                        rs.getString("ubicacion"),
+                        rs.getString("equipamiento"),
+                        rs.getBoolean("activo")
+                ))
+                .single();
+    }
+
+    // -------------------------------------------------------------------------
+    // 3. MEDICAMENTOS
+    // -------------------------------------------------------------------------
+    public List<MedicamentoCatalogoDto> listarMedicamentos(boolean incluirInactivos) {
+        String sql = """
+                SELECT id, codigo, nombre, principio_activo, presentacion,
+                       dosis_sugerida, frecuencia_sugerida, duracion_sugerida,
+                       via_administracion, indicaciones_default, activo
+                FROM catalogo_medicamentos
+                """ + (incluirInactivos ? "" : " WHERE activo = TRUE ") + """
+                ORDER BY activo DESC, nombre
+                """;
+        return jdbc.sql(sql)
+                .query((rs, rowNum) -> new MedicamentoCatalogoDto(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("codigo"),
+                        rs.getString("nombre"),
+                        rs.getString("principio_activo"),
+                        rs.getString("presentacion"),
+                        rs.getString("dosis_sugerida"),
+                        rs.getString("frecuencia_sugerida"),
+                        rs.getString("duracion_sugerida"),
+                        rs.getString("via_administracion"),
+                        rs.getString("indicaciones_default"),
+                        rs.getBoolean("activo")
+                ))
+                .list();
+    }
+
+    public MedicamentoCatalogoDto crearMedicamento(MedicamentoRequest req) {
+        UUID id = jdbc.sql("""
+                INSERT INTO catalogo_medicamentos (
+                    codigo, nombre, principio_activo, presentacion,
+                    dosis_sugerida, frecuencia_sugerida, duracion_sugerida,
+                    via_administracion, indicaciones_default
+                )
+                VALUES (
+                    :codigo, :nombre, :principio, :presentacion,
+                    :dosis, :frecuencia, :duracion, :via, :indicaciones
+                )
+                RETURNING id
+                """)
+                .param("codigo", req.codigo().trim().toUpperCase())
+                .param("nombre", req.nombre().trim())
+                .param("principio", blankToNull(req.principioActivo()))
+                .param("presentacion", blankToNull(req.presentacion()))
+                .param("dosis", blankToNull(req.dosisSugerida()))
+                .param("frecuencia", blankToNull(req.frecuenciaSugerida()))
+                .param("duracion", blankToNull(req.duracionSugerida()))
+                .param("via", (req.viaAdministracion() == null || req.viaAdministracion().isBlank()) ? "Oral" : req.viaAdministracion().trim())
+                .param("indicaciones", blankToNull(req.indicacionesDefault()))
+                .query(UUID.class)
+                .single();
+        return obtenerMedicamento(id);
+    }
+
+    public MedicamentoCatalogoDto actualizarMedicamento(UUID id, MedicamentoRequest req) {
+        int rows = jdbc.sql("""
+                UPDATE catalogo_medicamentos
+                SET codigo = :codigo,
+                    nombre = :nombre,
+                    principio_activo = :principio,
+                    presentacion = :presentacion,
+                    dosis_sugerida = :dosis,
+                    frecuencia_sugerida = :frecuencia,
+                    duracion_sugerida = :duracion,
+                    via_administracion = :via,
+                    indicaciones_default = :indicaciones
+                WHERE id = :id
+                """)
+                .param("id", id)
+                .param("codigo", req.codigo().trim().toUpperCase())
+                .param("nombre", req.nombre().trim())
+                .param("principio", blankToNull(req.principioActivo()))
+                .param("presentacion", blankToNull(req.presentacion()))
+                .param("dosis", blankToNull(req.dosisSugerida()))
+                .param("frecuencia", blankToNull(req.frecuenciaSugerida()))
+                .param("duracion", blankToNull(req.duracionSugerida()))
+                .param("via", (req.viaAdministracion() == null || req.viaAdministracion().isBlank()) ? "Oral" : req.viaAdministracion().trim())
+                .param("indicaciones", blankToNull(req.indicacionesDefault()))
+                .update();
+        if (rows == 0) throw new NoSuchElementException("Medicamento no encontrado");
+        return obtenerMedicamento(id);
+    }
+
+    public void cambiarEstadoMedicamento(UUID id, boolean activo) {
+        int rows = jdbc.sql("UPDATE catalogo_medicamentos SET activo = :activo WHERE id = :id")
+                .param("id", id).param("activo", activo).update();
+        if (rows == 0) throw new NoSuchElementException("Medicamento no encontrado");
+    }
+
+    private MedicamentoCatalogoDto obtenerMedicamento(UUID id) {
+        return jdbc.sql("""
+                SELECT id, codigo, nombre, principio_activo, presentacion,
+                       dosis_sugerida, frecuencia_sugerida, duracion_sugerida,
+                       via_administracion, indicaciones_default, activo
+                FROM catalogo_medicamentos WHERE id = :id
+                """)
+                .param("id", id)
+                .query((rs, rowNum) -> new MedicamentoCatalogoDto(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("codigo"),
+                        rs.getString("nombre"),
+                        rs.getString("principio_activo"),
+                        rs.getString("presentacion"),
+                        rs.getString("dosis_sugerida"),
+                        rs.getString("frecuencia_sugerida"),
+                        rs.getString("duracion_sugerida"),
+                        rs.getString("via_administracion"),
+                        rs.getString("indicaciones_default"),
+                        rs.getBoolean("activo")
+                ))
+                .single();
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. TIPOS DE ARCHIVO CLÍNICO
+    // -------------------------------------------------------------------------
+    public List<TipoArchivoCatalogoDto> listarTiposArchivo(boolean incluirInactivos) {
+        String sql = """
+                SELECT id, codigo, nombre, descripcion, extensiones_permitidas, activo
+                FROM catalogo_tipos_archivo
+                """ + (incluirInactivos ? "" : " WHERE activo = TRUE ") + """
+                ORDER BY activo DESC, nombre
+                """;
+        return jdbc.sql(sql)
+                .query((rs, rowNum) -> new TipoArchivoCatalogoDto(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("codigo"),
+                        rs.getString("nombre"),
+                        rs.getString("descripcion"),
+                        rs.getString("extensiones_permitidas"),
+                        rs.getBoolean("activo")
+                ))
+                .list();
+    }
+
+    public TipoArchivoCatalogoDto crearTipoArchivo(TipoArchivoRequest req) {
+        UUID id = jdbc.sql("""
+                INSERT INTO catalogo_tipos_archivo (codigo, nombre, descripcion, extensiones_permitidas)
+                VALUES (:codigo, :nombre, :descripcion, :extensiones)
+                RETURNING id
+                """)
+                .param("codigo", req.codigo().trim().toLowerCase())
+                .param("nombre", req.nombre().trim())
+                .param("descripcion", blankToNull(req.descripcion()))
+                .param("extensiones", (req.extensionesPermitidas() == null || req.extensionesPermitidas().isBlank())
+                        ? "image/*,.pdf" : req.extensionesPermitidas().trim())
+                .query(UUID.class)
+                .single();
+        return obtenerTipoArchivo(id);
+    }
+
+    public TipoArchivoCatalogoDto actualizarTipoArchivo(UUID id, TipoArchivoRequest req) {
+        int rows = jdbc.sql("""
+                UPDATE catalogo_tipos_archivo
+                SET codigo = :codigo,
+                    nombre = :nombre,
+                    descripcion = :descripcion,
+                    extensiones_permitidas = :extensiones
+                WHERE id = :id
+                """)
+                .param("id", id)
+                .param("codigo", req.codigo().trim().toLowerCase())
+                .param("nombre", req.nombre().trim())
+                .param("descripcion", blankToNull(req.descripcion()))
+                .param("extensiones", (req.extensionesPermitidas() == null || req.extensionesPermitidas().isBlank())
+                        ? "image/*,.pdf" : req.extensionesPermitidas().trim())
+                .update();
+        if (rows == 0) throw new NoSuchElementException("Tipo de archivo no encontrado");
+        return obtenerTipoArchivo(id);
+    }
+
+    public void cambiarEstadoTipoArchivo(UUID id, boolean activo) {
+        int rows = jdbc.sql("UPDATE catalogo_tipos_archivo SET activo = :activo WHERE id = :id")
+                .param("id", id).param("activo", activo).update();
+        if (rows == 0) throw new NoSuchElementException("Tipo de archivo no encontrado");
+    }
+
+    private TipoArchivoCatalogoDto obtenerTipoArchivo(UUID id) {
+        return jdbc.sql("""
+                SELECT id, codigo, nombre, descripcion, extensiones_permitidas, activo
+                FROM catalogo_tipos_archivo WHERE id = :id
+                """)
+                .param("id", id)
+                .query((rs, rowNum) -> new TipoArchivoCatalogoDto(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("codigo"),
+                        rs.getString("nombre"),
+                        rs.getString("descripcion"),
+                        rs.getString("extensiones_permitidas"),
+                        rs.getBoolean("activo")
+                ))
+                .single();
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. RECOMENDACIONES POSTOPERATORIAS (PARA RECETAS)
+    // -------------------------------------------------------------------------
+    public List<RecomendacionPostopDto> listarRecomendacionesPostop(boolean incluirInactivos) {
+        String sql = """
+                SELECT id, codigo, titulo, categoria, contenido, activo
+                FROM catalogo_recomendaciones_postop
+                """ + (incluirInactivos ? "" : " WHERE activo = TRUE ") + """
+                ORDER BY activo DESC, categoria, titulo
+                """;
+        try {
+            return jdbc.sql(sql)
+                    .query((rs, rowNum) -> new RecomendacionPostopDto(
+                            rs.getObject("id", UUID.class),
+                            rs.getString("codigo"),
+                            rs.getString("titulo"),
+                            rs.getString("categoria"),
+                            rs.getString("contenido"),
+                            rs.getBoolean("activo")
+                    ))
+                    .list();
+        } catch (Exception ignored) {
+            // Permite operar aun si la migración 007 no se ha ejecutado todavía
+            return List.of();
+        }
+    }
+
+    public RecomendacionPostopDto crearRecomendacionPostop(RecomendacionPostopRequest req) {
+        UUID id = jdbc.sql("""
+                INSERT INTO catalogo_recomendaciones_postop (codigo, titulo, categoria, contenido)
+                VALUES (:codigo, :titulo, :categoria, :contenido)
+                RETURNING id
+                """)
+                .param("codigo", req.codigo().trim().toUpperCase())
+                .param("titulo", req.titulo().trim())
+                .param("categoria", req.categoria().trim())
+                .param("contenido", req.contenido().trim())
+                .query(UUID.class)
+                .single();
+        return obtenerRecomendacionPostop(id);
+    }
+
+    public RecomendacionPostopDto actualizarRecomendacionPostop(UUID id, RecomendacionPostopRequest req) {
+        int rows = jdbc.sql("""
+                UPDATE catalogo_recomendaciones_postop
+                SET codigo = :codigo,
+                    titulo = :titulo,
+                    categoria = :categoria,
+                    contenido = :contenido
+                WHERE id = :id
+                """)
+                .param("id", id)
+                .param("codigo", req.codigo().trim().toUpperCase())
+                .param("titulo", req.titulo().trim())
+                .param("categoria", req.categoria().trim())
+                .param("contenido", req.contenido().trim())
+                .update();
+        if (rows == 0) throw new NoSuchElementException("Recomendación postoperatoria no encontrada");
+        return obtenerRecomendacionPostop(id);
+    }
+
+    public void cambiarEstadoRecomendacionPostop(UUID id, boolean activo) {
+        int rows = jdbc.sql("UPDATE catalogo_recomendaciones_postop SET activo = :activo WHERE id = :id")
+                .param("id", id).param("activo", activo).update();
+        if (rows == 0) throw new NoSuchElementException("Recomendación postoperatoria no encontrada");
+    }
+
+    private RecomendacionPostopDto obtenerRecomendacionPostop(UUID id) {
+        return jdbc.sql("""
+                SELECT id, codigo, titulo, categoria, contenido, activo
+                FROM catalogo_recomendaciones_postop WHERE id = :id
+                """)
+                .param("id", id)
+                .query((rs, rowNum) -> new RecomendacionPostopDto(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("codigo"),
+                        rs.getString("titulo"),
+                        rs.getString("categoria"),
+                        rs.getString("contenido"),
+                        rs.getBoolean("activo")
+                ))
+                .single();
+    }
+
+    private static String blankToNull(String value) {
+        return (value == null || value.isBlank()) ? null : value.trim();
+    }
+}

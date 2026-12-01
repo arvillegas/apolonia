@@ -1,0 +1,232 @@
+package com.muluctech.consultorio.controller;
+
+import com.muluctech.consultorio.dto.ClinicDtos.*;
+import com.muluctech.consultorio.service.ClinicService;
+import jakarta.validation.Valid;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+@RestController
+@RequestMapping("/api")
+public class ClinicController {
+
+    private final ClinicService service;
+
+    public ClinicController(ClinicService service) {
+        this.service = service;
+    }
+
+    // -------------------------------------------------------------------------
+    // Health, Dashboard y Catálogos
+    // -------------------------------------------------------------------------
+    @GetMapping("/health")
+    public Map<String, String> health() {
+        return Map.of("status", "UP", "service", "muluc-clinic-ehr");
+    }
+
+    @GetMapping("/dashboard/kpis")
+    public DashboardKpisDto kpis() {
+        return service.obtenerKpis();
+    }
+
+    @GetMapping("/personal")
+    public List<PersonalDto> listarPersonal() {
+        return service.listarPersonal();
+    }
+
+    @GetMapping("/catalogo-tratamientos")
+    public List<CatalogoTratamientoDto> listarCatalogoTratamientos() {
+        return service.listarCatalogoTratamientos();
+    }
+
+    // -------------------------------------------------------------------------
+    // Pacientes, Historial Clínico y Alergias
+    // -------------------------------------------------------------------------
+    @GetMapping("/pacientes")
+    public List<PacienteResumenDto> buscarPacientes(@RequestParam(required = false) String q) {
+        return service.buscarPacientes(q);
+    }
+
+    @PostMapping("/pacientes")
+    @ResponseStatus(HttpStatus.CREATED)
+    public PacienteDetalleDto crearPaciente(@Valid @RequestBody CrearPacienteRequest req) {
+        return service.crearPaciente(req);
+    }
+
+    @PutMapping("/pacientes/{id}")
+    public PacienteDetalleDto actualizarPaciente(@PathVariable UUID id,
+                                                 @Valid @RequestBody ActualizarPacienteRequest req) {
+        return service.actualizarPaciente(id, req);
+    }
+
+    @GetMapping("/pacientes/{id}/expediente")
+    public ExpedienteCompletoDto obtenerExpediente(@PathVariable UUID id) {
+        return service.obtenerExpedienteCompleto(id);
+    }
+
+    @GetMapping("/pacientes/{id}/odontograma")
+    public OdontogramaDto obtenerOdontograma(@PathVariable UUID id) {
+        return service.obtenerOdontograma(id);
+    }
+
+    @PutMapping("/pacientes/{id}/odontograma")
+    public OdontogramaDto guardarOdontograma(@PathVariable UUID id,
+                                             @Valid @RequestBody GuardarOdontogramaRequest req) {
+        return service.guardarOdontograma(id, req);
+    }
+
+    @PutMapping("/pacientes/{id}/historial")
+    public HistorialClinicoDto actualizarHistorial(@PathVariable UUID id,
+                                                   @Valid @RequestBody ActualizarHistorialRequest req) {
+        return service.actualizarHistorial(id, req);
+    }
+
+    @PostMapping("/pacientes/{id}/alergias")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Map<String, UUID> crearAlergia(@PathVariable UUID id,
+                                          @Valid @RequestBody CrearAlergiaRequest req) {
+        return Map.of("id", service.crearAlergia(id, req));
+    }
+
+    @DeleteMapping("/alergias/{alergiaId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void desactivarAlergia(@PathVariable UUID alergiaId) {
+        service.desactivarAlergia(alergiaId);
+    }
+
+    // -------------------------------------------------------------------------
+    // Citas
+    // -------------------------------------------------------------------------
+    @GetMapping("/citas")
+    public List<CitaDto> listarAgendaGeneral() {
+        return service.listarAgendaGeneral();
+    }
+
+    @PostMapping("/citas")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Map<String, Object> crearCita(@Valid @RequestBody CrearCitaRequest req) {
+        return service.crearCita(req);
+    }
+
+    @PostMapping("/citas/{id}/sincronizar-google")
+    public com.muluctech.consultorio.integrations.GoogleCalendarDtos.GoogleSyncResultDto sincronizarCitaGoogle(
+            @PathVariable UUID id) {
+        return service.reintentarSyncGoogleCita(id);
+    }
+
+    @PostMapping("/citas/{id}/enviar-whatsapp")
+    public com.muluctech.consultorio.integrations.WhatsappDtos.WhatsappSendResultDto enviarWhatsappCita(
+            @PathVariable UUID id) {
+        return service.enviarWhatsappCita(id);
+    }
+
+    @PatchMapping("/citas/{id}/estado")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void actualizarEstadoCita(@PathVariable UUID id,
+                                     @Valid @RequestBody ActualizarEstadoCitaRequest req) {
+        service.actualizarEstadoCita(id, req);
+    }
+
+    // -------------------------------------------------------------------------
+    // Consultas de Evolución
+    // -------------------------------------------------------------------------
+    @PostMapping("/pacientes/{id}/consultas")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Map<String, UUID> crearConsulta(@PathVariable UUID id,
+                                           @Valid @RequestBody CrearConsultaRequest req) {
+        return Map.of("id", service.crearConsulta(id, req));
+    }
+
+    @PutMapping("/consultas/{consultaId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void actualizarConsulta(@PathVariable UUID consultaId,
+                                   @Valid @RequestBody CrearConsultaRequest req) {
+        service.actualizarConsulta(consultaId, req);
+    }
+
+    // -------------------------------------------------------------------------
+    // Planes de Tratamiento, Presupuestos y Pagos
+    // -------------------------------------------------------------------------
+    @PostMapping("/pacientes/{id}/planes")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Map<String, UUID> crearPlan(@PathVariable UUID id,
+                                       @Valid @RequestBody CrearPlanRequest req) {
+        return Map.of("id", service.crearPlanTratamiento(id, req));
+    }
+
+    @PatchMapping("/plan-items/{itemId}/estado")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void actualizarEstadoItem(@PathVariable UUID itemId,
+                                     @Valid @RequestBody ActualizarEstadoItemRequest req) {
+        service.actualizarEstadoItemPlan(itemId, req.estado());
+    }
+
+    @PostMapping("/pagos")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Map<String, UUID> registrarPago(@Valid @RequestBody CrearPagoRequest req) {
+        return Map.of("id", service.registrarPago(req));
+    }
+
+    // -------------------------------------------------------------------------
+    // Recetas Médicas
+    // -------------------------------------------------------------------------
+    @PostMapping("/pacientes/{id}/recetas")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Map<String, UUID> crearReceta(@PathVariable UUID id,
+                                         @Valid @RequestBody CrearRecetaRequest req) {
+        return Map.of("id", service.crearReceta(id, req));
+    }
+
+    // -------------------------------------------------------------------------
+    // Archivos Clínicos Adjuntos
+    // -------------------------------------------------------------------------
+    @PostMapping(value = "/pacientes/{id}/archivos", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    public Map<String, UUID> subirArchivo(
+            @PathVariable UUID id,
+            @RequestPart("archivo") MultipartFile file,
+            @RequestParam("tipo") String tipo,
+            @RequestParam("titulo") String titulo,
+            @RequestParam(value = "descripcion", required = false) String descripcion,
+            @RequestParam(value = "piezasDentales", required = false) String piezasDentales,
+            @RequestParam(value = "consultaId", required = false) UUID consultaId,
+            @RequestParam(value = "planId", required = false) UUID planId,
+            @RequestParam(value = "subidoPor", required = false) UUID subidoPor) {
+        UUID archivoId = service.subirArchivoClinico(
+                id, file, tipo, titulo, descripcion, piezasDentales, consultaId, planId, subidoPor
+        );
+        return Map.of("id", archivoId);
+    }
+
+    @GetMapping("/archivos/{archivoId}/descargar")
+    public ResponseEntity<Resource> descargarArchivo(@PathVariable UUID archivoId) {
+        ArchivoClinicoDto archivo = service.obtenerArchivoParaDescarga(archivoId);
+        Path path = Path.of(archivo.rutaAlmacenamiento());
+        if (!Files.exists(path)) {
+            return ResponseEntity.notFound().build();
+        }
+        MediaType mediaType;
+        try {
+            mediaType = MediaType.parseMediaType(archivo.mimeType());
+        } catch (Exception e) {
+            mediaType = MediaType.APPLICATION_OCTET_STREAM;
+        }
+        return ResponseEntity.ok()
+                .contentType(mediaType)
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        "inline; filename=\"" + archivo.nombreArchivoOriginal() + "\"")
+                .body(new FileSystemResource(path));
+    }
+}

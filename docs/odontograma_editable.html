@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Odontograma Editable FDI — Muluc Clinic EHR</title>
+  <style>
+    :root {
+      --bg: #090d16;
+      --card: #111827;
+      --border: rgba(255, 255, 255, 0.12);
+      --cyan: #06b6d4;
+      --indigo: #4f46e5;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 24px;
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; display: grid; gap: 18px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 20px;
+    }
+    .header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+    h1 { margin: 0; font-size: 22px; }
+    .subtitle { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
+    button {
+      background: #0f172a;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    button:hover { border-color: var(--cyan); }
+    button.active { background: rgba(6, 182, 212, 0.18); border-color: var(--cyan); color: #67e8f9; }
+    button.primary { background: var(--cyan); color: #090d16; border-color: var(--cyan); }
+    .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+    .arch-title { text-align: center; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 8px 0; }
+    .arch-row { display: flex; justify-content: center; align-items: center; gap: 4px; overflow-x: auto; padding-bottom: 6px; }
+    .divider-v { width: 2px; height: 48px; background: rgba(6,182,212,0.4); margin: 0 8px; flex-shrink: 0; }
+    .divider-h { border-top: 1px dashed rgba(6,182,212,0.35); margin: 14px 0; }
+    .tooth { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px; border-radius: 10px; }
+    .tooth.selected { background: rgba(6,182,212,0.16); outline: 1px solid var(--cyan); }
+    .tooth-num { font-family: monospace; font-size: 11px; font-weight: 700; color: #cbd5e1; }
+    .tooth svg { width: 42px; height: 42px; cursor: crosshair; }
+    .tooth svg polygon:hover, .tooth svg rect:hover { opacity: 0.8; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+    input, textarea {
+      width: 100%;
+      background: #090d16;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 13px;
+    }
+    .finding { background: #090d16; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; font-size: 12px; margin-bottom: 6px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card header">
+      <div>
+        <h1>Odontograma Clínico Editable (FDI)</h1>
+        <p class="subtitle">Muluc Clinic EHR — Haz clic en cualquier superficie o pieza para registrar hallazgos.</p>
+      </div>
+      <div class="btn-row">
+        <button id="modeAdult" class="active" onclick="setMode('adulto')">Permanente (32)</button>
+        <button id="modeChild" onclick="setMode('infantil')">Infantil (20)</button>
+        <button id="modeMixed" onclick="setMode('mixta')">Mixta (52)</button>
+        <button onclick="exportJson()">Exportar JSON</button>
+        <button class="primary" onclick="resetChart()">Reiniciar</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="btn-row" id="toolbar"></div>
+    </div>
+
+    <div class="card" id="chart"></div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3 style="margin-top:0;font-size:14px;color:#67e8f9">Pieza seleccionada</h3>
+        <div id="inspector" style="font-size:13px;color:#94a3b8">Haz clic en cualquier pieza para agregar una nota clínica.</div>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0;font-size:14px;color:#67e8f9">Resumen de hallazgos</h3>
+        <div id="summary" style="font-size:13px;color:#94a3b8">Sin hallazgos registrados todavía.</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const TOOLS = [
+      { id: 'caries', kind: 'surface', label: 'Caries', color: '#EF4444' },
+      { id: 'obturacion', kind: 'surface', label: 'Obturación / Resina', color: '#3B82F6' },
+      { id: 'sellante', kind: 'surface', label: 'Sellante', color: '#06B6D4' },
+      { id: 'fractura', kind: 'surface', label: 'Fractura', color: '#F59E0B' },
+      { id: 'corona', kind: 'tooth', label: 'Corona', color: '#EAB308' },
+      { id: 'endodoncia', kind: 'tooth', label: 'Endodoncia', color: '#A855F7' },
+      { id: 'extraccion_indicada', kind: 'tooth', label: 'Extracción ind.', color: '#F43F5E' },
+      { id: 'ausente', kind: 'tooth', label: 'Ausente', color: '#64748B' },
+      { id: 'implante', kind: 'tooth', label: 'Implante', color: '#10B981' },
+      { id: 'protesis', kind: 'tooth', label: 'Prótesis', color: '#6366F1' },
+      { id: 'sano', kind: 'utility', label: 'Limpiar / Sano', color: '#CBD5E1' },
+    ];
+    const SURFACE_COLORS = { caries: '#EF4444', obturacion: '#3B82F6', sellante: '#06B6D4', fractura: '#F59E0B' };
+    const ARCHES = {
+      upperAdult: [['18','17','16','15','14','13','12','11'], ['21','22','23','24','25','26','27','28']],
+      lowerAdult: [['48','47','46','45','44','43','42','41'], ['31','32','33','34','35','36','37','38']],
+      upperChild: [['55','54','53','52','51'], ['61','62','63','64','65']],
+      lowerChild: [['85','84','83','82','81'], ['71','72','73','74','75']],
+    };
+
+    let activeTool = 'caries';
+    let mode = 'adulto';
+    let selectedTooth = null;
+    let state = {};
+
+    function setMode(m) {
+      mode = m;
+      ['Adult','Child','Mixed'].forEach(k => document.getElementById('mode' + k).classList.remove('active'));
+      document.getElementById(m === 'adulto' ? 'modeAdult' : m === 'infantil' ? 'modeChild' : 'modeMixed').classList.add('active');
+      render();
+    }
+
+    function renderToolbar() {
+      const tb = document.getElementById('toolbar');
+      tb.innerHTML = TOOLS.map(t => `
+        <button class="${activeTool === t.id ? 'active' : ''}" onclick="selectTool('${t.id}')">
+          <span class="dot" style="background:${t.color}"></span>${t.label}
+        </button>
+      `).join('');
+    }
+
+    function selectTool(id) {
+      activeTool = id;
+      renderToolbar();
+    }
+
+    function clickSurface(fdi, surf) {
+      selectedTooth = fdi;
+      const tool = TOOLS.find(t => t.id === activeTool);
+      const curr = state[fdi] || { estado: 'normal', superficies: {}, nota: '' };
+      if (tool.id === 'sano') {
+        if (curr.superficies[surf]) delete curr.superficies[surf];
+        else { curr.estado = 'normal'; curr.superficies = {}; }
+      } else if (tool.kind === 'surface') {
+        if (curr.estado === 'ausente') curr.estado = 'normal';
+        if (curr.superficies[surf] === tool.id) delete curr.superficies[surf];
+        else curr.superficies[surf] = tool.id;
+      } else if (tool.kind === 'tooth') {
+        curr.estado = curr.estado === tool.id ? 'normal' : tool.id;
+      }
+      if (curr.estado !== 'normal' || Object.keys(curr.superficies).length > 0 || curr.nota.trim()) state[fdi] = curr;
+      else delete state[fdi];
+      render();
+    }
+
+    function toothSvg(fdi) {
+      const d = state[fdi] || { estado: 'normal', superficies: {} };
+      const fill = s => d.estado === 'ausente' ? '#1E293B' : (SURFACE_COLORS[d.superficies[s]] || '#0F172A');
+      const stroke = selectedTooth === fdi ? '#06B6D4' : '#475569';
+      let overlay = '';
+      if (d.estado === 'corona') overlay = '<rect x="2.5" y="2.5" width="39" height="39" rx="6" fill="none" stroke="#EAB308" stroke-width="3" pointer-events="none"/>';
+      if (d.estado === 'protesis') overlay = '<rect x="2" y="2" width="40" height="40" rx="3" fill="none" stroke="#6366F1" stroke-width="2.5" stroke-dasharray="4 2" pointer-events="none"/>';
+      if (d.estado === 'endodoncia') overlay = '<polygon points="22,6 15,22 29,22" fill="#A855F7" pointer-events="none"/><line x1="22" y1="22" x2="22" y2="39" stroke="#C084FC" stroke-width="2.6" pointer-events="none"/>';
+      if (d.estado === 'extraccion_indicada') overlay = '<line x1="6" y1="6" x2="38" y2="38" stroke="#F43F5E" stroke-width="3.2" pointer-events="none"/><line x1="38" y1="6" x2="6" y2="38" stroke="#F43F5E" stroke-width="3.2" pointer-events="none"/>';
+      if (d.estado === 'ausente') overlay = '<line x1="6" y1="22" x2="38" y2="22" stroke="#94A3B8" stroke-width="2.8" pointer-events="none"/>';
+      if (d.estado === 'implante') overlay = '<rect x="8" y="13" width="28" height="18" rx="4" fill="#064E3B" stroke="#10B981" stroke-width="1.6" pointer-events="none"/><text x="22" y="25.5" text-anchor="middle" fill="#6EE7B7" font-size="9.5" font-weight="700" font-family="monospace" pointer-events="none">IMP</text>';
+
+      return `
+        <svg viewBox="0 0 44 44">
+          <polygon points="4,4 40,4 30,14 14,14" fill="${fill('top')}" stroke="${stroke}" stroke-width="1.2" onclick="clickSurface('${fdi}','top')"/>
+          <polygon points="40,4 40,40 30,30 30,14" fill="${fill('right')}" stroke="${stroke}" stroke-width="1.2" onclick="clickSurface('${fdi}','right')"/>
+          <polygon points="40,40 4,40 14,30 30,30" fill="${fill('bottom')}" stroke="${stroke}" stroke-width="1.2" onclick="clickSurface('${fdi}','bottom')"/>
+          <polygon points="4,40 4,4 14,14 14,30" fill="${fill('left')}" stroke="${stroke}" stroke-width="1.2" onclick="clickSurface('${fdi}','left')"/>
+          <rect x="14" y="14" width="16" height="16" fill="${fill('center')}" stroke="${stroke}" stroke-width="1.2" onclick="clickSurface('${fdi}','center')"/>
+          ${overlay}
+        </svg>
+      `;
+    }
+
+    function renderArch(pair, isLower, title) {
+      const renderSide = list => list.map(fdi => `
+        <div class="tooth ${selectedTooth === fdi ? 'selected' : ''}">
+          ${!isLower ? `<span class="tooth-num">${fdi}</span>` : ''}
+          ${toothSvg(fdi)}
+          ${isLower ? `<span class="tooth-num">${fdi}</span>` : ''}
+        </div>
+      `).join('');
+      return `
+        <div class="arch-title">${title}</div>
+        <div class="arch-row">
+          ${renderSide(pair[0])}
+          <div class="divider-v"></div>
+          ${renderSide(pair[1])}
+        </div>
+      `;
+    }
+
+    function updateNote(val) {
+      if (!selectedTooth) return;
+      const curr = state[selectedTooth] || { estado: 'normal', superficies: {}, nota: '' };
+      curr.nota = val;
+      if (curr.estado !== 'normal' || Object.keys(curr.superficies).length > 0 || curr.nota.trim()) state[selectedTooth] = curr;
+      else delete state[selectedTooth];
+      renderSummary();
+    }
+
+    function renderSummary() {
+      const entries = Object.entries(state).sort((a, b) => Number(a[0]) - Number(b[0]));
+      const el = document.getElementById('summary');
+      if (!entries.length) {
+        el.innerHTML = 'Sin hallazgos registrados todavía.';
+        return;
+      }
+      el.innerHTML = entries.map(([fdi, d]) => {
+        const s = Object.entries(d.superficies).map(([k, v]) => `${k}: ${v}`).join(', ');
+        return `<div class="finding"><strong>Pieza ${fdi}</strong> ${d.estado !== 'normal' ? `· <em>${d.estado}</em>` : ''} ${s ? `· ${s}` : ''} ${d.nota ? `<div style="color:#fcd34d;margin-top:3px">"${d.nota}"</div>` : ''}</div>`;
+      }).join('');
+    }
+
+    function renderInspector() {
+      const el = document.getElementById('inspector');
+      if (!selectedTooth) {
+        el.innerHTML = 'Haz clic en cualquier pieza para agregar una nota clínica.';
+        return;
+      }
+      const d = state[selectedTooth] || { estado: 'normal', superficies: {}, nota: '' };
+      el.innerHTML = `
+        <div style="margin-bottom:8px"><strong>Pieza FDI ${selectedTooth}</strong> — Estado: <span style="color:#67e8f9">${d.estado}</span></div>
+        <input type="text" placeholder="Nota clínica de la pieza ${selectedTooth}..." value="${(d.nota || '').replace(/"/g, '&quot;')}" oninput="updateNote(this.value)" />
+      `;
+    }
+
+    function render() {
+      const chart = document.getElementById('chart');
+      let html = '';
+      if (mode === 'adulto' || mode === 'mixta') html += renderArch(ARCHES.upperAdult, false, 'Arcada Superior Permanente (18-11 | 21-28)');
+      if (mode === 'infantil' || mode === 'mixta') html += renderArch(ARCHES.upperChild, false, 'Arcada Superior Temporal (55-51 | 61-65)');
+      html += '<div class="divider-h"></div>';
+      if (mode === 'infantil' || mode === 'mixta') html += renderArch(ARCHES.lowerChild, true, 'Arcada Inferior Temporal (85-81 | 71-75)');
+      if (mode === 'adulto' || mode === 'mixta') html += renderArch(ARCHES.lowerAdult, true, 'Arcada Inferior Permanente (48-41 | 31-38)');
+      chart.innerHTML = html;
+      renderInspector();
+      renderSummary();
+    }
+
+    function resetChart() { state = {}; selectedTooth = null; render(); }
+
+    function exportJson() {
+      const blob = new Blob([JSON.stringify({ tipoDenticion: mode, piezas: state }, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'odontograma_fdi.json';
+      a.click();
+    }
+
+    renderToolbar();
+    render();
+  </script>
+</body>
+</html>

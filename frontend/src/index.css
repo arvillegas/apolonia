@@ -1,0 +1,408 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+  --color-obsidian: 9 13 22;
+  --color-card: 17 24 39;
+  --color-card-hover: 24 34 53;
+  --color-cyan-brand: 6 182 212;
+  --tooth-healthy: #0f172a;
+  --tooth-missing: #1e293b;
+  --tooth-stroke: #475569;
+  --tooth-missing-stroke: #334155;
+}
+
+html[data-theme='light'] {
+  color-scheme: light;
+  --color-obsidian: 248 250 252;
+  --color-card: 255 255 255;
+  --color-card-hover: 241 245 249;
+  --color-cyan-brand: 3 105 161;
+  --tooth-healthy: #ffffff;
+  --tooth-missing: #e2e8f0;
+  --tooth-stroke: #64748b;
+  --tooth-missing-stroke: #94a3b8;
+}
+
+body {
+  background-color: rgb(var(--color-obsidian));
+  color: #ffffff;
+  overflow-x: hidden;
+  font-family: 'Inter', sans-serif;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+html[data-theme='light'] body {
+  background-color: #f1f5f9;
+  color: #0f172a;
+}
+
+.circuit-bg {
+  background-image:
+    radial-gradient(circle at 20% 25%, rgba(79, 70, 229, 0.16) 0%, transparent 45%),
+    radial-gradient(circle at 80% 70%, rgba(6, 182, 212, 0.12) 0%, transparent 45%),
+    linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 48px 48px, 48px 48px;
+}
+
+html[data-theme='light'] .circuit-bg {
+  background-color: #f1f5f9;
+  background-image:
+    radial-gradient(circle at 15% 15%, rgba(2, 132, 199, 0.07) 0%, transparent 45%),
+    radial-gradient(circle at 85% 80%, rgba(59, 130, 246, 0.06) 0%, transparent 45%),
+    linear-gradient(to right, rgba(15, 23, 42, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.03) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 48px 48px, 48px 48px;
+}
+
+/* ============================================================================
+   Complete Clinical White Theme (Tema Blanco)
+   3-layer contrast hierarchy:
+     Page canvas (#F1F5F9) -> Main cards (#FFFFFF) -> Recessed panels (#F8FAFC)
+   ============================================================================ */
+
+/* Header & Footer */
+html[data-theme='light'] header {
+  background-color: rgba(255, 255, 255, 0.96) !important;
+  border-bottom-color: #cbd5e1 !important;
+  box-shadow: 0 2px 12px rgba(15, 23, 42, 0.06);
+}
+
+html[data-theme='light'] footer {
+  background-color: #ffffff !important;
+  border-top-color: #cbd5e1 !important;
+}
+
+/* Main Cards & Elevated Containers */
+html[data-theme='light'] .bg-card,
+html[data-theme='light'] .bg-card\/70,
+html[data-theme='light'] .bg-card\/85,
+html[data-theme='light'] .bg-card\/95,
+html[data-theme='light'] .bg-card\/98 {
+  background-color: #ffffff !important;
+  box-shadow: 0 2px 12px rgba(15, 23, 42, 0.06);
+}
+
+/* Recessed Sub-Panels inside White Cards */
+html[data-theme='light'] .bg-obsidian,
+html[data-theme='light'] .bg-obsidian\/40,
+html[data-theme='light'] .bg-obsidian\/50,
+html[data-theme='light'] .bg-obsidian\/60,
+html[data-theme='light'] .bg-obsidian\/70,
+html[data-theme='light'] .bg-obsidian\/75,
+html[data-theme='light'] .bg-obsidian\/80,
+html[data-theme='light'] .bg-obsidian\/85,
+html[data-theme='light'] .bg-obsidian\/90,
+html[data-theme='light'] .bg-obsidian\/95 {
+  background-color: #f8fafc !important;
+}
+
+/* Root page wrapper stays canvas slate-100 */
+html[data-theme='light'] .min-h-screen.bg-obsidian {
+  background-color: #f1f5f9 !important;
+}
+
+/* Crisp Light Form Inputs, Selects & Textareas */
+html[data-theme='light'] input:not([type='checkbox']):not([type='radio']):not([type='file']),
+html[data-theme='light'] select,
+html[data-theme='light'] textarea {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+}
+
+html[data-theme='light'] input:not([type='checkbox']):not([type='radio']):not([type='file']):focus,
+html[data-theme='light'] select:focus,
+html[data-theme='light'] textarea:focus {
+  border-color: #0284c7 !important;
+  box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.14);
+}
+
+html[data-theme='light'] select option {
+  background-color: #ffffff;
+  color: #0f172a;
+}
+
+/* Typography Hierarchy */
+html[data-theme='light'] .text-white {
+  color: #0f172a;
+}
+
+html[data-theme='light'] .text-slate-100,
+html[data-theme='light'] .text-slate-200 {
+  color: #1e293b;
+}
+
+html[data-theme='light'] .text-slate-300 {
+  color: #334155;
+}
+
+html[data-theme='light'] .text-slate-400 {
+  color: #475569;
+}
+
+html[data-theme='light'] .text-slate-500,
+html[data-theme='light'] .text-slate-600 {
+  color: #64748b;
+}
+
+html[data-theme='light'] .placeholder-slate-400::placeholder,
+html[data-theme='light'] .placeholder-slate-500::placeholder,
+html[data-theme='light'] input::placeholder,
+html[data-theme='light'] textarea::placeholder {
+  color: #94a3b8;
+}
+
+/* Neutral Borders */
+html[data-theme='light'] .border-white\/5 {
+  border-color: #e2e8f0;
+}
+html[data-theme='light'] .border-white\/10 {
+  border-color: #cbd5e1;
+}
+html[data-theme='light'] .border-white\/15 {
+  border-color: #cbd5e1;
+}
+html[data-theme='light'] .border-white\/20,
+html[data-theme='light'] .border-white\/25,
+html[data-theme='light'] .border-white\/35 {
+  border-color: #94a3b8;
+}
+html[data-theme='light'] .hover\:border-white\/20:hover,
+html[data-theme='light'] .hover\:border-white\/25:hover,
+html[data-theme='light'] .hover\:border-white\/35:hover {
+  border-color: #64748b;
+}
+
+/* Neutral Translucent Chips & Secondary Buttons */
+html[data-theme='light'] .bg-white\/5 {
+  background-color: #f1f5f9;
+}
+html[data-theme='light'] .bg-white\/10 {
+  background-color: #e2e8f0;
+  color: #1e293b;
+}
+html[data-theme='light'] .bg-white\/15,
+html[data-theme='light'] .bg-white\/20 {
+  background-color: #cbd5e1;
+  color: #0f172a;
+}
+html[data-theme='light'] .hover\:bg-white\/5:hover {
+  background-color: #f1f5f9;
+}
+html[data-theme='light'] .hover\:bg-white\/15:hover,
+html[data-theme='light'] .hover\:bg-white\/20:hover {
+  background-color: #cbd5e1;
+}
+html[data-theme='light'] .hover\:text-white:hover {
+  color: #0f172a;
+}
+
+/* Primary Clinical Blue Palette (replaces neon cyan on light surfaces) */
+html[data-theme='light'] .bg-cyanBrand {
+  background-color: #0284c7 !important;
+  color: #ffffff !important;
+}
+html[data-theme='light'] .hover\:bg-sky-300:hover {
+  background-color: #0369a1 !important;
+  color: #ffffff !important;
+}
+html[data-theme='light'] .bg-cyanBrand\/10,
+html[data-theme='light'] .bg-cyanBrand\/15 {
+  background-color: #e0f2fe !important;
+}
+html[data-theme='light'] .bg-cyanBrand\/20,
+html[data-theme='light'] .bg-cyanBrand\/25,
+html[data-theme='light'] .bg-cyanBrand\/30,
+html[data-theme='light'] .bg-cyanBrand\/40 {
+  background-color: #bae6fd !important;
+}
+html[data-theme='light'] .border-cyanBrand,
+html[data-theme='light'] .border-cyanBrand\/50,
+html[data-theme='light'] .border-cyanBrand\/60 {
+  border-color: #0284c7 !important;
+}
+html[data-theme='light'] .border-cyanBrand\/25,
+html[data-theme='light'] .border-cyanBrand\/30,
+html[data-theme='light'] .border-cyanBrand\/35,
+html[data-theme='light'] .border-cyanBrand\/40,
+html[data-theme='light'] .border-cyanBrand\/45 {
+  border-color: #7dd3fc !important;
+}
+
+/* Indigo Palette */
+html[data-theme='light'] .bg-indigoBrand {
+  background-color: #4338ca !important;
+  color: #ffffff !important;
+}
+html[data-theme='light'] .bg-indigoBrand\/10,
+html[data-theme='light'] .bg-indigoBrand\/15 {
+  background-color: #eef2ff !important;
+}
+html[data-theme='light'] .bg-indigoBrand\/25,
+html[data-theme='light'] .bg-indigoBrand\/30,
+html[data-theme='light'] .bg-indigoBrand\/50 {
+  background-color: #e0e7ff !important;
+}
+html[data-theme='light'] .border-indigoBrand\/40,
+html[data-theme='light'] .border-indigoBrand\/45,
+html[data-theme='light'] .border-indigoBrand\/50,
+html[data-theme='light'] .border-indigoBrand\/60 {
+  border-color: #818cf8 !important;
+}
+html[data-theme='light'] .text-indigo-100,
+html[data-theme='light'] .text-indigo-200,
+html[data-theme='light'] .text-indigo-300 {
+  color: #3730a3 !important;
+}
+
+/* Translucent Gradient Containers (Session Bar & Action Cards) -> Crisp Sky/Indigo Light Tint */
+html[data-theme='light'] .from-indigoBrand\/25,
+html[data-theme='light'] .from-indigoBrand\/40,
+html[data-theme='light'] .from-indigoBrand\/20 {
+  background-image: linear-gradient(135deg, #eff6ff 0%, #e0f2fe 100%) !important;
+}
+
+/* Solid CTA Gradient Buttons */
+html[data-theme='light'] .from-indigoBrand.to-cyanBrand {
+  background-image: linear-gradient(90deg, #2563eb 0%, #0284c7 100%) !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.25) !important;
+}
+html[data-theme='light'] .from-indigoBrand.to-cyanBrand * {
+  color: #ffffff !important;
+}
+
+html[data-theme='light'] .from-emerald-500.to-cyanBrand {
+  background-image: linear-gradient(90deg, #059669 0%, #0284c7 100%) !important;
+  color: #ffffff !important;
+}
+html[data-theme='light'] .from-emerald-500.to-cyanBrand * {
+  color: #ffffff !important;
+}
+
+/* Emerald Semantic Palette (Paid / Attended / WhatsApp / Completed) */
+html[data-theme='light'] .bg-emerald-500\/5,
+html[data-theme='light'] .bg-emerald-500\/10,
+html[data-theme='light'] .bg-emerald-500\/15 {
+  background-color: #ecfdf5 !important;
+}
+html[data-theme='light'] .bg-emerald-500\/20,
+html[data-theme='light'] .bg-emerald-500\/35 {
+  background-color: #d1fae5 !important;
+}
+html[data-theme='light'] .bg-emerald-400 {
+  background-color: #059669 !important;
+  color: #ffffff !important;
+}
+html[data-theme='light'] .hover\:bg-emerald-300:hover {
+  background-color: #047857 !important;
+  color: #ffffff !important;
+}
+html[data-theme='light'] .border-emerald-400\/20,
+html[data-theme='light'] .border-emerald-400\/30,
+html[data-theme='light'] .border-emerald-400\/35,
+html[data-theme='light'] .border-emerald-400\/40,
+html[data-theme='light'] .border-emerald-400\/50,
+html[data-theme='light'] .border-emerald-400\/60 {
+  border-color: #6ee7b7 !important;
+}
+html[data-theme='light'] .text-emerald-200,
+html[data-theme='light'] .text-emerald-300,
+html[data-theme='light'] .text-emerald-400 {
+  color: #047857 !important;
+}
+
+/* Amber Semantic Palette (Pending / Balance / Warnings) */
+html[data-theme='light'] .bg-amber-500\/10,
+html[data-theme='light'] .bg-amber-500\/15,
+html[data-theme='light'] .bg-amber-500\/20 {
+  background-color: #fffbeb !important;
+}
+html[data-theme='light'] .border-amber-400\/30,
+html[data-theme='light'] .border-amber-400\/40 {
+  border-color: #fcd34d !important;
+}
+html[data-theme='light'] .text-amber-200,
+html[data-theme='light'] .text-amber-200\/90,
+html[data-theme='light'] .text-amber-300,
+html[data-theme='light'] .text-amber-400 {
+  color: #b45309 !important;
+}
+
+/* Rose Semantic Palette (Allergies / Medical Alerts / Logout / Cancel) */
+html[data-theme='light'] .bg-rose-500\/10,
+html[data-theme='light'] .bg-rose-500\/15 {
+  background-color: #fff1f2 !important;
+}
+html[data-theme='light'] .bg-rose-500\/20,
+html[data-theme='light'] .bg-rose-500\/25,
+html[data-theme='light'] .bg-rose-500\/30,
+html[data-theme='light'] .bg-rose-500\/35,
+html[data-theme='light'] .bg-rose-500\/40 {
+  background-color: #ffe4e6 !important;
+}
+html[data-theme='light'] .border-rose-400\/30,
+html[data-theme='light'] .border-rose-400\/35,
+html[data-theme='light'] .border-rose-400\/40,
+html[data-theme='light'] .border-rose-400\/60 {
+  border-color: #fda4af !important;
+}
+html[data-theme='light'] .text-rose-100,
+html[data-theme='light'] .text-rose-200,
+html[data-theme='light'] .text-rose-300,
+html[data-theme='light'] .text-rose-400 {
+  color: #be123c !important;
+}
+
+/* Clean Shadows in Light Mode */
+html[data-theme='light'] .shadow-cyan-glow {
+  box-shadow: 0 4px 16px rgba(2, 132, 199, 0.16) !important;
+}
+html[data-theme='light'] .shadow-indigo-glow {
+  box-shadow: 0 4px 16px rgba(37, 99, 235, 0.22) !important;
+}
+
+/* Keep solid white text on dark badges/buttons inside light theme when needed */
+html[data-theme='light'] .bg-cyanBrand *,
+html[data-theme='light'] .bg-indigoBrand * {
+  color: #ffffff !important;
+}
+
+/* Ensure selected calendar day dot stays crisp white on blue button */
+html[data-theme='light'] .bg-cyanBrand .bg-obsidian {
+  background-color: #ffffff !important;
+}
+
+:focus-visible {
+  outline: 2px solid #0284c7;
+  outline-offset: 3px;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 9999px;
+}
+html[data-theme='light'] ::-webkit-scrollbar-track {
+  background: #e2e8f0;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(6, 182, 212, 0.35);
+  border-radius: 9999px;
+}
+html[data-theme='light'] ::-webkit-scrollbar-thumb {
+  background: #94a3b8;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(6, 182, 212, 0.6);
+}
+html[data-theme='light'] ::-webkit-scrollbar-thumb:hover {
+  background: #64748b;
+}

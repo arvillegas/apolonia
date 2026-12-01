@@ -1,0 +1,1211 @@
+package com.muluctech.consultorio.repository;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.muluctech.consultorio.dto.ClinicDtos.*;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Date;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.Year;
+import java.util.*;
+
+@Repository
+public class ClinicRepository {
+
+    private final JdbcClient jdbc;
+    private final ObjectMapper objectMapper;
+
+    public ClinicRepository(JdbcClient jdbc, ObjectMapper objectMapper) {
+        this.jdbc = jdbc;
+        this.objectMapper = objectMapper;
+    }
+
+    // -------------------------------------------------------------------------
+    // Dashboard KPIs
+    // -------------------------------------------------------------------------
+    public DashboardKpisDto obtenerKpis() {
+        long totalPacientes = jdbc.sql("SELECT COUNT(*) FROM pacientes WHERE eliminado_en IS NULL")
+                .query(Long.class).single();
+        long citasProgramadas = jdbc.sql(
+                        "SELECT COUNT(*) FROM citas WHERE estado IN ('programada', 'confirmada', 'en_sala', 'en_atencion')")
+                .query(Long.class).single();
+        long totalConsultas = jdbc.sql("SELECT COUNT(*) FROM consultas_evolucion")
+                .query(Long.class).single();
+        BigDecimal totalRecaudado = jdbc.sql(
+                        "SELECT COALESCE(SUM(monto), 0.00) FROM pagos WHERE estado = 'completado'")
+                .query(BigDecimal.class).single();
+        BigDecimal saldoPendiente = jdbc.sql(
+                        "SELECT COALESCE(SUM(saldo_pendiente), 0.00) FROM v_resumen_financiero_presupuestos WHERE presupuesto_estado IN ('enviado', 'aprobado')")
+                .query(BigDecimal.class).single();
+
+        return new DashboardKpisDto(totalPacientes, citasProgramadas, totalConsultas, totalRecaudado, saldoPendiente);
+    }
+
+    // -------------------------------------------------------------------------
+    // Personal y Catálogo
+    // -------------------------------------------------------------------------
+    public List<PersonalDto> listarPersonalActivo() {
+        return jdbc.sql("""
+                SELECT id, nombre, apellidos, rol::TEXT AS rol, especialidad,
+                       cedula_profesional, telefono, email
+                FROM personal
+                WHERE activo = TRUE
+                ORDER BY rol, apellidos, nombre
+                """)
+                .query((rs, rowNum) -> new PersonalDto(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("nombre"),
+                        rs.getString("apellidos"),
+                        rs.getString("rol"),
+                        rs.getString("especialidad"),
+                        rs.getString("cedula_profesional"),
+                        rs.getString("telefono"),
+                        rs.getString("email")
+                ))
+                .list();
+    }
+
+    public List<CatalogoTratamientoDto> listarCatalogoTratamientos() {
+        return jdbc.sql("""
+                SELECT id, codigo, nombre, categoria, descripcion, precio_base, duracion_estimada_min
+                FROM catalogo_tratamientos
+                WHERE activo = TRUE
+                ORDER BY categoria, nombre
+                """)
+                .query((rs, rowNum) -> new CatalogoTratamientoDto(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("codigo"),
+                        rs.getString("nombre"),
+                        rs.getString("categoria"),
+                        rs.getString("descripcion"),
+                        rs.getBigDecimal("precio_base"),
+                        rs.getInt("duracion_estimada_min")
+                ))
+                .list();
+    }
+
+    // -------------------------------------------------------------------------
+    // Pacientes
+    // -------------------------------------------------------------------------
+    public List<PacienteResumenDto> buscarPacientes(String query) {
+        String pattern = (query == null || query.isBlank()) ? "%" : "%" + query.trim().toLowerCase() + "%";
+        return jdbc.sql("""
+                SELECT
+                    p.id,
+                    p.numero_expediente,
+                    p.nombre,
+                    p.apellidos,
+                    p.fecha_nacimiento,
+                    DATE_PART('year', AGE(CURRENT_DATE, p.fecha_nacimiento))::INTEGER AS edad,
+                    p.sexo::TEXT AS sexo,
+                    p.grupo_sanguineo,
+                    p.telefono_principal,
+                    p.email,
+                    rc.alerta_medica,
+                    rc.alergias_activas,
+                    rc.total_consultas,
+                    rc.ultima_consulta
+                FROM pacientes p
+                LEFT JOIN v_resumen_clinico_pacientes rc ON rc.paciente_id = p.id
+                WHERE p.eliminado_en IS NULL
+                  AND (
+                      LOWER(p.nombre || ' ' || p.apellidos) LIKE :pattern
+                      OR LOWER(p.numero_expediente) LIKE :pattern
+                      OR LOWER(p.telefono_principal) LIKE :pattern
+                      OR LOWER(COALESCE(p.email, '')) LIKE :pattern
+                  )
+                ORDER BY p.creado_en DESC, p.apellidos, p.nombre
+                """)
+                .param("pattern", pattern)
+                .query((rs, rowNum) -> new PacienteResumenDto(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("numero_expediente"),
+                        rs.getString("nombre"),
+                        rs.getString("apellidos"),
+                        rs.getDate("fecha_nacimiento").toLocalDate(),
+                        rs.getInt("edad"),
+                        rs.getString("sexo"),
+                        rs.getString("grupo_sanguineo"),
+                        rs.getString("telefono_principal"),
+                        rs.getString("email"),
+                        rs.getString("alerta_medica"),
+                        rs.getString("alergias_activas"),
+                        rs.getLong("total_consultas"),
+                        rs.getObject("ultima_consulta", OffsetDateTime.class)
+                ))
+                .list();
+    }
+
+    public Optional<PacienteDetalleDto> obtenerPacientePorId(UUID id) {
+        return jdbc.sql("""
+                SELECT
+                    id, numero_expediente, nombre, apellidos, fecha_nacimiento,
+                    DATE_PART('year', AGE(CURRENT_DATE, fecha_nacimiento))::INTEGER AS edad,
+                    sexo::TEXT AS sexo, documento_identidad, telefono_principal,
+                    telefono_secundario, email, direccion, ciudad, codigo_postal,
+                    ocupacion, grupo_sanguineo, contacto_emergencia_nombre,
+                    contacto_emergencia_relacion, contacto_emergencia_telefono,
+                    aseguradora, numero_poliza, notas_administrativas
+                FROM pacientes
+                WHERE id = :id AND eliminado_en IS NULL
+                """)
+                .param("id", id)
+                .query((rs, rowNum) -> new PacienteDetalleDto(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("numero_expediente"),
+                        rs.getString("nombre"),
+                        rs.getString("apellidos"),
+                        rs.getDate("fecha_nacimiento").toLocalDate(),
+                        rs.getInt("edad"),
+                        rs.getString("sexo"),
+                        rs.getString("documento_identidad"),
+                        rs.getString("telefono_principal"),
+                        rs.getString("telefono_secundario"),
+                        rs.getString("email"),
+                        rs.getString("direccion"),
+                        rs.getString("ciudad"),
+                        rs.getString("codigo_postal"),
+                        rs.getString("ocupacion"),
+                        rs.getString("grupo_sanguineo"),
+                        rs.getString("contacto_emergencia_nombre"),
+                        rs.getString("contacto_emergencia_relacion"),
+                        rs.getString("contacto_emergencia_telefono"),
+                        rs.getString("aseguradora"),
+                        rs.getString("numero_poliza"),
+                        rs.getString("notas_administrativas")
+                ))
+                .optional();
+    }
+
+    public String siguienteFolio(String tabla, String columna, String prefijo) {
+        int year = Year.now().getValue();
+        String likePrefix = prefijo + "-" + year + "-%";
+        long count = jdbc.sql("SELECT COUNT(*) FROM " + tabla + " WHERE " + columna + " LIKE :prefix")
+                .param("prefix", likePrefix)
+                .query(Long.class)
+                .single();
+        return String.format("%s-%d-%04d", prefijo, year, count + 1);
+    }
+
+    public UUID insertarPaciente(String expediente, CrearPacienteRequest req) {
+        String sexo = (req.sexo() == null || req.sexo().isBlank()) ? "no_especificado" : req.sexo();
+        return jdbc.sql("""
+                INSERT INTO pacientes (
+                    numero_expediente, nombre, apellidos, fecha_nacimiento, sexo,
+                    documento_identidad, telefono_principal, email, direccion, ciudad,
+                    grupo_sanguineo, aseguradora, numero_poliza,
+                    contacto_emergencia_nombre, contacto_emergencia_telefono
+                )
+                VALUES (
+                    :expediente, :nombre, :apellidos, :fechaNacimiento, CAST(:sexo AS tipo_sexo),
+                    :documentoIdentidad, :telefonoPrincipal, :email, :direccion, :ciudad,
+                    :grupoSanguineo, :aseguradora, :numeroPoliza,
+                    :contactoEmergenciaNombre, :contactoEmergenciaTelefono
+                )
+                RETURNING id
+                """)
+                .param("expediente", expediente)
+                .param("nombre", req.nombre().trim())
+                .param("apellidos", req.apellidos().trim())
+                .param("fechaNacimiento", req.fechaNacimiento())
+                .param("sexo", sexo)
+                .param("documentoIdentidad", blankToNull(req.documentoIdentidad()))
+                .param("telefonoPrincipal", req.telefonoPrincipal().trim())
+                .param("email", blankToNull(req.email()))
+                .param("direccion", blankToNull(req.direccion()))
+                .param("ciudad", blankToNull(req.ciudad()))
+                .param("grupoSanguineo", blankToNull(req.grupoSanguineo()))
+                .param("aseguradora", blankToNull(req.aseguradora()))
+                .param("numeroPoliza", blankToNull(req.numeroPoliza()))
+                .param("contactoEmergenciaNombre", blankToNull(req.contactoEmergenciaNombre()))
+                .param("contactoEmergenciaTelefono", blankToNull(req.contactoEmergenciaTelefono()))
+                .query(UUID.class)
+                .single();
+    }
+
+    public void actualizarPaciente(UUID pacienteId, ActualizarPacienteRequest req) {
+        String sexo = (req.sexo() == null || req.sexo().isBlank()) ? "no_especificado" : req.sexo();
+        jdbc.sql("""
+                UPDATE pacientes
+                SET nombre = :nombre,
+                    apellidos = :apellidos,
+                    fecha_nacimiento = :fechaNacimiento,
+                    sexo = CAST(:sexo AS tipo_sexo),
+                    documento_identidad = :documentoIdentidad,
+                    telefono_principal = :telefonoPrincipal,
+                    telefono_secundario = :telefonoSecundario,
+                    email = :email,
+                    direccion = :direccion,
+                    ciudad = :ciudad,
+                    codigo_postal = :codigoPostal,
+                    ocupacion = :ocupacion,
+                    grupo_sanguineo = :grupoSanguineo,
+                    contacto_emergencia_nombre = :contactoEmergenciaNombre,
+                    contacto_emergencia_relacion = :contactoEmergenciaRelacion,
+                    contacto_emergencia_telefono = :contactoEmergenciaTelefono,
+                    aseguradora = :aseguradora,
+                    numero_poliza = :numeroPoliza,
+                    notas_administrativas = :notasAdministrativas
+                WHERE id = :id AND eliminado_en IS NULL
+                """)
+                .param("id", pacienteId)
+                .param("nombre", req.nombre().trim())
+                .param("apellidos", req.apellidos().trim())
+                .param("fechaNacimiento", req.fechaNacimiento())
+                .param("sexo", sexo)
+                .param("documentoIdentidad", blankToNull(req.documentoIdentidad()))
+                .param("telefonoPrincipal", req.telefonoPrincipal().trim())
+                .param("telefonoSecundario", blankToNull(req.telefonoSecundario()))
+                .param("email", blankToNull(req.email()))
+                .param("direccion", blankToNull(req.direccion()))
+                .param("ciudad", blankToNull(req.ciudad()))
+                .param("codigoPostal", blankToNull(req.codigoPostal()))
+                .param("ocupacion", blankToNull(req.ocupacion()))
+                .param("grupoSanguineo", blankToNull(req.grupoSanguineo()))
+                .param("contactoEmergenciaNombre", blankToNull(req.contactoEmergenciaNombre()))
+                .param("contactoEmergenciaRelacion", blankToNull(req.contactoEmergenciaRelacion()))
+                .param("contactoEmergenciaTelefono", blankToNull(req.contactoEmergenciaTelefono()))
+                .param("aseguradora", blankToNull(req.aseguradora()))
+                .param("numeroPoliza", blankToNull(req.numeroPoliza()))
+                .param("notasAdministrativas", blankToNull(req.notasAdministrativas()))
+                .update();
+    }
+
+    public void insertarHistorialInicial(UUID pacienteId, String motivoInicial, String alertaMedica) {
+        jdbc.sql("""
+                INSERT INTO historiales_clinicos (paciente_id, motivo_consulta_inicial, alerta_medica)
+                VALUES (:pacienteId, :motivo, :alerta)
+                """)
+                .param("pacienteId", pacienteId)
+                .param("motivo", blankToNull(motivoInicial))
+                .param("alerta", blankToNull(alertaMedica))
+                .update();
+    }
+
+    // -------------------------------------------------------------------------
+    // Historial Clínico y Alergias
+    // -------------------------------------------------------------------------
+    public Optional<HistorialClinicoDto> obtenerHistorialClinico(UUID pacienteId) {
+        return jdbc.sql("""
+                SELECT
+                    id, paciente_id, motivo_consulta_inicial, antecedentes_medicos,
+                    antecedentes_familiares, antecedentes_odontologicos, medicamentos_actuales,
+                    es_diabetico, detalle_atencion_diabetes, en_atencion_cancer, detalle_atencion_cancer,
+                    es_hipertenso, tiene_cardiopatia, tiene_problemas_coagulacion,
+                    esta_embarazada, fuma, consume_alcohol, frecuencia_cepillado_diario,
+                    usa_hilo_dental, ultima_visita_dental, alerta_medica, observaciones_generales
+                FROM historiales_clinicos
+                WHERE paciente_id = :pacienteId
+                """)
+                .param("pacienteId", pacienteId)
+                .query((rs, rowNum) -> {
+                    Date ultimaVisita = rs.getDate("ultima_visita_dental");
+                    return new HistorialClinicoDto(
+                            rs.getObject("id", UUID.class),
+                            rs.getObject("paciente_id", UUID.class),
+                            rs.getString("motivo_consulta_inicial"),
+                            rs.getString("antecedentes_medicos"),
+                            rs.getString("antecedentes_familiares"),
+                            rs.getString("antecedentes_odontologicos"),
+                            rs.getString("medicamentos_actuales"),
+                            rs.getBoolean("es_diabetico"),
+                            rs.getString("detalle_atencion_diabetes"),
+                            rs.getBoolean("en_atencion_cancer"),
+                            rs.getString("detalle_atencion_cancer"),
+                            rs.getBoolean("es_hipertenso"),
+                            rs.getBoolean("tiene_cardiopatia"),
+                            rs.getBoolean("tiene_problemas_coagulacion"),
+                            rs.getBoolean("esta_embarazada"),
+                            rs.getBoolean("fuma"),
+                            rs.getBoolean("consume_alcohol"),
+                            rs.getObject("frecuencia_cepillado_diario", Integer.class),
+                            rs.getBoolean("usa_hilo_dental"),
+                            ultimaVisita != null ? ultimaVisita.toLocalDate() : null,
+                            rs.getString("alerta_medica"),
+                            rs.getString("observaciones_generales")
+                    );
+                })
+                .optional();
+    }
+
+    public void guardarHistorialClinico(UUID pacienteId, ActualizarHistorialRequest req) {
+        jdbc.sql("""
+                INSERT INTO historiales_clinicos (
+                    paciente_id, motivo_consulta_inicial, antecedentes_medicos,
+                    antecedentes_familiares, antecedentes_odontologicos, medicamentos_actuales,
+                    es_diabetico, detalle_atencion_diabetes, en_atencion_cancer, detalle_atencion_cancer,
+                    es_hipertenso, tiene_cardiopatia, tiene_problemas_coagulacion,
+                    esta_embarazada, fuma, consume_alcohol, frecuencia_cepillado_diario,
+                    usa_hilo_dental, ultima_visita_dental, alerta_medica,
+                    observaciones_generales, actualizado_por
+                )
+                VALUES (
+                    :pacienteId, :motivoConsultaInicial, :antecedentesMedicos,
+                    :antecedentesFamiliares, :antecedentesOdontologicos, :medicamentosActuales,
+                    :esDiabetico, :detalleAtencionDiabetes, :enAtencionCancer, :detalleAtencionCancer,
+                    :esHipertenso, :tieneCardiopatia, :tieneProblemasCoagulacion,
+                    :estaEmbarazada, :fuma, :consumeAlcohol, :frecuenciaCepilladoDiario,
+                    :usaHiloDental, :ultimaVisitaDental, :alertaMedica,
+                    :observacionesGenerales, :actualizadoPor
+                )
+                ON CONFLICT (paciente_id) DO UPDATE SET
+                    motivo_consulta_inicial = EXCLUDED.motivo_consulta_inicial,
+                    antecedentes_medicos = EXCLUDED.antecedentes_medicos,
+                    antecedentes_familiares = EXCLUDED.antecedentes_familiares,
+                    antecedentes_odontologicos = EXCLUDED.antecedentes_odontologicos,
+                    medicamentos_actuales = EXCLUDED.medicamentos_actuales,
+                    es_diabetico = EXCLUDED.es_diabetico,
+                    detalle_atencion_diabetes = EXCLUDED.detalle_atencion_diabetes,
+                    en_atencion_cancer = EXCLUDED.en_atencion_cancer,
+                    detalle_atencion_cancer = EXCLUDED.detalle_atencion_cancer,
+                    es_hipertenso = EXCLUDED.es_hipertenso,
+                    tiene_cardiopatia = EXCLUDED.tiene_cardiopatia,
+                    tiene_problemas_coagulacion = EXCLUDED.tiene_problemas_coagulacion,
+                    esta_embarazada = EXCLUDED.esta_embarazada,
+                    fuma = EXCLUDED.fuma,
+                    consume_alcohol = EXCLUDED.consume_alcohol,
+                    frecuencia_cepillado_diario = EXCLUDED.frecuencia_cepillado_diario,
+                    usa_hilo_dental = EXCLUDED.usa_hilo_dental,
+                    ultima_visita_dental = EXCLUDED.ultima_visita_dental,
+                    alerta_medica = EXCLUDED.alerta_medica,
+                    observaciones_generales = EXCLUDED.observaciones_generales,
+                    actualizado_por = EXCLUDED.actualizado_por
+                """)
+                .param("pacienteId", pacienteId)
+                .param("motivoConsultaInicial", blankToNull(req.motivoConsultaInicial()))
+                .param("antecedentesMedicos", blankToNull(req.antecedentesMedicos()))
+                .param("antecedentesFamiliares", blankToNull(req.antecedentesFamiliares()))
+                .param("antecedentesOdontologicos", blankToNull(req.antecedentesOdontologicos()))
+                .param("medicamentosActuales", blankToNull(req.medicamentosActuales()))
+                .param("esDiabetico", req.esDiabetico())
+                .param("detalleAtencionDiabetes", blankToNull(req.detalleAtencionDiabetes()))
+                .param("enAtencionCancer", req.enAtencionCancer())
+                .param("detalleAtencionCancer", blankToNull(req.detalleAtencionCancer()))
+                .param("esHipertenso", req.esHipertenso())
+                .param("tieneCardiopatia", req.tieneCardiopatia())
+                .param("tieneProblemasCoagulacion", req.tieneProblemasCoagulacion())
+                .param("estaEmbarazada", req.estaEmbarazada())
+                .param("fuma", req.fuma())
+                .param("consumeAlcohol", req.consumeAlcohol())
+                .param("frecuenciaCepilladoDiario", req.frecuenciaCepilladoDiario())
+                .param("usaHiloDental", req.usaHiloDental())
+                .param("ultimaVisitaDental", req.ultimaVisitaDental())
+                .param("alertaMedica", blankToNull(req.alertaMedica()))
+                .param("observacionesGenerales", blankToNull(req.observacionesGenerales()))
+                .param("actualizadoPor", req.actualizadoPor())
+                .update();
+    }
+
+    public List<AlergiaDto> listarAlergiasPaciente(UUID pacienteId) {
+        return jdbc.sql("""
+                SELECT id, paciente_id, tipo::TEXT AS tipo, sustancia, reaccion,
+                       severidad::TEXT AS severidad, activa, creado_en
+                FROM alergias_paciente
+                WHERE paciente_id = :pacienteId AND activa = TRUE
+                ORDER BY severidad DESC, creado_en DESC
+                """)
+                .param("pacienteId", pacienteId)
+                .query((rs, rowNum) -> new AlergiaDto(
+                        rs.getObject("id", UUID.class),
+                        rs.getObject("paciente_id", UUID.class),
+                        rs.getString("tipo"),
+                        rs.getString("sustancia"),
+                        rs.getString("reaccion"),
+                        rs.getString("severidad"),
+                        rs.getBoolean("activa"),
+                        rs.getObject("creado_en", OffsetDateTime.class)
+                ))
+                .list();
+    }
+
+    public UUID insertarAlergia(UUID pacienteId, CrearAlergiaRequest req) {
+        return jdbc.sql("""
+                INSERT INTO alergias_paciente (paciente_id, tipo, sustancia, reaccion, severidad, registrado_por)
+                VALUES (:pacienteId, CAST(:tipo AS tipo_alergia), :sustancia, :reaccion, CAST(:severidad AS severidad_alergia), :registradoPor)
+                RETURNING id
+                """)
+                .param("pacienteId", pacienteId)
+                .param("tipo", req.tipo())
+                .param("sustancia", req.sustancia().trim())
+                .param("reaccion", blankToNull(req.reaccion()))
+                .param("severidad", req.severidad())
+                .param("registradoPor", req.registradoPor())
+                .query(UUID.class)
+                .single();
+    }
+
+    public void desactivarAlergia(UUID alergiaId) {
+        jdbc.sql("UPDATE alergias_paciente SET activa = FALSE WHERE id = :id")
+                .param("id", alergiaId)
+                .update();
+    }
+
+    // -------------------------------------------------------------------------
+    // Citas
+    // -------------------------------------------------------------------------
+    public List<CitaDto> listarCitas(UUID pacienteId) {
+        String sql = """
+                SELECT
+                    v.cita_id, v.paciente_id, v.numero_expediente, v.paciente_nombre,
+                    v.odontologo_id, v.odontologo_nombre, v.especialidad,
+                    v.fecha_hora_inicio, v.fecha_hora_fin, v.duracion_minutos,
+                    v.motivo, v.estado::TEXT AS estado, v.consultorio_sala,
+                    v.es_primera_vez, c.notas,
+                    c.google_event_id, c.google_event_link, c.google_sync_status, c.google_sync_error,
+                    c.recordatorio_enviado, c.recordatorio_enviado_en, c.whatsapp_sync_error, c.origen
+                FROM v_agenda_citas v
+                JOIN citas c ON c.id = v.cita_id
+                """ + (pacienteId != null ? " WHERE v.paciente_id = :pacienteId " : "") + """
+                ORDER BY v.fecha_hora_inicio DESC
+                """;
+        var spec = jdbc.sql(sql);
+        if (pacienteId != null) {
+            spec = spec.param("pacienteId", pacienteId);
+        }
+        return spec.query((rs, rowNum) -> new CitaDto(
+                rs.getObject("cita_id", UUID.class),
+                rs.getObject("paciente_id", UUID.class),
+                rs.getString("numero_expediente"),
+                rs.getString("paciente_nombre"),
+                rs.getObject("odontologo_id", UUID.class),
+                rs.getString("odontologo_nombre"),
+                rs.getString("especialidad"),
+                rs.getObject("fecha_hora_inicio", OffsetDateTime.class),
+                rs.getObject("fecha_hora_fin", OffsetDateTime.class),
+                rs.getInt("duracion_minutos"),
+                rs.getString("motivo"),
+                rs.getString("estado"),
+                rs.getString("consultorio_sala"),
+                rs.getBoolean("es_primera_vez"),
+                rs.getString("notas"),
+                rs.getString("google_event_id"),
+                rs.getString("google_event_link"),
+                rs.getString("google_sync_status"),
+                rs.getString("google_sync_error"),
+                rs.getBoolean("recordatorio_enviado"),
+                rs.getObject("recordatorio_enviado_en", OffsetDateTime.class),
+                rs.getString("whatsapp_sync_error"),
+                rs.getString("origen")
+        )).list();
+    }
+
+    public UUID insertarCita(CrearCitaRequest req) {
+        return jdbc.sql("""
+                INSERT INTO citas (
+                    paciente_id, odontologo_id, fecha_hora_inicio, fecha_hora_fin,
+                    motivo, estado, consultorio_sala, es_primera_vez, notas, creado_por
+                )
+                VALUES (
+                    :pacienteId, :odontologoId, :inicio, :fin,
+                    :motivo, 'confirmada'::estado_cita, :sala, :esPrimeraVez, :notas, :creadoPor
+                )
+                RETURNING id
+                """)
+                .param("pacienteId", req.pacienteId())
+                .param("odontologoId", req.odontologoId())
+                .param("inicio", req.fechaHoraInicio())
+                .param("fin", req.fechaHoraFin())
+                .param("motivo", req.motivo().trim())
+                .param("sala", blankToNull(req.consultorioSala()))
+                .param("esPrimeraVez", req.esPrimeraVez())
+                .param("notas", blankToNull(req.notas()))
+                .param("creadoPor", req.creadoPor())
+                .query(UUID.class)
+                .single();
+    }
+
+    public void actualizarEstadoCita(UUID citaId, String estado, String motivoCancelacion) {
+        int rows = jdbc.sql("""
+                UPDATE citas
+                SET estado = CAST(:estado AS estado_cita),
+                    motivo_cancelacion = COALESCE(:motivoCancelacion, motivo_cancelacion),
+                    confirmada_en = CASE WHEN :estado = 'confirmada' THEN NOW() ELSE confirmada_en END
+                WHERE id = :id
+                """)
+                .param("id", citaId)
+                .param("estado", estado)
+                .param("motivoCancelacion", blankToNull(motivoCancelacion))
+                .update();
+        if (rows == 0) {
+            throw new NoSuchElementException("Cita no encontrada");
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Consultas de Evolución
+    // -------------------------------------------------------------------------
+    public List<ConsultaEvolucionDto> listarConsultasPaciente(UUID pacienteId) {
+        return jdbc.sql("""
+                SELECT
+                    ce.id, ce.paciente_id, ce.cita_id, ce.odontologo_id,
+                    o.nombre || ' ' || o.apellidos AS odontologo_nombre,
+                    ce.fecha_consulta, ce.motivo_consulta, ce.signos_vitales::TEXT AS signos_vitales,
+                    ce.exploracion_clinica, ce.diagnostico, ce.codigo_cie10,
+                    ce.procedimiento_realizado, ce.piezas_dentales, ce.indicaciones_postoperatorias
+                FROM consultas_evolucion ce
+                JOIN personal o ON o.id = ce.odontologo_id
+                WHERE ce.paciente_id = :pacienteId
+                ORDER BY ce.fecha_consulta DESC
+                """)
+                .param("pacienteId", pacienteId)
+                .query((rs, rowNum) -> new ConsultaEvolucionDto(
+                        rs.getObject("id", UUID.class),
+                        rs.getObject("paciente_id", UUID.class),
+                        rs.getObject("cita_id", UUID.class),
+                        rs.getObject("odontologo_id", UUID.class),
+                        rs.getString("odontologo_nombre"),
+                        rs.getObject("fecha_consulta", OffsetDateTime.class),
+                        rs.getString("motivo_consulta"),
+                        parseJsonMap(rs.getString("signos_vitales")),
+                        rs.getString("exploracion_clinica"),
+                        rs.getString("diagnostico"),
+                        rs.getString("codigo_cie10"),
+                        rs.getString("procedimiento_realizado"),
+                        rs.getString("piezas_dentales"),
+                        rs.getString("indicaciones_postoperatorias")
+                ))
+                .list();
+    }
+
+    public UUID insertarConsulta(UUID pacienteId, CrearConsultaRequest req) {
+        String signosJson = toJsonOrNull(req.signosVitales());
+        return jdbc.sql("""
+                INSERT INTO consultas_evolucion (
+                    paciente_id, cita_id, odontologo_id, motivo_consulta,
+                    signos_vitales, exploracion_clinica, diagnostico, codigo_cie10,
+                    procedimiento_realizado, piezas_dentales, indicaciones_postoperatorias
+                )
+                VALUES (
+                    :pacienteId, :citaId, :odontologoId, :motivoConsulta,
+                    CAST(:signosVitales AS JSONB), :exploracionClinica, :diagnostico, :codigoCie10,
+                    :procedimientoRealizado, :piezasDentales, :indicacionesPostoperatorias
+                )
+                RETURNING id
+                """)
+                .param("pacienteId", pacienteId)
+                .param("citaId", req.citaId())
+                .param("odontologoId", req.odontologoId())
+                .param("motivoConsulta", req.motivoConsulta().trim())
+                .param("signosVitales", signosJson)
+                .param("exploracionClinica", blankToNull(req.exploracionClinica()))
+                .param("diagnostico", req.diagnostico().trim())
+                .param("codigoCie10", blankToNull(req.codigoCie10()))
+                .param("procedimientoRealizado", blankToNull(req.procedimientoRealizado()))
+                .param("piezasDentales", blankToNull(req.piezasDentales()))
+                .param("indicacionesPostoperatorias", blankToNull(req.indicacionesPostoperatorias()))
+                .query(UUID.class)
+                .single();
+    }
+
+    public void actualizarConsulta(UUID consultaId, CrearConsultaRequest req) {
+        String signosJson = toJsonOrNull(req.signosVitales());
+        int rows = jdbc.sql("""
+                UPDATE consultas_evolucion
+                SET odontologo_id = :odontologoId,
+                    motivo_consulta = :motivoConsulta,
+                    signos_vitales = CAST(:signosVitales AS JSONB),
+                    exploracion_clinica = :exploracionClinica,
+                    diagnostico = :diagnostico,
+                    codigo_cie10 = :codigoCie10,
+                    procedimiento_realizado = :procedimientoRealizado,
+                    piezas_dentales = :piezasDentales,
+                    indicaciones_postoperatorias = :indicacionesPostoperatorias
+                WHERE id = :consultaId
+                """)
+                .param("consultaId", consultaId)
+                .param("odontologoId", req.odontologoId())
+                .param("motivoConsulta", req.motivoConsulta().trim())
+                .param("signosVitales", signosJson)
+                .param("exploracionClinica", blankToNull(req.exploracionClinica()))
+                .param("diagnostico", req.diagnostico().trim())
+                .param("codigoCie10", blankToNull(req.codigoCie10()))
+                .param("procedimientoRealizado", blankToNull(req.procedimientoRealizado()))
+                .param("piezasDentales", blankToNull(req.piezasDentales()))
+                .param("indicacionesPostoperatorias", blankToNull(req.indicacionesPostoperatorias()))
+                .update();
+        if (rows == 0) {
+            throw new NoSuchElementException("Nota de consulta no encontrada");
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Planes de Tratamiento, Presupuestos y Pagos
+    // -------------------------------------------------------------------------
+    public List<PlanTratamientoDto> listarPlanesPaciente(UUID pacienteId) {
+        List<PlanTratamientoItemDto> allItems = jdbc.sql("""
+                SELECT
+                    i.id, i.plan_id, i.tratamiento_id,
+                    ct.codigo AS tratamiento_codigo,
+                    ct.nombre AS tratamiento_nombre,
+                    ct.categoria AS tratamiento_categoria,
+                    i.pieza_dental, i.descripcion_personalizada, i.cantidad,
+                    i.precio_unitario, i.descuento_porcentaje, i.subtotal,
+                    i.orden, i.estado::TEXT AS estado, i.fecha_realizacion
+                FROM plan_tratamiento_items i
+                JOIN planes_tratamiento pt ON pt.id = i.plan_id
+                JOIN catalogo_tratamientos ct ON ct.id = i.tratamiento_id
+                WHERE pt.paciente_id = :pacienteId
+                ORDER BY i.orden, i.creado_en
+                """)
+                .param("pacienteId", pacienteId)
+                .query((rs, rowNum) -> {
+                    Date fechaReal = rs.getDate("fecha_realizacion");
+                    return new PlanTratamientoItemDto(
+                            rs.getObject("id", UUID.class),
+                            rs.getObject("plan_id", UUID.class),
+                            rs.getObject("tratamiento_id", UUID.class),
+                            rs.getString("tratamiento_codigo"),
+                            rs.getString("tratamiento_nombre"),
+                            rs.getString("tratamiento_categoria"),
+                            rs.getString("pieza_dental"),
+                            rs.getString("descripcion_personalizada"),
+                            rs.getInt("cantidad"),
+                            rs.getBigDecimal("precio_unitario"),
+                            rs.getBigDecimal("descuento_porcentaje"),
+                            rs.getBigDecimal("subtotal"),
+                            rs.getInt("orden"),
+                            rs.getString("estado"),
+                            fechaReal != null ? fechaReal.toLocalDate() : null
+                    );
+                })
+                .list();
+
+        Map<UUID, List<PlanTratamientoItemDto>> itemsByPlan = new HashMap<>();
+        for (PlanTratamientoItemDto item : allItems) {
+            itemsByPlan.computeIfAbsent(item.planId(), k -> new ArrayList<>()).add(item);
+        }
+
+        return jdbc.sql("""
+                SELECT
+                    pt.id, pt.folio, pt.paciente_id, pt.odontologo_id,
+                    o.nombre || ' ' || o.apellidos AS odontologo_nombre,
+                    pt.nombre, pt.descripcion, pt.estado::TEXT AS estado,
+                    pt.fecha_inicio, pt.fecha_fin_estimada
+                FROM planes_tratamiento pt
+                JOIN personal o ON o.id = pt.odontologo_id
+                WHERE pt.paciente_id = :pacienteId
+                ORDER BY pt.creado_en DESC
+                """)
+                .param("pacienteId", pacienteId)
+                .query((rs, rowNum) -> {
+                    UUID planId = rs.getObject("id", UUID.class);
+                    Date fi = rs.getDate("fecha_inicio");
+                    Date ffe = rs.getDate("fecha_fin_estimada");
+                    return new PlanTratamientoDto(
+                            planId,
+                            rs.getString("folio"),
+                            rs.getObject("paciente_id", UUID.class),
+                            rs.getObject("odontologo_id", UUID.class),
+                            rs.getString("odontologo_nombre"),
+                            rs.getString("nombre"),
+                            rs.getString("descripcion"),
+                            rs.getString("estado"),
+                            fi != null ? fi.toLocalDate() : null,
+                            ffe != null ? ffe.toLocalDate() : null,
+                            itemsByPlan.getOrDefault(planId, List.of())
+                    );
+                })
+                .list();
+    }
+
+    public UUID insertarPlanTratamiento(String folio, UUID pacienteId, CrearPlanRequest req) {
+        return jdbc.sql("""
+                INSERT INTO planes_tratamiento (
+                    folio, paciente_id, odontologo_id, nombre, descripcion,
+                    estado, fecha_inicio, fecha_fin_estimada
+                )
+                VALUES (
+                    :folio, :pacienteId, :odontologoId, :nombre, :descripcion,
+                    'aprobado'::estado_plan_tratamiento, :fechaInicio, :fechaFinEstimada
+                )
+                RETURNING id
+                """)
+                .param("folio", folio)
+                .param("pacienteId", pacienteId)
+                .param("odontologoId", req.odontologoId())
+                .param("nombre", req.nombre().trim())
+                .param("descripcion", blankToNull(req.descripcion()))
+                .param("fechaInicio", req.fechaInicio() != null ? req.fechaInicio() : LocalDate.now())
+                .param("fechaFinEstimada", req.fechaFinEstimada())
+                .query(UUID.class)
+                .single();
+    }
+
+    public BigDecimal insertarPlanItem(UUID planId, PlanItemInput item, int orden) {
+        BigDecimal precio = item.precioUnitario();
+        if (precio == null) {
+            precio = jdbc.sql("SELECT precio_base FROM catalogo_tratamientos WHERE id = :id")
+                    .param("id", item.tratamientoId())
+                    .query(BigDecimal.class)
+                    .single();
+        }
+        BigDecimal descuento = item.descuentoPorcentaje() != null ? item.descuentoPorcentaje() : BigDecimal.ZERO;
+
+        return jdbc.sql("""
+                INSERT INTO plan_tratamiento_items (
+                    plan_id, tratamiento_id, pieza_dental, descripcion_personalizada,
+                    cantidad, precio_unitario, descuento_porcentaje, orden
+                )
+                VALUES (
+                    :planId, :tratamientoId, :piezaDental, :descripcionPersonalizada,
+                    :cantidad, :precioUnitario, :descuentoPorcentaje, :orden
+                )
+                RETURNING subtotal
+                """)
+                .param("planId", planId)
+                .param("tratamientoId", item.tratamientoId())
+                .param("piezaDental", blankToNull(item.piezaDental()))
+                .param("descripcionPersonalizada", blankToNull(item.descripcionPersonalizada()))
+                .param("cantidad", item.cantidad())
+                .param("precioUnitario", precio)
+                .param("descuentoPorcentaje", descuento)
+                .param("orden", orden)
+                .query(BigDecimal.class)
+                .single();
+    }
+
+    public void actualizarEstadoItemPlan(UUID itemId, String estado) {
+        int rows = jdbc.sql("""
+                UPDATE plan_tratamiento_items
+                SET estado = CAST(:estado AS estado_tratamiento_item),
+                    fecha_realizacion = CASE WHEN :estado = 'completado' THEN CURRENT_DATE ELSE fecha_realizacion END
+                WHERE id = :id
+                """)
+                .param("id", itemId)
+                .param("estado", estado)
+                .update();
+        if (rows == 0) {
+            throw new NoSuchElementException("Ítem de plan no encontrado");
+        }
+    }
+
+    public UUID insertarPresupuesto(String folio, UUID planId, UUID pacienteId, UUID emitidoPor,
+                                    BigDecimal subtotal, BigDecimal descuentoAdicional, String condicionesPago) {
+        return jdbc.sql("""
+                INSERT INTO presupuestos (
+                    folio, plan_id, paciente_id, emitido_por, estado,
+                    fecha_emision, fecha_vigencia, subtotal, descuento_adicional,
+                    impuesto, condiciones_pago, aprobado_en
+                )
+                VALUES (
+                    :folio, :planId, :pacienteId, :emitidoPor, 'aprobado'::estado_presupuesto,
+                    CURRENT_DATE, CURRENT_DATE + INTERVAL '30 days', :subtotal, :descuentoAdicional,
+                    0.00, :condicionesPago, NOW()
+                )
+                RETURNING id
+                """)
+                .param("folio", folio)
+                .param("planId", planId)
+                .param("pacienteId", pacienteId)
+                .param("emitidoPor", emitidoPor)
+                .param("subtotal", subtotal)
+                .param("descuentoAdicional", descuentoAdicional != null ? descuentoAdicional : BigDecimal.ZERO)
+                .param("condicionesPago", blankToNull(condicionesPago))
+                .query(UUID.class)
+                .single();
+    }
+
+    public List<PresupuestoResumenDto> listarPresupuestosPaciente(UUID pacienteId) {
+        return jdbc.sql("""
+                SELECT
+                    presupuesto_id, presupuesto_folio, presupuesto_estado::TEXT AS presupuesto_estado,
+                    fecha_emision, fecha_vigencia, plan_id, plan_folio, plan_nombre,
+                    total_presupuestado, total_pagado, saldo_pendiente, porcentaje_pagado
+                FROM v_resumen_financiero_presupuestos
+                WHERE paciente_id = :pacienteId
+                ORDER BY fecha_emision DESC, presupuesto_folio DESC
+                """)
+                .param("pacienteId", pacienteId)
+                .query((rs, rowNum) -> new PresupuestoResumenDto(
+                        rs.getObject("presupuesto_id", UUID.class),
+                        rs.getString("presupuesto_folio"),
+                        rs.getString("presupuesto_estado"),
+                        rs.getDate("fecha_emision").toLocalDate(),
+                        rs.getDate("fecha_vigencia").toLocalDate(),
+                        rs.getObject("plan_id", UUID.class),
+                        rs.getString("plan_folio"),
+                        rs.getString("plan_nombre"),
+                        rs.getBigDecimal("total_presupuestado"),
+                        rs.getBigDecimal("total_pagado"),
+                        rs.getBigDecimal("saldo_pendiente"),
+                        rs.getBigDecimal("porcentaje_pagado")
+                ))
+                .list();
+    }
+
+    public List<PagoDto> listarPagosPaciente(UUID pacienteId) {
+        return jdbc.sql("""
+                SELECT
+                    pg.id, pg.folio_recibo, pg.paciente_id, pg.presupuesto_id,
+                    pr.folio AS presupuesto_folio, pg.cita_id, pg.monto,
+                    pg.metodo_pago::TEXT AS metodo_pago, pg.estado::TEXT AS estado,
+                    pg.fecha_pago, pg.referencia_transaccion, pg.concepto, pg.notas
+                FROM pagos pg
+                LEFT JOIN presupuestos pr ON pr.id = pg.presupuesto_id
+                WHERE pg.paciente_id = :pacienteId
+                ORDER BY pg.fecha_pago DESC
+                """)
+                .param("pacienteId", pacienteId)
+                .query((rs, rowNum) -> new PagoDto(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("folio_recibo"),
+                        rs.getObject("paciente_id", UUID.class),
+                        rs.getObject("presupuesto_id", UUID.class),
+                        rs.getString("presupuesto_folio"),
+                        rs.getObject("cita_id", UUID.class),
+                        rs.getBigDecimal("monto"),
+                        rs.getString("metodo_pago"),
+                        rs.getString("estado"),
+                        rs.getObject("fecha_pago", OffsetDateTime.class),
+                        rs.getString("referencia_transaccion"),
+                        rs.getString("concepto"),
+                        rs.getString("notas")
+                ))
+                .list();
+    }
+
+    public UUID insertarPago(String folioRecibo, CrearPagoRequest req) {
+        return jdbc.sql("""
+                INSERT INTO pagos (
+                    folio_recibo, paciente_id, presupuesto_id, cita_id, monto,
+                    metodo_pago, estado, referencia_transaccion, concepto, registrado_por, notas
+                )
+                VALUES (
+                    :folioRecibo, :pacienteId, :presupuestoId, :citaId, :monto,
+                    CAST(:metodoPago AS metodo_pago), 'completado'::estado_pago,
+                    :referencia, :concepto, :registradoPor, :notas
+                )
+                RETURNING id
+                """)
+                .param("folioRecibo", folioRecibo)
+                .param("pacienteId", req.pacienteId())
+                .param("presupuestoId", req.presupuestoId())
+                .param("citaId", req.citaId())
+                .param("monto", req.monto())
+                .param("metodoPago", req.metodoPago())
+                .param("referencia", blankToNull(req.referenciaTransaccion()))
+                .param("concepto", req.concepto().trim())
+                .param("registradoPor", req.registradoPor())
+                .param("notas", blankToNull(req.notas()))
+                .query(UUID.class)
+                .single();
+    }
+
+    // -------------------------------------------------------------------------
+    // Recetas Médicas
+    // -------------------------------------------------------------------------
+    public List<RecetaMedicaDto> listarRecetasPaciente(UUID pacienteId) {
+        List<Map.Entry<UUID, RecetaMedicamentoDto>> allMeds = jdbc.sql("""
+                SELECT
+                    rm.id, rm.receta_id, rm.medicamento, rm.presentacion, rm.dosis,
+                    rm.frecuencia, rm.duracion, rm.via_administracion,
+                    rm.indicaciones_especificas, rm.orden
+                FROM receta_medicamentos rm
+                JOIN recetas_medicas r ON r.id = rm.receta_id
+                WHERE r.paciente_id = :pacienteId
+                ORDER BY rm.orden
+                """)
+                .param("pacienteId", pacienteId)
+                .query((rs, rowNum) -> Map.entry(
+                        rs.getObject("receta_id", UUID.class),
+                        new RecetaMedicamentoDto(
+                                rs.getObject("id", UUID.class),
+                                rs.getString("medicamento"),
+                                rs.getString("presentacion"),
+                                rs.getString("dosis"),
+                                rs.getString("frecuencia"),
+                                rs.getString("duracion"),
+                                rs.getString("via_administracion"),
+                                rs.getString("indicaciones_especificas"),
+                                rs.getInt("orden")
+                        )
+                ))
+                .list();
+
+        Map<UUID, List<RecetaMedicamentoDto>> medsByReceta = new HashMap<>();
+        for (var entry : allMeds) {
+            medsByReceta.computeIfAbsent(entry.getKey(), k -> new ArrayList<>()).add(entry.getValue());
+        }
+
+        return jdbc.sql("""
+                SELECT
+                    r.id, r.folio, r.paciente_id, r.consulta_id, r.odontologo_id,
+                    o.nombre || ' ' || o.apellidos AS odontologo_nombre,
+                    o.cedula_profesional, r.fecha_emision, r.diagnostico_resumen,
+                    r.indicaciones_generales, r.vigencia_dias
+                FROM recetas_medicas r
+                JOIN personal o ON o.id = r.odontologo_id
+                WHERE r.paciente_id = :pacienteId
+                ORDER BY r.fecha_emision DESC
+                """)
+                .param("pacienteId", pacienteId)
+                .query((rs, rowNum) -> {
+                    UUID recetaId = rs.getObject("id", UUID.class);
+                    return new RecetaMedicaDto(
+                            recetaId,
+                            rs.getString("folio"),
+                            rs.getObject("paciente_id", UUID.class),
+                            rs.getObject("consulta_id", UUID.class),
+                            rs.getObject("odontologo_id", UUID.class),
+                            rs.getString("odontologo_nombre"),
+                            rs.getString("cedula_profesional"),
+                            rs.getObject("fecha_emision", OffsetDateTime.class),
+                            rs.getString("diagnostico_resumen"),
+                            rs.getString("indicaciones_generales"),
+                            rs.getInt("vigencia_dias"),
+                            medsByReceta.getOrDefault(recetaId, List.of())
+                    );
+                })
+                .list();
+    }
+
+    public UUID insertarReceta(String folio, UUID pacienteId, CrearRecetaRequest req) {
+        return jdbc.sql("""
+                INSERT INTO recetas_medicas (
+                    folio, paciente_id, consulta_id, odontologo_id,
+                    diagnostico_resumen, indicaciones_generales, vigencia_dias
+                )
+                VALUES (
+                    :folio, :pacienteId, :consultaId, :odontologoId,
+                    :diagnosticoResumen, :indicacionesGenerales, :vigenciaDias
+                )
+                RETURNING id
+                """)
+                .param("folio", folio)
+                .param("pacienteId", pacienteId)
+                .param("consultaId", req.consultaId())
+                .param("odontologoId", req.odontologoId())
+                .param("diagnosticoResumen", blankToNull(req.diagnosticoResumen()))
+                .param("indicacionesGenerales", blankToNull(req.indicacionesGenerales()))
+                .param("vigenciaDias", req.vigenciaDias() != null ? req.vigenciaDias() : 7)
+                .query(UUID.class)
+                .single();
+    }
+
+    public void insertarRecetaMedicamento(UUID recetaId, RecetaMedicamentoInput med, int orden) {
+        jdbc.sql("""
+                INSERT INTO receta_medicamentos (
+                    receta_id, medicamento, presentacion, dosis, frecuencia,
+                    duracion, via_administracion, indicaciones_especificas, orden
+                )
+                VALUES (
+                    :recetaId, :medicamento, :presentacion, :dosis, :frecuencia,
+                    :duracion, :viaAdministracion, :indicacionesEspecificas, :orden
+                )
+                """)
+                .param("recetaId", recetaId)
+                .param("medicamento", med.medicamento().trim())
+                .param("presentacion", blankToNull(med.presentacion()))
+                .param("dosis", med.dosis().trim())
+                .param("frecuencia", med.frecuencia().trim())
+                .param("duracion", med.duracion().trim())
+                .param("viaAdministracion", (med.viaAdministracion() == null || med.viaAdministracion().isBlank()) ? "Oral" : med.viaAdministracion().trim())
+                .param("indicacionesEspecificas", blankToNull(med.indicacionesEspecificas()))
+                .param("orden", orden)
+                .update();
+    }
+
+    // -------------------------------------------------------------------------
+    // Archivos Clínicos Adjuntos
+    // -------------------------------------------------------------------------
+    public List<ArchivoClinicoDto> listarArchivosPaciente(UUID pacienteId) {
+        return jdbc.sql("""
+                SELECT
+                    id, paciente_id, consulta_id, plan_id, tipo::TEXT AS tipo,
+                    titulo, descripcion, piezas_dentales, fecha_toma,
+                    nombre_archivo_original, ruta_almacenamiento, mime_type,
+                    tamano_bytes, creado_en
+                FROM archivos_clinicos
+                WHERE paciente_id = :pacienteId AND eliminado_en IS NULL
+                ORDER BY fecha_toma DESC, creado_en DESC
+                """)
+                .param("pacienteId", pacienteId)
+                .query((rs, rowNum) -> {
+                    String ruta = rs.getString("ruta_almacenamiento");
+                    boolean localExiste = ruta != null && !ruta.startsWith("s3://") && Files.exists(Path.of(ruta));
+                    return new ArchivoClinicoDto(
+                            rs.getObject("id", UUID.class),
+                            rs.getObject("paciente_id", UUID.class),
+                            rs.getObject("consulta_id", UUID.class),
+                            rs.getObject("plan_id", UUID.class),
+                            rs.getString("tipo"),
+                            rs.getString("titulo"),
+                            rs.getString("descripcion"),
+                            rs.getString("piezas_dentales"),
+                            rs.getDate("fecha_toma").toLocalDate(),
+                            rs.getString("nombre_archivo_original"),
+                            ruta,
+                            rs.getString("mime_type"),
+                            rs.getLong("tamano_bytes"),
+                            localExiste,
+                            rs.getObject("creado_en", OffsetDateTime.class)
+                    );
+                })
+                .list();
+    }
+
+    public Optional<ArchivoClinicoDto> obtenerArchivoPorId(UUID archivoId) {
+        return jdbc.sql("""
+                SELECT
+                    id, paciente_id, consulta_id, plan_id, tipo::TEXT AS tipo,
+                    titulo, descripcion, piezas_dentales, fecha_toma,
+                    nombre_archivo_original, ruta_almacenamiento, mime_type,
+                    tamano_bytes, creado_en
+                FROM archivos_clinicos
+                WHERE id = :id AND eliminado_en IS NULL
+                """)
+                .param("id", archivoId)
+                .query((rs, rowNum) -> {
+                    String ruta = rs.getString("ruta_almacenamiento");
+                    boolean localExiste = ruta != null && !ruta.startsWith("s3://") && Files.exists(Path.of(ruta));
+                    return new ArchivoClinicoDto(
+                            rs.getObject("id", UUID.class),
+                            rs.getObject("paciente_id", UUID.class),
+                            rs.getObject("consulta_id", UUID.class),
+                            rs.getObject("plan_id", UUID.class),
+                            rs.getString("tipo"),
+                            rs.getString("titulo"),
+                            rs.getString("descripcion"),
+                            rs.getString("piezas_dentales"),
+                            rs.getDate("fecha_toma").toLocalDate(),
+                            rs.getString("nombre_archivo_original"),
+                            ruta,
+                            rs.getString("mime_type"),
+                            rs.getLong("tamano_bytes"),
+                            localExiste,
+                            rs.getObject("creado_en", OffsetDateTime.class)
+                    );
+                })
+                .optional();
+    }
+
+    public UUID insertarArchivoClinico(UUID pacienteId, UUID consultaId, UUID planId, String tipo,
+                                       String titulo, String descripcion, String piezasDentales,
+                                       String nombreOriginal, String rutaAlmacenamiento,
+                                       String mimeType, long tamanoBytes, String checksumSha256,
+                                       UUID subidoPor) {
+        return jdbc.sql("""
+                INSERT INTO archivos_clinicos (
+                    paciente_id, consulta_id, plan_id, tipo, titulo, descripcion,
+                    piezas_dentales, nombre_archivo_original, ruta_almacenamiento,
+                    mime_type, tamano_bytes, checksum_sha256, subido_por
+                )
+                VALUES (
+                    :pacienteId, :consultaId, :planId, :tipo,
+                    :titulo, :descripcion, :piezasDentales, :nombreOriginal,
+                    :rutaAlmacenamiento, :mimeType, :tamanoBytes, :checksumSha256, :subidoPor
+                )
+                RETURNING id
+                """)
+                .param("pacienteId", pacienteId)
+                .param("consultaId", consultaId)
+                .param("planId", planId)
+                .param("tipo", tipo)
+                .param("titulo", titulo.trim())
+                .param("descripcion", blankToNull(descripcion))
+                .param("piezasDentales", blankToNull(piezasDentales))
+                .param("nombreOriginal", nombreOriginal)
+                .param("rutaAlmacenamiento", rutaAlmacenamiento)
+                .param("mimeType", mimeType)
+                .param("tamanoBytes", tamanoBytes)
+                .param("checksumSha256", checksumSha256)
+                .param("subidoPor", subidoPor)
+                .query(UUID.class)
+                .single();
+    }
+
+    // -------------------------------------------------------------------------
+    // Odontograma Editable por Paciente
+    // -------------------------------------------------------------------------
+    public Optional<OdontogramaDto> obtenerOdontograma(UUID pacienteId) {
+        return jdbc.sql("""
+                SELECT id, paciente_id, tipo_denticion, piezas::TEXT AS piezas_json,
+                       observaciones, actualizado_en
+                FROM odontogramas
+                WHERE paciente_id = :pacienteId
+                """)
+                .param("pacienteId", pacienteId)
+                .query((rs, rowNum) -> {
+                    Map<String, Object> piezas = parseJsonMap(rs.getString("piezas_json"));
+                    return new OdontogramaDto(
+                            rs.getObject("id", UUID.class),
+                            rs.getObject("paciente_id", UUID.class),
+                            rs.getString("tipo_denticion"),
+                            piezas != null ? piezas : Map.of(),
+                            rs.getString("observaciones"),
+                            rs.getObject("actualizado_en", OffsetDateTime.class)
+                    );
+                })
+                .optional();
+    }
+
+    public void guardarOdontograma(UUID pacienteId, GuardarOdontogramaRequest req) {
+        String tipo = (req.tipoDenticion() == null || req.tipoDenticion().isBlank())
+                ? "adulto"
+                : req.tipoDenticion().trim().toLowerCase();
+        if (!Set.of("adulto", "infantil", "mixta").contains(tipo)) {
+            tipo = "adulto";
+        }
+        String piezasJson;
+        try {
+            piezasJson = objectMapper.writeValueAsString(req.piezas() != null ? req.piezas() : Map.of());
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Estructura de odontograma inválida");
+        }
+
+        jdbc.sql("""
+                INSERT INTO odontogramas (
+                    paciente_id, tipo_denticion, piezas, observaciones, actualizado_por
+                )
+                VALUES (
+                    :pacienteId, :tipoDenticion, CAST(:piezas AS JSONB), :observaciones, :actualizadoPor
+                )
+                ON CONFLICT (paciente_id) DO UPDATE SET
+                    tipo_denticion = EXCLUDED.tipo_denticion,
+                    piezas = EXCLUDED.piezas,
+                    observaciones = EXCLUDED.observaciones,
+                    actualizado_por = EXCLUDED.actualizado_por
+                """)
+                .param("pacienteId", pacienteId)
+                .param("tipoDenticion", tipo)
+                .param("piezas", piezasJson)
+                .param("observaciones", blankToNull(req.observaciones()))
+                .param("actualizadoPor", req.actualizadoPor())
+                .update();
+    }
+
+    // -------------------------------------------------------------------------
+    // Helpers
+    // -------------------------------------------------------------------------
+    private static String blankToNull(String value) {
+        return (value == null || value.isBlank()) ? null : value.trim();
+    }
+
+    private Map<String, Object> parseJsonMap(String json) {
+        if (json == null || json.isBlank()) {
+            return null;
+        }
+        try {
+            return objectMapper.readValue(json, new TypeReference<>() {});
+        } catch (Exception e) {
+            return Map.of("raw", json);
+        }
+    }
+
+    private String toJsonOrNull(Map<String, Object> map) {
+        if (map == null || map.isEmpty()) {
+            return null;
+        }
+        try {
+            return objectMapper.writeValueAsString(map);
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Signos vitales con formato JSON inválido");
+        }
+    }
+}

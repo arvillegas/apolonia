@@ -1,0 +1,28 @@
+# Java / Maven
+backend/target/
+backend/uploads/
+*.class
+*.jar
+
+# Node / Vite
+frontend/node_modules/
+frontend/dist/
+frontend/.env.local
+*.tsbuildinfo
+
+# Environment & logs
+.env
+.env.*
+*.log
+
+# Large generated presentation/marketing exports (kept locally)
+docs/*.pptx
+docs/*.pdf
+docs/*.png
+
+# IDE & OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db

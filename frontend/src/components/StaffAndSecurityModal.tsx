@@ -1,0 +1,693 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Edit3, History, KeyRound, LockOpen, UserPlus, Users, X } from 'lucide-react';
+import { api } from '../services/api';
+import type { Lang } from '../i18n/translations';
+import type { AuditLog, StaffUserAdmin, UserProfile } from '../types/clinic';
+
+interface Props {
+  open: boolean;
+  user: UserProfile;
+  lang: Lang;
+  onClose: () => void;
+  onUserCreated: () => Promise<void>;
+  onToast: (msg: string, isError?: boolean) => void;
+}
+
+type ModalTab = 'staff_list' | 'new_staff' | 'audit' | 'password';
+
+export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated, onToast }: Props) {
+  const isEs = lang === 'es';
+  const isAdmin = user.rol === 'administrador';
+
+  const [tab, setTab] = useState<ModalTab>(isAdmin ? 'staff_list' : 'password');
+  const [submitting, setSubmitting] = useState(false);
+
+  // Staff list + search + edit (Admin only)
+  const [staffList, setStaffList] = useState<StaffUserAdmin[]>([]);
+  const [staffSearch, setStaffSearch] = useState('');
+  const [editingStaff, setEditingStaff] = useState<StaffUserAdmin | null>(null);
+  const [editForm, setEditForm] = useState({
+    nombre: '',
+    apellidos: '',
+    rol: 'odontologo',
+    especialidad: '',
+    cedulaProfesional: '',
+    telefono: '',
+    email: '',
+    username: '',
+    activo: true,
+    nuevaPassword: '',
+    desbloquearCuenta: false,
+  });
+
+  // Change password state
+  const [passActual, setPassActual] = useState('');
+  const [passNueva, setPassNueva] = useState('');
+
+  // Create new staff user state (Admin only)
+  const [nombre, setNombre] = useState('');
+  const [apellidos, setApellidos] = useState('');
+  const [rol, setRol] = useState('odontologo');
+  const [especialidad, setEspecialidad] = useState('');
+  const [cedula, setCedula] = useState('');
+  const [telefono, setTelefono] = useState('');
+  const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+
+  // Audit logs (Admin only)
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+
+  const loadStaff = useCallback(async () => {
+    if (!isAdmin) return;
+    try {
+      const list = await api.getStaffUsers();
+      setStaffList(list);
+    } catch (err) {
+      onToast((err as Error).message, true);
+    }
+  }, [isAdmin, onToast]);
+
+  useEffect(() => {
+    if (!open) return;
+    if (isAdmin && tab === 'staff_list') {
+      loadStaff();
+    }
+    if (isAdmin && tab === 'audit') {
+      api
+        .getAuditoria()
+        .then(setAuditLogs)
+        .catch((err) => onToast((err as Error).message, true));
+    }
+  }, [open, tab, isAdmin, loadStaff, onToast]);
+
+  if (!open) return null;
+
+  function startEditing(item: StaffUserAdmin) {
+    setEditingStaff(item);
+    setEditForm({
+      nombre: item.nombre,
+      apellidos: item.apellidos,
+      rol: item.rol,
+      especialidad: item.especialidad || '',
+      cedulaProfesional: item.cedulaProfesional || '',
+      telefono: item.telefono || '',
+      email: item.email,
+      username: item.username,
+      activo: item.activo,
+      nuevaPassword: '',
+      desbloquearCuenta: Boolean(item.bloqueadoHasta),
+    });
+  }
+
+  async function handleUpdateStaff(e: FormEvent) {
+    e.preventDefault();
+    if (!editingStaff) return;
+    setSubmitting(true);
+    try {
+      await api.updateStaffUser(editingStaff.usuarioId, {
+        nombre: editForm.nombre,
+        apellidos: editForm.apellidos,
+        rol: editForm.rol,
+        especialidad: editForm.especialidad || null,
+        cedulaProfesional: editForm.cedulaProfesional || null,
+        telefono: editForm.telefono || null,
+        email: editForm.email,
+        username: editForm.username,
+        activo: editForm.activo,
+        nuevaPassword: editForm.nuevaPassword.trim() || null,
+        desbloquearCuenta: editForm.desbloquearCuenta,
+      });
+      setEditingStaff(null);
+      await loadStaff();
+      await onUserCreated();
+      onToast(isEs ? 'Datos del personal actualizados correctamente.' : 'Staff member updated.');
+    } catch (err) {
+      onToast((err as Error).message, true);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleChangePassword(e: FormEvent) {
+    e.preventDefault();
+    setSubmitting(true);
+    try {
+      await api.changePassword(passActual, passNueva);
+      setPassActual('');
+      setPassNueva('');
+      onToast(isEs ? 'Contraseña actualizada correctamente.' : 'Password updated.');
+      onClose();
+    } catch (err) {
+      onToast((err as Error).message, true);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleCreateStaff(e: FormEvent) {
+    e.preventDefault();
+    setSubmitting(true);
+    try {
+      const created = await api.createStaffUser({
+        nombre,
+        apellidos,
+        rol,
+        especialidad: especialidad || null,
+        cedulaProfesional: cedula || null,
+        telefono: telefono || null,
+        email,
+        username,
+        password,
+      });
+      setNombre('');
+      setApellidos('');
+      setEspecialidad('');
+      setCedula('');
+      setTelefono('');
+      setEmail('');
+      setUsername('');
+      setPassword('');
+      await loadStaff();
+      await onUserCreated();
+      onToast(
+        isEs
+          ? `Cuenta creada para ${created.nombre} ${created.apellidos} (@${created.username}).`
+          : `Account created for ${created.nombre} (@${created.username}).`
+      );
+      setTab('staff_list');
+    } catch (err) {
+      onToast((err as Error).message, true);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const q = staffSearch.trim().toLowerCase();
+  const filteredStaff = staffList.filter(
+    (s) =>
+      `${s.nombre} ${s.apellidos}`.toLowerCase().includes(q) ||
+      s.username.toLowerCase().includes(q) ||
+      s.rol.toLowerCase().includes(q) ||
+      s.email.toLowerCase().includes(q) ||
+      (s.especialidad || '').toLowerCase().includes(q)
+  );
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+    >
+      <div className="w-full max-w-3xl rounded-3xl bg-card border border-white/15 p-6 sm:p-8 shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="font-display font-bold text-xl text-white">
+              {isEs ? 'Seguridad y Gestión de Personal' : 'Security & Staff Management'}
+            </h2>
+            <p className="text-xs text-slate-400 mt-0.5">
+              {user.nombre} {user.apellidos} (@{user.username}) · {user.rol}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Cerrar"
+            className="p-2 rounded-xl bg-white/5 hover:bg-white/15 text-slate-300 cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Tabs */}
+        <div className="flex flex-wrap gap-2">
+          {isAdmin && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('staff_list');
+                  setEditingStaff(null);
+                }}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border cursor-pointer ${
+                  tab === 'staff_list'
+                    ? 'bg-cyanBrand/15 border-cyanBrand text-cyanBrand'
+                    : 'bg-obsidian border-white/10 text-slate-300'
+                }`}
+              >
+                <Users className="w-4 h-4" />
+                {isEs ? 'Lista de Personal' : 'Staff Directory'}
+                <span className="px-1.5 py-0.5 rounded bg-white/10 text-[10px]">{staffList.length}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('new_staff')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border cursor-pointer ${
+                  tab === 'new_staff'
+                    ? 'bg-cyanBrand/15 border-cyanBrand text-cyanBrand'
+                    : 'bg-obsidian border-white/10 text-slate-300'
+                }`}
+              >
+                <UserPlus className="w-4 h-4" />
+                {isEs ? 'Nuevo usuario' : 'New staff'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('audit')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border cursor-pointer ${
+                  tab === 'audit'
+                    ? 'bg-cyanBrand/15 border-cyanBrand text-cyanBrand'
+                    : 'bg-obsidian border-white/10 text-slate-300'
+                }`}
+              >
+                <History className="w-4 h-4" />
+                {isEs ? 'Auditoría' : 'Audit log'}
+              </button>
+            </>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setTab('password')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border cursor-pointer ${
+              tab === 'password'
+                ? 'bg-cyanBrand/15 border-cyanBrand text-cyanBrand'
+                : 'bg-obsidian border-white/10 text-slate-300'
+            }`}
+          >
+            <KeyRound className="w-4 h-4" />
+            {isEs ? 'Mi contraseña' : 'My password'}
+          </button>
+        </div>
+
+        {/* =================================================================== */}
+        {/* TAB: LISTA DE PERSONAL Y EDICIÓN (SOLO ADMINISTRADOR)               */}
+        {/* =================================================================== */}
+        {tab === 'staff_list' && isAdmin && (
+          <div className="space-y-4">
+            {editingStaff ? (
+              <form
+                onSubmit={handleUpdateStaff}
+                className="p-4 rounded-2xl bg-obsidian/90 border border-cyanBrand/40 space-y-3"
+              >
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-bold uppercase tracking-wider text-cyanBrand">
+                    {isEs ? `Editando a ${editingStaff.nombre} ${editingStaff.apellidos}` : `Editing ${editingStaff.nombre}`}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setEditingStaff(null)}
+                    className="text-xs text-slate-400 hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" /> {isEs ? 'Volver a la lista' : 'Back to list'}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">Nombre(s) *</label>
+                    <input
+                      type="text"
+                      required
+                      value={editForm.nombre}
+                      onChange={(e) => setEditForm({ ...editForm, nombre: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">Apellidos *</label>
+                    <input
+                      type="text"
+                      required
+                      value={editForm.apellidos}
+                      onChange={(e) => setEditForm({ ...editForm, apellidos: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-sm"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">Rol *</label>
+                    <select
+                      value={editForm.rol}
+                      disabled={editingStaff.usuarioId === user.usuarioId}
+                      onChange={(e) => setEditForm({ ...editForm, rol: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-sm disabled:opacity-60"
+                    >
+                      <option value="odontologo">Odontólogo</option>
+                      <option value="especialista">Especialista</option>
+                      <option value="asistente">Asistente</option>
+                      <option value="recepcionista">Recepcionista</option>
+                      <option value="administrador">Administrador</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">Especialidad</label>
+                    <input
+                      type="text"
+                      value={editForm.especialidad}
+                      onChange={(e) => setEditForm({ ...editForm, especialidad: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">Cédula profesional</label>
+                    <input
+                      type="text"
+                      value={editForm.cedulaProfesional}
+                      onChange={(e) => setEditForm({ ...editForm, cedulaProfesional: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-sm"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">Usuario de acceso *</label>
+                    <input
+                      type="text"
+                      required
+                      minLength={3}
+                      value={editForm.username}
+                      onChange={(e) => setEditForm({ ...editForm, username: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">Correo electrónico *</label>
+                    <input
+                      type="email"
+                      required
+                      value={editForm.email}
+                      onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">Teléfono</label>
+                    <input
+                      type="tel"
+                      value={editForm.telefono}
+                      onChange={(e) => setEditForm({ ...editForm, telefono: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-sm"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">
+                      Restablecer contraseña (dejar vacío para no cambiar)
+                    </label>
+                    <input
+                      type="password"
+                      minLength={8}
+                      value={editForm.nuevaPassword}
+                      onChange={(e) => setEditForm({ ...editForm, nuevaPassword: e.target.value })}
+                      placeholder="Nueva contraseña (mín. 8 caracteres)"
+                      className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-sm"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-end gap-4 pb-2 text-xs">
+                    <label className="inline-flex items-center gap-2 cursor-pointer text-slate-200">
+                      <input
+                        type="checkbox"
+                        disabled={editingStaff.usuarioId === user.usuarioId}
+                        checked={editForm.activo}
+                        onChange={(e) => setEditForm({ ...editForm, activo: e.target.checked })}
+                        className="accent-cyanBrand"
+                      />
+                      Cuenta activa
+                    </label>
+                    <label className="inline-flex items-center gap-2 cursor-pointer text-amber-200">
+                      <input
+                        type="checkbox"
+                        checked={editForm.desbloquearCuenta}
+                        onChange={(e) => setEditForm({ ...editForm, desbloquearCuenta: e.target.checked })}
+                        className="accent-cyanBrand"
+                      />
+                      <LockOpen className="w-3.5 h-3.5" /> Desbloquear intentos
+                    </label>
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingStaff(null)}
+                    className="px-4 py-2 rounded-xl bg-white/10 text-slate-200 text-xs font-semibold cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="px-5 py-2 rounded-xl bg-gradient-to-r from-indigoBrand to-cyanBrand text-white font-bold text-xs cursor-pointer"
+                  >
+                    {submitting ? 'Guardando...' : 'Guardar cambios'}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <>
+                <input
+                  type="search"
+                  value={staffSearch}
+                  onChange={(e) => setStaffSearch(e.target.value)}
+                  placeholder={isEs ? 'Buscar por nombre, usuario, rol o especialidad...' : 'Search staff...'}
+                  className="w-full px-4 py-2.5 rounded-xl bg-obsidian border border-white/15 focus:border-cyanBrand text-white text-sm placeholder-slate-500"
+                />
+
+                <div className="space-y-2.5 max-h-96 overflow-y-auto pr-1">
+                  {filteredStaff.map((item) => {
+                    const isLocked = item.bloqueadoHasta && new Date(item.bloqueadoHasta) > new Date();
+                    return (
+                      <div
+                        key={item.usuarioId}
+                        className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                          item.activo ? 'bg-obsidian/80 border-white/10' : 'bg-obsidian/40 border-white/5 opacity-60'
+                        }`}
+                      >
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold text-sm text-white">
+                              {item.nombre} {item.apellidos}
+                            </span>
+                            <span className="font-mono text-xs text-cyanBrand">@{item.username}</span>
+                            <span className="px-2 py-0.5 rounded-md bg-indigoBrand/30 text-indigo-200 text-[10px] font-bold uppercase">
+                              {item.rol}
+                            </span>
+                            {!item.activo && (
+                              <span className="px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-200 text-[10px] font-bold">
+                                Inactivo
+                              </span>
+                            )}
+                            {isLocked && (
+                              <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-200 text-[10px] font-bold">
+                                Bloqueado
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-400">
+                            {item.especialidad ? `${item.especialidad} · ` : ''}
+                            {item.cedulaProfesional ? `Cédula: ${item.cedulaProfesional} · ` : ''}
+                            {item.email}
+                            {item.telefono ? ` · ${item.telefono}` : ''}
+                          </p>
+                          {item.ultimoAcceso && (
+                            <p className="text-[11px] text-slate-500">
+                              Último acceso: {new Date(item.ultimoAcceso).toLocaleString('es-MX')}
+                            </p>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => startEditing(item)}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-cyanBrand/20 hover:text-cyanBrand text-slate-200 text-xs font-bold shrink-0 cursor-pointer"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          {isEs ? 'Editar' : 'Edit'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* Tab: Change Password */}
+        {tab === 'password' && (
+          <form onSubmit={handleChangePassword} className="space-y-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                {isEs ? 'Contraseña actual *' : 'Current password *'}
+              </label>
+              <input
+                type="password"
+                required
+                value={passActual}
+                onChange={(e) => setPassActual(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                {isEs ? 'Nueva contraseña (mínimo 8 caracteres) *' : 'New password (min 8 chars) *'}
+              </label>
+              <input
+                type="password"
+                required
+                minLength={8}
+                value={passNueva}
+                onChange={(e) => setPassNueva(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="submit"
+                disabled={submitting}
+                className="px-5 py-2.5 rounded-xl bg-cyanBrand text-obsidian font-bold text-xs sm:text-sm cursor-pointer"
+              >
+                {submitting ? '...' : isEs ? 'Actualizar contraseña' : 'Update password'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* Tab: Create Dentist / Staff User (Admin) */}
+        {tab === 'new_staff' && isAdmin && (
+          <form onSubmit={handleCreateStaff} className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input
+                type="text"
+                required
+                value={nombre}
+                onChange={(e) => setNombre(e.target.value)}
+                placeholder="Nombre(s) *"
+                className="px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
+              />
+              <input
+                type="text"
+                required
+                value={apellidos}
+                onChange={(e) => setApellidos(e.target.value)}
+                placeholder="Apellidos *"
+                className="px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <select
+                value={rol}
+                onChange={(e) => setRol(e.target.value)}
+                className="px-3 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
+              >
+                <option value="odontologo">Odontólogo</option>
+                <option value="especialista">Especialista</option>
+                <option value="asistente">Asistente</option>
+                <option value="recepcionista">Recepcionista</option>
+                <option value="administrador">Administrador</option>
+              </select>
+              <input
+                type="text"
+                value={especialidad}
+                onChange={(e) => setEspecialidad(e.target.value)}
+                placeholder="Especialidad (ej. Ortodoncia)"
+                className="px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
+              />
+              <input
+                type="text"
+                value={cedula}
+                onChange={(e) => setCedula(e.target.value)}
+                placeholder="Cédula profesional"
+                className="px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="Correo electrónico *"
+                className="px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
+              />
+              <input
+                type="tel"
+                value={telefono}
+                onChange={(e) => setTelefono(e.target.value)}
+                placeholder="Teléfono"
+                className="px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input
+                type="text"
+                required
+                minLength={3}
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="Usuario de acceso (ej. dr.lopez) *"
+                className="px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
+              />
+              <input
+                type="password"
+                required
+                minLength={8}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Contraseña inicial (mín. 8 chars) *"
+                className="px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
+              />
+            </div>
+            <div className="flex justify-end pt-2">
+              <button
+                type="submit"
+                disabled={submitting}
+                className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigoBrand to-cyanBrand text-white font-bold text-xs sm:text-sm cursor-pointer"
+              >
+                {submitting ? '...' : isEs ? 'Crear cuenta de personal' : 'Create staff account'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* Tab: Audit Log (Admin) */}
+        {tab === 'audit' && isAdmin && (
+          <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+            {auditLogs.length === 0 ? (
+              <p className="text-xs text-slate-400">Sin eventos registrados.</p>
+            ) : (
+              auditLogs.map((log) => (
+                <div
+                  key={log.id}
+                  className="p-3 rounded-xl bg-obsidian/80 border border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs"
+                >
+                  <div>
+                    <span
+                      className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold mr-2 ${
+                        log.evento.includes('FALLIDO') || log.evento.includes('BLOQUEADA')
+                          ? 'bg-rose-500/20 text-rose-200'
+                          : 'bg-cyanBrand/20 text-cyanBrand'
+                      }`}
+                    >
+                      {log.evento}
+                    </span>
+                    <span className="text-white font-semibold">{log.identificadorIntentado}</span>
+                    {log.detalle ? <span className="text-slate-400 ml-2">· {log.detalle}</span> : null}
+                  </div>
+                  <span className="text-[11px] font-mono text-slate-500">
+                    {new Date(log.creadoEn).toLocaleString('es-MX')}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

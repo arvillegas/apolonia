@@ -1,0 +1,150 @@
+package com.muluctech.consultorio.catalogos;
+
+import com.muluctech.consultorio.catalogos.CatalogosDtos.*;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+import java.util.UUID;
+
+@RestController
+@RequestMapping("/api/catalogos")
+public class CatalogosController {
+
+    private final CatalogosRepository repo;
+
+    public CatalogosController(CatalogosRepository repo) {
+        this.repo = repo;
+    }
+
+    // 1. Tratamientos
+    @GetMapping("/tratamientos")
+    public List<TratamientoCatalogoDto> listarTratamientos(
+            @RequestParam(defaultValue = "false") boolean incluirInactivos) {
+        return repo.listarTratamientos(incluirInactivos);
+    }
+
+    @PostMapping("/tratamientos")
+    @ResponseStatus(HttpStatus.CREATED)
+    public TratamientoCatalogoDto crearTratamiento(@Valid @RequestBody TratamientoRequest req) {
+        return repo.crearTratamiento(req);
+    }
+
+    @PutMapping("/tratamientos/{id}")
+    public TratamientoCatalogoDto actualizarTratamiento(@PathVariable UUID id,
+                                                        @Valid @RequestBody TratamientoRequest req) {
+        return repo.actualizarTratamiento(id, req);
+    }
+
+    @PatchMapping("/tratamientos/{id}/estado")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void cambiarEstadoTratamiento(@PathVariable UUID id,
+                                         @RequestBody EstadoCatalogoRequest req) {
+        repo.cambiarEstadoTratamiento(id, req.activo());
+    }
+
+    // 2. Consultorios
+    @GetMapping("/consultorios")
+    public List<ConsultorioCatalogoDto> listarConsultorios(
+            @RequestParam(defaultValue = "false") boolean incluirInactivos) {
+        return repo.listarConsultorios(incluirInactivos);
+    }
+
+    @PostMapping("/consultorios")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ConsultorioCatalogoDto crearConsultorio(@Valid @RequestBody ConsultorioRequest req) {
+        return repo.crearConsultorio(req);
+    }
+
+    @PutMapping("/consultorios/{id}")
+    public ConsultorioCatalogoDto actualizarConsultorio(@PathVariable UUID id,
+                                                        @Valid @RequestBody ConsultorioRequest req) {
+        return repo.actualizarConsultorio(id, req);
+    }
+
+    @PatchMapping("/consultorios/{id}/estado")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void cambiarEstadoConsultorio(@PathVariable UUID id,
+                                         @RequestBody EstadoCatalogoRequest req) {
+        repo.cambiarEstadoConsultorio(id, req.activo());
+    }
+
+    // 3. Medicamentos
+    @GetMapping("/medicamentos")
+    public List<MedicamentoCatalogoDto> listarMedicamentos(
+            @RequestParam(defaultValue = "false") boolean incluirInactivos) {
+        return repo.listarMedicamentos(incluirInactivos);
+    }
+
+    @PostMapping("/medicamentos")
+    @ResponseStatus(HttpStatus.CREATED)
+    public MedicamentoCatalogoDto crearMedicamento(@Valid @RequestBody MedicamentoRequest req) {
+        return repo.crearMedicamento(req);
+    }
+
+    @PutMapping("/medicamentos/{id}")
+    public MedicamentoCatalogoDto actualizarMedicamento(@PathVariable UUID id,
+                                                        @Valid @RequestBody MedicamentoRequest req) {
+        return repo.actualizarMedicamento(id, req);
+    }
+
+    @PatchMapping("/medicamentos/{id}/estado")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void cambiarEstadoMedicamento(@PathVariable UUID id,
+                                         @RequestBody EstadoCatalogoRequest req) {
+        repo.cambiarEstadoMedicamento(id, req.activo());
+    }
+
+    // 4. Tipos de Archivo Clínico
+    @GetMapping("/tipos-archivo")
+    public List<TipoArchivoCatalogoDto> listarTiposArchivo(
+            @RequestParam(defaultValue = "false") boolean incluirInactivos) {
+        return repo.listarTiposArchivo(incluirInactivos);
+    }
+
+    @PostMapping("/tipos-archivo")
+    @ResponseStatus(HttpStatus.CREATED)
+    public TipoArchivoCatalogoDto crearTipoArchivo(@Valid @RequestBody TipoArchivoRequest req) {
+        return repo.crearTipoArchivo(req);
+    }
+
+    @PutMapping("/tipos-archivo/{id}")
+    public TipoArchivoCatalogoDto actualizarTipoArchivo(@PathVariable UUID id,
+                                                        @Valid @RequestBody TipoArchivoRequest req) {
+        return repo.actualizarTipoArchivo(id, req);
+    }
+
+    @PatchMapping("/tipos-archivo/{id}/estado")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void cambiarEstadoTipoArchivo(@PathVariable UUID id,
+                                         @RequestBody EstadoCatalogoRequest req) {
+        repo.cambiarEstadoTipoArchivo(id, req.activo());
+    }
+
+    // 5. Recomendaciones Postoperatorias (para Recetas)
+    @GetMapping("/recomendaciones-postop")
+    public List<RecomendacionPostopDto> listarRecomendacionesPostop(
+            @RequestParam(defaultValue = "false") boolean incluirInactivos) {
+        return repo.listarRecomendacionesPostop(incluirInactivos);
+    }
+
+    @PostMapping("/recomendaciones-postop")
+    @ResponseStatus(HttpStatus.CREATED)
+    public RecomendacionPostopDto crearRecomendacionPostop(@Valid @RequestBody RecomendacionPostopRequest req) {
+        return repo.crearRecomendacionPostop(req);
+    }
+
+    @PutMapping("/recomendaciones-postop/{id}")
+    public RecomendacionPostopDto actualizarRecomendacionPostop(@PathVariable UUID id,
+                                                                @Valid @RequestBody RecomendacionPostopRequest req) {
+        return repo.actualizarRecomendacionPostop(id, req);
+    }
+
+    @PatchMapping("/recomendaciones-postop/{id}/estado")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void cambiarEstadoRecomendacionPostop(@PathVariable UUID id,
+                                                 @RequestBody EstadoCatalogoRequest req) {
+        repo.cambiarEstadoRecomendacionPostop(id, req.activo());
+    }
+}
