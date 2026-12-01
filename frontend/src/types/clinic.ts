@@ -116,6 +116,23 @@ export interface CatalogoRecomendacionPostop {
   activo: boolean;
 }
 
+export interface CatalogoAseguradora {
+  id: string;
+  codigo: string;
+  nombre: string;
+  telefonoContacto?: string | null;
+  notas?: string | null;
+  activo: boolean;
+}
+
+export interface CatalogoAntecedentePatologico {
+  id: string;
+  codigo: string;
+  nombre: string;
+  descripcion?: string | null;
+  activo: boolean;
+}
+
 export interface PacienteResumen {
   id: string;
   numeroExpediente: string;
@@ -179,6 +196,8 @@ export interface HistorialClinico {
   frecuenciaCepilladoDiario?: number | null;
   usaHiloDental: boolean;
   ultimaVisitaDental?: string | null;
+  atencionUrgencia?: boolean;
+  sintomaUrgencia?: string | null;
   alertaMedica?: string | null;
   observacionesGenerales?: string | null;
 }

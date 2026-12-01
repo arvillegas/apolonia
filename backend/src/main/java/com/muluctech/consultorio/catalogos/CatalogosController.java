@@ -147,4 +147,58 @@ public class CatalogosController {
                                                  @RequestBody EstadoCatalogoRequest req) {
         repo.cambiarEstadoRecomendacionPostop(id, req.activo());
     }
+
+    // 6. Aseguradoras
+    @GetMapping("/aseguradoras")
+    public List<AseguradoraCatalogoDto> listarAseguradoras(
+            @RequestParam(defaultValue = "false") boolean incluirInactivos) {
+        return repo.listarAseguradoras(incluirInactivos);
+    }
+
+    @PostMapping("/aseguradoras")
+    @ResponseStatus(HttpStatus.CREATED)
+    public AseguradoraCatalogoDto crearAseguradora(@Valid @RequestBody AseguradoraRequest req) {
+        return repo.crearAseguradora(req);
+    }
+
+    @PutMapping("/aseguradoras/{id}")
+    public AseguradoraCatalogoDto actualizarAseguradora(@PathVariable UUID id,
+                                                        @Valid @RequestBody AseguradoraRequest req) {
+        return repo.actualizarAseguradora(id, req);
+    }
+
+    @PatchMapping("/aseguradoras/{id}/estado")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void cambiarEstadoAseguradora(@PathVariable UUID id,
+                                         @RequestBody EstadoCatalogoRequest req) {
+        repo.cambiarEstadoAseguradora(id, req.activo());
+    }
+
+    // 7. Antecedentes Patológicos
+    @GetMapping("/antecedentes-patologicos")
+    public List<AntecedentePatologicoDto> listarAntecedentesPatologicos(
+            @RequestParam(defaultValue = "false") boolean incluirInactivos) {
+        return repo.listarAntecedentesPatologicos(incluirInactivos);
+    }
+
+    @PostMapping("/antecedentes-patologicos")
+    @ResponseStatus(HttpStatus.CREATED)
+    public AntecedentePatologicoDto crearAntecedentePatologico(
+            @Valid @RequestBody AntecedentePatologicoRequest req) {
+        return repo.crearAntecedentePatologico(req);
+    }
+
+    @PutMapping("/antecedentes-patologicos/{id}")
+    public AntecedentePatologicoDto actualizarAntecedentePatologico(
+            @PathVariable UUID id,
+            @Valid @RequestBody AntecedentePatologicoRequest req) {
+        return repo.actualizarAntecedentePatologico(id, req);
+    }
+
+    @PatchMapping("/antecedentes-patologicos/{id}/estado")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void cambiarEstadoAntecedentePatologico(@PathVariable UUID id,
+                                                   @RequestBody EstadoCatalogoRequest req) {
+        repo.cambiarEstadoAntecedentePatologico(id, req.activo());
+    }
 }

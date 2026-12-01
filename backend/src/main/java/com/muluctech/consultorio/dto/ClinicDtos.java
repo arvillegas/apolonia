@@ -112,6 +112,8 @@ public final class ClinicDtos {
             Integer frecuenciaCepilladoDiario,
             boolean usaHiloDental,
             LocalDate ultimaVisitaDental,
+            boolean atencionUrgencia,
+            String sintomaUrgencia,
             String alertaMedica,
             String observacionesGenerales
     ) {}
@@ -320,6 +322,12 @@ public final class ClinicDtos {
             String contactoEmergenciaNombre,
             String contactoEmergenciaTelefono,
             String motivoConsultaInicial,
+            String antecedentesMedicos,
+            boolean atencionUrgencia,
+            String sintomaUrgencia,
+            boolean enAtencionCancer,
+            boolean esDiabetico,
+            boolean esHipertenso,
             String alertaMedica,
             String alergiaInicialSustancia,
             String alergiaInicialTipo,
@@ -374,6 +382,8 @@ public final class ClinicDtos {
             Integer frecuenciaCepilladoDiario,
             boolean usaHiloDental,
             LocalDate ultimaVisitaDental,
+            boolean atencionUrgencia,
+            String sintomaUrgencia,
             String alertaMedica,
             String observacionesGenerales,
             UUID actualizadoPor

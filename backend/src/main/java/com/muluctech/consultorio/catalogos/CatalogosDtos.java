@@ -110,4 +110,36 @@ public final class CatalogosDtos {
             @NotBlank @Size(max = 80) String categoria,
             @NotBlank String contenido
     ) {}
+
+    // 6. Aseguradoras
+    public record AseguradoraCatalogoDto(
+            UUID id,
+            String codigo,
+            String nombre,
+            String telefonoContacto,
+            String notas,
+            boolean activo
+    ) {}
+
+    public record AseguradoraRequest(
+            @NotBlank @Size(max = 30) String codigo,
+            @NotBlank @Size(max = 120) String nombre,
+            @Size(max = 40) String telefonoContacto,
+            String notas
+    ) {}
+
+    // 7. Antecedentes Patológicos
+    public record AntecedentePatologicoDto(
+            UUID id,
+            String codigo,
+            String nombre,
+            String descripcion,
+            boolean activo
+    ) {}
+
+    public record AntecedentePatologicoRequest(
+            @NotBlank @Size(max = 30) String codigo,
+            @NotBlank @Size(max = 120) String nombre,
+            String descripcion
+    ) {}
 }

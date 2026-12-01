@@ -3,11 +3,14 @@ import {
   AlertTriangle,
   ClipboardCheck,
   Maximize2,
+  Siren,
   Stethoscope,
   X,
 } from 'lucide-react';
 import type { Lang } from '../i18n/translations';
 import type {
+  CatalogoAntecedentePatologico,
+  CatalogoAseguradora,
   CatalogoConsultorio,
   CatalogoMedicamento,
   CatalogoRecomendacionPostop,
@@ -30,6 +33,8 @@ interface Props {
   medicamentos: CatalogoMedicamento[];
   tiposArchivo: CatalogoTipoArchivo[];
   recomendacionesPostop: CatalogoRecomendacionPostop[];
+  aseguradoras: CatalogoAseguradora[];
+  antecedentesPatologicos: CatalogoAntecedentePatologico[];
   currentUser: UserProfile;
   lang: Lang;
   onRefresh: () => Promise<void>;
@@ -44,6 +49,8 @@ export function PatientDetailPanel({
   medicamentos,
   tiposArchivo,
   recomendacionesPostop,
+  aseguradoras,
+  antecedentesPatologicos,
   currentUser,
   lang,
   onRefresh,
@@ -94,6 +101,12 @@ export function PatientDetailPanel({
           <span className="px-2.5 py-0.5 rounded-md bg-indigoBrand/30 text-cyanBrand font-mono text-xs font-bold">
             {paciente.numeroExpediente}
           </span>
+          {historialClinico?.atencionUrgencia && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/50 text-amber-200 text-xs font-extrabold">
+              <Siren className="w-3.5 h-3.5" />
+              {isEs ? 'Urgencia' : 'Urgent'}: {historialClinico.sintomaUrgencia || 'Dolor'}
+            </span>
+          )}
           {alergias.length > 0 ? (
             alergias.map((a) => (
               <span
@@ -106,7 +119,7 @@ export function PatientDetailPanel({
             ))
           ) : (
             <span className="px-2.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/30 text-emerald-200 text-xs font-semibold">
-              {isEs ? 'Sin alergias conocidas' : 'No known allergies'}
+              {isEs ? 'Alergias: NO REFIERE' : 'Allergies: NO REFIERE'}
             </span>
           )}
           {riskBadges.map((b) => (
@@ -259,6 +272,8 @@ export function PatientDetailPanel({
         expediente={expediente}
         personal={personal}
         consultorios={consultorios}
+        aseguradoras={aseguradoras}
+        antecedentesPatologicos={antecedentesPatologicos}
         currentUser={currentUser}
         lang={lang}
         onRefresh={onRefresh}
@@ -298,15 +313,27 @@ export function PatientDetailPanel({
 
                   {/* Always-visible critical alerts in fullscreen bar */}
                   <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                    {alergias.map((a) => (
-                      <span
-                        key={a.id}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/20 border border-rose-400/40 text-rose-200 text-[10px] font-bold"
-                      >
-                        <AlertTriangle className="w-3 h-3" />
-                        {a.sustancia}
+                    {historialClinico?.atencionUrgencia && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/50 text-amber-200 text-[10px] font-extrabold">
+                        <Siren className="w-3 h-3" />
+                        {isEs ? 'Urgencia' : 'Urgent'}: {historialClinico.sintomaUrgencia || 'Dolor'}
                       </span>
-                    ))}
+                    )}
+                    {alergias.length > 0 ? (
+                      alergias.map((a) => (
+                        <span
+                          key={a.id}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/20 border border-rose-400/40 text-rose-200 text-[10px] font-bold"
+                        >
+                          <AlertTriangle className="w-3 h-3" />
+                          {a.sustancia}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/30 text-emerald-200 text-[10px] font-semibold">
+                        Alergias: NO REFIERE
+                      </span>
+                    )}
                     {historialClinico?.enAtencionCancer && (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/20 border border-rose-400/40 text-rose-200 text-[10px] font-bold">
                         <AlertTriangle className="w-3 h-3" />
@@ -351,6 +378,7 @@ export function PatientDetailPanel({
                   medicamentos={medicamentos}
                   tiposArchivo={tiposArchivo}
                   recomendacionesPostop={recomendacionesPostop}
+                  antecedentesPatologicos={antecedentesPatologicos}
                   currentUser={currentUser}
                   lang={lang}
                   initialStep={consultStartStep}

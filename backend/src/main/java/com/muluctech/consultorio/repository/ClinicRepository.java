@@ -277,14 +277,29 @@ public class ClinicRepository {
                 .update();
     }
 
-    public void insertarHistorialInicial(UUID pacienteId, String motivoInicial, String alertaMedica) {
+    public void insertarHistorialInicial(UUID pacienteId, CrearPacienteRequest req) {
+        String sintoma = req.atencionUrgencia() ? blankToNull(req.sintomaUrgencia()) : null;
         jdbc.sql("""
-                INSERT INTO historiales_clinicos (paciente_id, motivo_consulta_inicial, alerta_medica)
-                VALUES (:pacienteId, :motivo, :alerta)
+                INSERT INTO historiales_clinicos (
+                    paciente_id, motivo_consulta_inicial, antecedentes_medicos, alerta_medica,
+                    atencion_urgencia, sintoma_urgencia,
+                    en_atencion_cancer, es_diabetico, es_hipertenso
+                )
+                VALUES (
+                    :pacienteId, :motivo, :antecedentesMedicos, :alerta,
+                    :atencionUrgencia, :sintomaUrgencia,
+                    :enAtencionCancer, :esDiabetico, :esHipertenso
+                )
                 """)
                 .param("pacienteId", pacienteId)
-                .param("motivo", blankToNull(motivoInicial))
-                .param("alerta", blankToNull(alertaMedica))
+                .param("motivo", blankToNull(req.motivoConsultaInicial()))
+                .param("antecedentesMedicos", blankToNull(req.antecedentesMedicos()))
+                .param("alerta", blankToNull(req.alertaMedica()))
+                .param("atencionUrgencia", req.atencionUrgencia())
+                .param("sintomaUrgencia", sintoma)
+                .param("enAtencionCancer", req.enAtencionCancer())
+                .param("esDiabetico", req.esDiabetico())
+                .param("esHipertenso", req.esHipertenso())
                 .update();
     }
 
@@ -299,7 +314,8 @@ public class ClinicRepository {
                     es_diabetico, detalle_atencion_diabetes, en_atencion_cancer, detalle_atencion_cancer,
                     es_hipertenso, tiene_cardiopatia, tiene_problemas_coagulacion,
                     esta_embarazada, fuma, consume_alcohol, frecuencia_cepillado_diario,
-                    usa_hilo_dental, ultima_visita_dental, alerta_medica, observaciones_generales
+                    usa_hilo_dental, ultima_visita_dental, atencion_urgencia, sintoma_urgencia,
+                    alerta_medica, observaciones_generales
                 FROM historiales_clinicos
                 WHERE paciente_id = :pacienteId
                 """)
@@ -327,6 +343,8 @@ public class ClinicRepository {
                             rs.getObject("frecuencia_cepillado_diario", Integer.class),
                             rs.getBoolean("usa_hilo_dental"),
                             ultimaVisita != null ? ultimaVisita.toLocalDate() : null,
+                            rs.getBoolean("atencion_urgencia"),
+                            rs.getString("sintoma_urgencia"),
                             rs.getString("alerta_medica"),
                             rs.getString("observaciones_generales")
                     );
@@ -335,6 +353,7 @@ public class ClinicRepository {
     }
 
     public void guardarHistorialClinico(UUID pacienteId, ActualizarHistorialRequest req) {
+        String sintoma = req.atencionUrgencia() ? blankToNull(req.sintomaUrgencia()) : null;
         jdbc.sql("""
                 INSERT INTO historiales_clinicos (
                     paciente_id, motivo_consulta_inicial, antecedentes_medicos,
@@ -342,8 +361,8 @@ public class ClinicRepository {
                     es_diabetico, detalle_atencion_diabetes, en_atencion_cancer, detalle_atencion_cancer,
                     es_hipertenso, tiene_cardiopatia, tiene_problemas_coagulacion,
                     esta_embarazada, fuma, consume_alcohol, frecuencia_cepillado_diario,
-                    usa_hilo_dental, ultima_visita_dental, alerta_medica,
-                    observaciones_generales, actualizado_por
+                    usa_hilo_dental, ultima_visita_dental, atencion_urgencia, sintoma_urgencia,
+                    alerta_medica, observaciones_generales, actualizado_por
                 )
                 VALUES (
                     :pacienteId, :motivoConsultaInicial, :antecedentesMedicos,
@@ -351,8 +370,8 @@ public class ClinicRepository {
                     :esDiabetico, :detalleAtencionDiabetes, :enAtencionCancer, :detalleAtencionCancer,
                     :esHipertenso, :tieneCardiopatia, :tieneProblemasCoagulacion,
                     :estaEmbarazada, :fuma, :consumeAlcohol, :frecuenciaCepilladoDiario,
-                    :usaHiloDental, :ultimaVisitaDental, :alertaMedica,
-                    :observacionesGenerales, :actualizadoPor
+                    :usaHiloDental, :ultimaVisitaDental, :atencionUrgencia, :sintomaUrgencia,
+                    :alertaMedica, :observacionesGenerales, :actualizadoPor
                 )
                 ON CONFLICT (paciente_id) DO UPDATE SET
                     motivo_consulta_inicial = EXCLUDED.motivo_consulta_inicial,
@@ -373,6 +392,8 @@ public class ClinicRepository {
                     frecuencia_cepillado_diario = EXCLUDED.frecuencia_cepillado_diario,
                     usa_hilo_dental = EXCLUDED.usa_hilo_dental,
                     ultima_visita_dental = EXCLUDED.ultima_visita_dental,
+                    atencion_urgencia = EXCLUDED.atencion_urgencia,
+                    sintoma_urgencia = EXCLUDED.sintoma_urgencia,
                     alerta_medica = EXCLUDED.alerta_medica,
                     observaciones_generales = EXCLUDED.observaciones_generales,
                     actualizado_por = EXCLUDED.actualizado_por
@@ -396,6 +417,8 @@ public class ClinicRepository {
                 .param("frecuenciaCepilladoDiario", req.frecuenciaCepilladoDiario())
                 .param("usaHiloDental", req.usaHiloDental())
                 .param("ultimaVisitaDental", req.ultimaVisitaDental())
+                .param("atencionUrgencia", req.atencionUrgencia())
+                .param("sintomaUrgencia", sintoma)
                 .param("alertaMedica", blankToNull(req.alertaMedica()))
                 .param("observacionesGenerales", blankToNull(req.observacionesGenerales()))
                 .param("actualizadoPor", req.actualizadoPor())

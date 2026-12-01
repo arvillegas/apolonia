@@ -465,6 +465,167 @@ public class CatalogosRepository {
                 .single();
     }
 
+    // -------------------------------------------------------------------------
+    // 6. ASEGURADORAS
+    // -------------------------------------------------------------------------
+    public List<AseguradoraCatalogoDto> listarAseguradoras(boolean incluirInactivos) {
+        String sql = """
+                SELECT id, codigo, nombre, telefono_contacto, notas, activo
+                FROM catalogo_aseguradoras
+                """ + (incluirInactivos ? "" : " WHERE activo = TRUE ") + """
+                ORDER BY activo DESC, nombre
+                """;
+        try {
+            return jdbc.sql(sql)
+                    .query((rs, rowNum) -> new AseguradoraCatalogoDto(
+                            rs.getObject("id", UUID.class),
+                            rs.getString("codigo"),
+                            rs.getString("nombre"),
+                            rs.getString("telefono_contacto"),
+                            rs.getString("notas"),
+                            rs.getBoolean("activo")
+                    ))
+                    .list();
+        } catch (Exception ignored) {
+            return List.of();
+        }
+    }
+
+    public AseguradoraCatalogoDto crearAseguradora(AseguradoraRequest req) {
+        UUID id = jdbc.sql("""
+                INSERT INTO catalogo_aseguradoras (codigo, nombre, telefono_contacto, notas)
+                VALUES (:codigo, :nombre, :telefonoContacto, :notas)
+                RETURNING id
+                """)
+                .param("codigo", req.codigo().trim().toUpperCase())
+                .param("nombre", req.nombre().trim())
+                .param("telefonoContacto", blankToNull(req.telefonoContacto()))
+                .param("notas", blankToNull(req.notas()))
+                .query(UUID.class)
+                .single();
+        return obtenerAseguradora(id);
+    }
+
+    public AseguradoraCatalogoDto actualizarAseguradora(UUID id, AseguradoraRequest req) {
+        int rows = jdbc.sql("""
+                UPDATE catalogo_aseguradoras
+                SET codigo = :codigo,
+                    nombre = :nombre,
+                    telefono_contacto = :telefonoContacto,
+                    notas = :notas
+                WHERE id = :id
+                """)
+                .param("id", id)
+                .param("codigo", req.codigo().trim().toUpperCase())
+                .param("nombre", req.nombre().trim())
+                .param("telefonoContacto", blankToNull(req.telefonoContacto()))
+                .param("notas", blankToNull(req.notas()))
+                .update();
+        if (rows == 0) throw new NoSuchElementException("Aseguradora no encontrada");
+        return obtenerAseguradora(id);
+    }
+
+    public void cambiarEstadoAseguradora(UUID id, boolean activo) {
+        int rows = jdbc.sql("UPDATE catalogo_aseguradoras SET activo = :activo WHERE id = :id")
+                .param("id", id).param("activo", activo).update();
+        if (rows == 0) throw new NoSuchElementException("Aseguradora no encontrada");
+    }
+
+    private AseguradoraCatalogoDto obtenerAseguradora(UUID id) {
+        return jdbc.sql("""
+                SELECT id, codigo, nombre, telefono_contacto, notas, activo
+                FROM catalogo_aseguradoras WHERE id = :id
+                """)
+                .param("id", id)
+                .query((rs, rowNum) -> new AseguradoraCatalogoDto(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("codigo"),
+                        rs.getString("nombre"),
+                        rs.getString("telefono_contacto"),
+                        rs.getString("notas"),
+                        rs.getBoolean("activo")
+                ))
+                .single();
+    }
+
+    // -------------------------------------------------------------------------
+    // 7. ANTECEDENTES PATOLÓGICOS
+    // -------------------------------------------------------------------------
+    public List<AntecedentePatologicoDto> listarAntecedentesPatologicos(boolean incluirInactivos) {
+        String sql = """
+                SELECT id, codigo, nombre, descripcion, activo
+                FROM catalogo_antecedentes_patologicos
+                """ + (incluirInactivos ? "" : " WHERE activo = TRUE ") + """
+                ORDER BY activo DESC, nombre
+                """;
+        try {
+            return jdbc.sql(sql)
+                    .query((rs, rowNum) -> new AntecedentePatologicoDto(
+                            rs.getObject("id", UUID.class),
+                            rs.getString("codigo"),
+                            rs.getString("nombre"),
+                            rs.getString("descripcion"),
+                            rs.getBoolean("activo")
+                    ))
+                    .list();
+        } catch (Exception ignored) {
+            return List.of();
+        }
+    }
+
+    public AntecedentePatologicoDto crearAntecedentePatologico(AntecedentePatologicoRequest req) {
+        UUID id = jdbc.sql("""
+                INSERT INTO catalogo_antecedentes_patologicos (codigo, nombre, descripcion)
+                VALUES (:codigo, :nombre, :descripcion)
+                RETURNING id
+                """)
+                .param("codigo", req.codigo().trim().toUpperCase())
+                .param("nombre", req.nombre().trim())
+                .param("descripcion", blankToNull(req.descripcion()))
+                .query(UUID.class)
+                .single();
+        return obtenerAntecedentePatologico(id);
+    }
+
+    public AntecedentePatologicoDto actualizarAntecedentePatologico(UUID id, AntecedentePatologicoRequest req) {
+        int rows = jdbc.sql("""
+                UPDATE catalogo_antecedentes_patologicos
+                SET codigo = :codigo,
+                    nombre = :nombre,
+                    descripcion = :descripcion
+                WHERE id = :id
+                """)
+                .param("id", id)
+                .param("codigo", req.codigo().trim().toUpperCase())
+                .param("nombre", req.nombre().trim())
+                .param("descripcion", blankToNull(req.descripcion()))
+                .update();
+        if (rows == 0) throw new NoSuchElementException("Antecedente patológico no encontrado");
+        return obtenerAntecedentePatologico(id);
+    }
+
+    public void cambiarEstadoAntecedentePatologico(UUID id, boolean activo) {
+        int rows = jdbc.sql("UPDATE catalogo_antecedentes_patologicos SET activo = :activo WHERE id = :id")
+                .param("id", id).param("activo", activo).update();
+        if (rows == 0) throw new NoSuchElementException("Antecedente patológico no encontrado");
+    }
+
+    private AntecedentePatologicoDto obtenerAntecedentePatologico(UUID id) {
+        return jdbc.sql("""
+                SELECT id, codigo, nombre, descripcion, activo
+                FROM catalogo_antecedentes_patologicos WHERE id = :id
+                """)
+                .param("id", id)
+                .query((rs, rowNum) -> new AntecedentePatologicoDto(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("codigo"),
+                        rs.getString("nombre"),
+                        rs.getString("descripcion"),
+                        rs.getBoolean("activo")
+                ))
+                .single();
+    }
+
     private static String blankToNull(String value) {
         return (value == null || value.isBlank()) ? null : value.trim();
     }

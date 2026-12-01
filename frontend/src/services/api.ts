@@ -2,6 +2,8 @@ import type {
   AgendaPublicaConfig,
   AuditLog,
   AuthSession,
+  CatalogoAntecedentePatologico,
+  CatalogoAseguradora,
   CatalogoConsultorio,
   CatalogoMedicamento,
   CatalogoRecomendacionPostop,
@@ -232,6 +234,44 @@ export const api = {
     }),
   cambiarEstadoRecomendacionPostop: (id: string, activo: boolean) =>
     request<void>(`/catalogos/recomendaciones-postop/${id}/estado`, {
+      method: 'PATCH',
+      body: JSON.stringify({ activo }),
+    }),
+
+  getCatalogoAseguradoras: (incluirInactivos = false) =>
+    request<CatalogoAseguradora[]>(`/catalogos/aseguradoras?incluirInactivos=${incluirInactivos}`),
+  crearAseguradora: (payload: Record<string, unknown>) =>
+    request<CatalogoAseguradora>('/catalogos/aseguradoras', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  actualizarAseguradora: (id: string, payload: Record<string, unknown>) =>
+    request<CatalogoAseguradora>(`/catalogos/aseguradoras/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  cambiarEstadoAseguradora: (id: string, activo: boolean) =>
+    request<void>(`/catalogos/aseguradoras/${id}/estado`, {
+      method: 'PATCH',
+      body: JSON.stringify({ activo }),
+    }),
+
+  getCatalogoAntecedentesPatologicos: (incluirInactivos = false) =>
+    request<CatalogoAntecedentePatologico[]>(
+      `/catalogos/antecedentes-patologicos?incluirInactivos=${incluirInactivos}`
+    ),
+  crearAntecedentePatologico: (payload: Record<string, unknown>) =>
+    request<CatalogoAntecedentePatologico>('/catalogos/antecedentes-patologicos', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  actualizarAntecedentePatologico: (id: string, payload: Record<string, unknown>) =>
+    request<CatalogoAntecedentePatologico>(`/catalogos/antecedentes-patologicos/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  cambiarEstadoAntecedentePatologico: (id: string, activo: boolean) =>
+    request<void>(`/catalogos/antecedentes-patologicos/${id}/estado`, {
       method: 'PATCH',
       body: JSON.stringify({ activo }),
     }),

@@ -202,7 +202,7 @@ public class PublicBookingService {
             pacienteNuevo = false;
         } else {
             numeroExpediente = clinicRepo.siguienteFolio("pacientes", "numero_expediente", "EXP");
-            pacienteId = clinicRepo.insertarPaciente(numeroExpediente, new CrearPacienteRequest(
+            CrearPacienteRequest crearReq = new CrearPacienteRequest(
                     req.nombre(),
                     req.apellidos(),
                     req.fechaNacimiento(),
@@ -219,11 +219,18 @@ public class PublicBookingService {
                     null,
                     req.motivo(),
                     null,
+                    false,
+                    null,
+                    false,
+                    false,
+                    false,
+                    null,
                     null,
                     null,
                     null
-            ));
-            clinicRepo.insertarHistorialInicial(pacienteId, req.motivo(), null);
+            );
+            pacienteId = clinicRepo.insertarPaciente(numeroExpediente, crearReq);
+            clinicRepo.insertarHistorialInicial(pacienteId, crearReq);
             if (!isBlank(req.alergias())) {
                 clinicRepo.insertarAlergia(pacienteId, new CrearAlergiaRequest(
                         "otro", req.alergias().trim(), "Reportada por el paciente al agendar en línea", "moderada", null

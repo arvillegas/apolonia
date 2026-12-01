@@ -86,15 +86,16 @@ public class ClinicService {
     public PacienteDetalleDto crearPaciente(CrearPacienteRequest req) {
         String expediente = repo.siguienteFolio("pacientes", "numero_expediente", "EXP");
         UUID pacienteId = repo.insertarPaciente(expediente, req);
-        repo.insertarHistorialInicial(pacienteId, req.motivoConsultaInicial(), req.alertaMedica());
+        repo.insertarHistorialInicial(pacienteId, req);
 
-        if (req.alergiaInicialSustancia() != null && !req.alergiaInicialSustancia().isBlank()) {
+        String sustancia = req.alergiaInicialSustancia() != null ? req.alergiaInicialSustancia().trim() : "";
+        if (!sustancia.isBlank() && !sustancia.equalsIgnoreCase("NO REFIERE")) {
             String tipo = (req.alergiaInicialTipo() == null || req.alergiaInicialTipo().isBlank())
                     ? "medicamento" : req.alergiaInicialTipo();
             String severidad = (req.alergiaInicialSeveridad() == null || req.alergiaInicialSeveridad().isBlank())
                     ? "moderada" : req.alergiaInicialSeveridad();
             repo.insertarAlergia(pacienteId, new CrearAlergiaRequest(
-                    tipo, req.alergiaInicialSustancia(), null, severidad, null
+                    tipo, sustancia, null, severidad, null
             ));
         }
 

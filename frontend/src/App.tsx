@@ -23,6 +23,8 @@ import {
 import { translations, type Lang } from './i18n/translations';
 import type {
   AuthSession,
+  CatalogoAntecedentePatologico,
+  CatalogoAseguradora,
   CatalogoConsultorio,
   CatalogoMedicamento,
   CatalogoRecomendacionPostop,
@@ -88,6 +90,8 @@ export default function App() {
   const [medicamentos, setMedicamentos] = useState<CatalogoMedicamento[]>([]);
   const [tiposArchivo, setTiposArchivo] = useState<CatalogoTipoArchivo[]>([]);
   const [recomendacionesPostop, setRecomendacionesPostop] = useState<CatalogoRecomendacionPostop[]>([]);
+  const [aseguradoras, setAseguradoras] = useState<CatalogoAseguradora[]>([]);
+  const [antecedentesPatologicos, setAntecedentesPatologicos] = useState<CatalogoAntecedentePatologico[]>([]);
   const [patients, setPatients] = useState<PacienteResumen[]>([]);
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -175,6 +179,8 @@ export default function App() {
           medicamentosData,
           tiposArchivoData,
           recomendacionesPostopData,
+          aseguradorasData,
+          antecedentesPatologicosData,
           patientsData,
         ] = await Promise.all([
           api.getKpis(),
@@ -185,6 +191,8 @@ export default function App() {
           api.getCatalogoMedicamentos(false),
           api.getCatalogoTiposArchivo(false),
           api.getCatalogoRecomendacionesPostop(false),
+          api.getCatalogoAseguradoras(false),
+          api.getCatalogoAntecedentesPatologicos(false),
           api.buscarPacientes(query),
         ]);
         setKpis(kpiData);
@@ -195,6 +203,8 @@ export default function App() {
         setMedicamentos(medicamentosData);
         setTiposArchivo(tiposArchivoData);
         setRecomendacionesPostop(recomendacionesPostopData);
+        setAseguradoras(aseguradorasData);
+        setAntecedentesPatologicos(antecedentesPatologicosData);
         setPatients(patientsData);
       } catch (err) {
         const detail =
@@ -707,6 +717,8 @@ export default function App() {
                     medicamentos={medicamentos}
                     tiposArchivo={tiposArchivo}
                     recomendacionesPostop={recomendacionesPostop}
+                    aseguradoras={aseguradoras}
+                    antecedentesPatologicos={antecedentesPatologicos}
                     currentUser={currentUser}
                     lang={lang}
                     onRefresh={handleRefreshAll}
@@ -736,6 +748,8 @@ export default function App() {
       {/* Modals */}
       <NewPatientModal
         open={modalOpen}
+        aseguradoras={aseguradoras}
+        antecedentesPatologicos={antecedentesPatologicos}
         lang={lang}
         onClose={() => setModalOpen(false)}
         onSubmit={handleCreatePatient}

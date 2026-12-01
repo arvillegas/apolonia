@@ -190,7 +190,7 @@ export function PatientSummarySection({
             </p>
           </div>
           <div className="p-3 rounded-xl bg-card border border-white/5">
-            <p className="text-[11px] text-slate-400">{isEs ? 'Antecedentes médicos' : 'Medical history'}</p>
+            <p className="text-[11px] text-slate-400">{isEs ? 'Antecedentes patológicos' : 'Pathological history'}</p>
             <p className="text-white mt-0.5">
               {historialClinico?.antecedentesMedicos || (isEs ? 'Sin antecedentes registrados.' : 'None recorded.')}
             </p>
@@ -214,6 +214,11 @@ export function PatientSummarySection({
         </div>
 
         <div className="flex flex-wrap gap-2 text-[11px]">
+          {historialClinico?.atencionUrgencia && (
+            <span className="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-200 font-bold">
+              {isEs ? 'Atención de Urgencia' : 'Urgent Care'}: {historialClinico.sintomaUrgencia || 'Dolor'}
+            </span>
+          )}
           {alergias.length > 0 ? (
             alergias.map((a) => (
               <span key={a.id} className="px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-400/30 text-rose-200 font-semibold">
@@ -221,8 +226,8 @@ export function PatientSummarySection({
               </span>
             ))
           ) : (
-            <span className="px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-400/20 text-emerald-200">
-              {isEs ? 'Sin alergias activas' : 'No active allergies'}
+            <span className="px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-400/20 text-emerald-200 font-semibold">
+              {isEs ? 'Alergias: NO REFIERE' : 'Allergies: NO REFIERE'}
             </span>
           )}
           {historialClinico?.fuma && (

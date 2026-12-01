@@ -201,6 +201,8 @@ CREATE TABLE historiales_clinicos (
     frecuencia_cepillado_diario     SMALLINT,
     usa_hilo_dental                 BOOLEAN NOT NULL DEFAULT FALSE,
     ultima_visita_dental            DATE,
+    atencion_urgencia               BOOLEAN NOT NULL DEFAULT FALSE,
+    sintoma_urgencia                VARCHAR(30),
     alerta_medica                   TEXT,
     observaciones_generales         TEXT,
     actualizado_por                 UUID REFERENCES personal(id) ON DELETE SET NULL,
@@ -675,6 +677,33 @@ CREATE TABLE catalogo_recomendaciones_postop (
 
 COMMENT ON TABLE catalogo_recomendaciones_postop IS 'Plantillas configurables de recomendaciones postoperatorias para adjuntar en recetas médicas.';
 
+-- 4.24 Catálogo configurable de aseguradoras
+CREATE TABLE catalogo_aseguradoras (
+    id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    codigo              VARCHAR(30) NOT NULL UNIQUE,
+    nombre              VARCHAR(120) NOT NULL,
+    telefono_contacto   VARCHAR(40),
+    notas               TEXT,
+    activo              BOOLEAN NOT NULL DEFAULT TRUE,
+    creado_en           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    actualizado_en      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+COMMENT ON TABLE catalogo_aseguradoras IS 'Catálogo maestro de aseguradoras y planes dentales para búsqueda y selección en expedientes.';
+
+-- 4.25 Catálogo configurable de antecedentes patológicos
+CREATE TABLE catalogo_antecedentes_patologicos (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    codigo          VARCHAR(30) NOT NULL UNIQUE,
+    nombre          VARCHAR(120) NOT NULL,
+    descripcion     TEXT,
+    activo          BOOLEAN NOT NULL DEFAULT TRUE,
+    creado_en       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    actualizado_en  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+COMMENT ON TABLE catalogo_antecedentes_patologicos IS 'Catálogo maestro de antecedentes patológicos seleccionables en el registro y datos del paciente.';
+
 -- -----------------------------------------------------------------------------
 -- 5. TRIGGERS PARA ACTUALIZAR actualizado_en
 -- -----------------------------------------------------------------------------
@@ -756,6 +785,14 @@ CREATE TRIGGER trg_odontogramas_actualizado
 
 CREATE TRIGGER trg_catalogo_postop_actualizado
     BEFORE UPDATE ON catalogo_recomendaciones_postop
+    FOR EACH ROW EXECUTE FUNCTION fn_actualizar_timestamp();
+
+CREATE TRIGGER trg_catalogo_aseguradoras_actualizado
+    BEFORE UPDATE ON catalogo_aseguradoras
+    FOR EACH ROW EXECUTE FUNCTION fn_actualizar_timestamp();
+
+CREATE TRIGGER trg_catalogo_ant_patologicos_actualizado
+    BEFORE UPDATE ON catalogo_antecedentes_patologicos
     FOR EACH ROW EXECUTE FUNCTION fn_actualizar_timestamp();
 
 -- -----------------------------------------------------------------------------

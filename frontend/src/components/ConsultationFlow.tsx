@@ -28,6 +28,7 @@ import {
 import { api } from '../services/api';
 import type { Lang } from '../i18n/translations';
 import type {
+  CatalogoAntecedentePatologico,
   CatalogoConsultorio,
   CatalogoMedicamento,
   CatalogoRecomendacionPostop,
@@ -39,6 +40,7 @@ import type {
   Personal,
   UserProfile,
 } from '../types/clinic';
+import { AntecedentesPatologicosSelector } from './AntecedentesPatologicosSelector';
 import { ClinicalImageGallery } from './ClinicalImageGallery';
 import { OdontogramaEditor } from './OdontogramaEditor';
 import { PatientSummarySection, printReceta } from './PatientSummarySection';
@@ -51,6 +53,7 @@ interface Props {
   medicamentos: CatalogoMedicamento[];
   tiposArchivo: CatalogoTipoArchivo[];
   recomendacionesPostop: CatalogoRecomendacionPostop[];
+  antecedentesPatologicos: CatalogoAntecedentePatologico[];
   currentUser: UserProfile;
   lang: Lang;
   initialStep?: number;
@@ -96,6 +99,7 @@ export function ConsultationFlow({
   medicamentos,
   tiposArchivo,
   recomendacionesPostop,
+  antecedentesPatologicos,
   currentUser,
   lang,
   initialStep = 1,
@@ -179,6 +183,8 @@ export function ConsultationFlow({
     antecedentesMedicos: historialClinico?.antecedentesMedicos || '',
     antecedentesOdontologicos: historialClinico?.antecedentesOdontologicos || '',
     medicamentosActuales: historialClinico?.medicamentosActuales || '',
+    atencionUrgencia: historialClinico?.atencionUrgencia || false,
+    sintomaUrgencia: historialClinico?.sintomaUrgencia || 'Dolor',
     alertaMedica: historialClinico?.alertaMedica || '',
     esDiabetico: historialClinico?.esDiabetico || false,
     detalleAtencionDiabetes: historialClinico?.detalleAtencionDiabetes || '',
@@ -204,6 +210,8 @@ export function ConsultationFlow({
       antecedentesMedicos: historialClinico?.antecedentesMedicos || '',
       antecedentesOdontologicos: historialClinico?.antecedentesOdontologicos || '',
       medicamentosActuales: historialClinico?.medicamentosActuales || '',
+      atencionUrgencia: historialClinico?.atencionUrgencia || false,
+      sintomaUrgencia: historialClinico?.sintomaUrgencia || 'Dolor',
       alertaMedica: historialClinico?.alertaMedica || '',
       esDiabetico: historialClinico?.esDiabetico || false,
       detalleAtencionDiabetes: historialClinico?.detalleAtencionDiabetes || '',
@@ -319,6 +327,7 @@ export function ConsultationFlow({
       await api.actualizarHistorial(paciente.id, {
         ...historialClinico,
         ...histForm,
+        sintomaUrgencia: histForm.atencionUrgencia ? histForm.sintomaUrgencia : null,
         actualizadoPor: defaultOdontologoId || null,
       });
       setEditingHistStep2(false);
@@ -949,12 +958,12 @@ export function ConsultationFlow({
                     placeholder={isEs ? 'Motivo de consulta inicial' : 'Initial complaint'}
                     className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs"
                   />
-                  <textarea
-                    rows={2}
+                  <AntecedentesPatologicosSelector
+                    catalogo={antecedentesPatologicos}
                     value={histForm.antecedentesMedicos}
-                    onChange={(e) => setHistForm({ ...histForm, antecedentesMedicos: e.target.value })}
-                    placeholder={isEs ? 'Antecedentes médicos (enfermedades, cirugías...)' : 'Medical history'}
-                    className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs"
+                    onChange={(val) => setHistForm({ ...histForm, antecedentesMedicos: val })}
+                    lang={lang}
+                    compact
                   />
                   <textarea
                     rows={2}
@@ -1040,6 +1049,30 @@ export function ConsultationFlow({
                       )}
                     </div>
                   </div>
+
+                  {/* Atención de Urgencia + Síntoma */}
+                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/35 space-y-2">
+                    <label className="inline-flex items-center gap-2 text-xs font-bold text-amber-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={histForm.atencionUrgencia}
+                        onChange={(e) => setHistForm({ ...histForm, atencionUrgencia: e.target.checked })}
+                        className="accent-amber-500"
+                      />
+                      {isEs ? 'Atención de Urgencia' : 'Urgent Care'}
+                    </label>
+                    {histForm.atencionUrgencia && (
+                      <select
+                        value={histForm.sintomaUrgencia || 'Dolor'}
+                        onChange={(e) => setHistForm({ ...histForm, sintomaUrgencia: e.target.value })}
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-card border border-amber-400/40 text-white text-xs font-semibold"
+                      >
+                        <option value="Dolor">{isEs ? 'Síntoma: Dolor' : 'Symptom: Pain'}</option>
+                        <option value="Molestia">{isEs ? 'Síntoma: Molestia' : 'Symptom: Discomfort'}</option>
+                        <option value="Asintomático">{isEs ? 'Síntoma: Asintomático' : 'Symptom: Asymptomatic'}</option>
+                      </select>
+                    )}
+                  </div>
                   <div className="flex justify-end">
                     <button
                       type="submit"
@@ -1052,6 +1085,12 @@ export function ConsultationFlow({
                 </form>
               ) : (
                 <div className="space-y-2.5 text-xs">
+                  {historialClinico?.atencionUrgencia && (
+                    <div className="p-3 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-200 font-bold">
+                      {isEs ? 'Atención de Urgencia · Síntoma:' : 'Urgent Care · Symptom:'}{' '}
+                      <span className="text-white">{historialClinico.sintomaUrgencia || 'Dolor'}</span>
+                    </div>
+                  )}
                   {(historialClinico?.enAtencionCancer || historialClinico?.esDiabetico) && (
                     <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-400/40 space-y-1">
                       <p className="font-bold text-amber-300 text-[11px] uppercase tracking-wider flex items-center gap-1">
@@ -1077,7 +1116,7 @@ export function ConsultationFlow({
                     </p>
                   </div>
                   <div className="p-3 rounded-xl bg-card border border-white/5">
-                    <p className="text-slate-400 text-[11px]">{isEs ? 'Antecedentes médicos' : 'Medical history'}</p>
+                    <p className="text-slate-400 text-[11px]">{isEs ? 'Antecedentes patológicos' : 'Pathological history'}</p>
                     <p className="text-white mt-0.5">
                       {historialClinico?.antecedentesMedicos || (isEs ? 'Sin antecedentes registrados.' : 'None.')}
                     </p>
@@ -1097,7 +1136,7 @@ export function ConsultationFlow({
                   <AlertTriangle className="w-3.5 h-3.5" />
                   {isEs ? 'Alergias activas' : 'Active allergies'}
                 </p>
-                {alergias.length > 0 && (
+                {alergias.length > 0 ? (
                   <div className="flex flex-wrap gap-1.5">
                     {alergias.map((a) => (
                       <span
@@ -1115,6 +1154,10 @@ export function ConsultationFlow({
                       </span>
                     ))}
                   </div>
+                ) : (
+                  <span className="inline-block px-2.5 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-[11px] font-bold text-emerald-200">
+                    NO REFIERE
+                  </span>
                 )}
                 <form onSubmit={handleAddAllergy} className="grid grid-cols-1 sm:grid-cols-4 gap-1.5">
                   <input

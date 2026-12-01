@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
+  Activity,
   Building2,
   ClipboardList,
   Edit3,
@@ -7,12 +8,15 @@ import {
   Pill,
   Plus,
   Power,
+  ShieldCheck,
   Stethoscope,
   X,
 } from 'lucide-react';
 import { api } from '../services/api';
 import type { Lang } from '../i18n/translations';
 import type {
+  CatalogoAntecedentePatologico,
+  CatalogoAseguradora,
   CatalogoConsultorio,
   CatalogoMedicamento,
   CatalogoRecomendacionPostop,
@@ -21,7 +25,14 @@ import type {
   UserProfile,
 } from '../types/clinic';
 
-type CatalogTab = 'tratamientos' | 'consultorios' | 'medicamentos' | 'tipos_archivo' | 'recomendaciones_postop';
+type CatalogTab =
+  | 'tratamientos'
+  | 'consultorios'
+  | 'medicamentos'
+  | 'tipos_archivo'
+  | 'recomendaciones_postop'
+  | 'aseguradoras'
+  | 'antecedentes_patologicos';
 
 interface Props {
   currentUser: UserProfile;
@@ -49,6 +60,8 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
   const [medicamentos, setMedicamentos] = useState<CatalogoMedicamento[]>([]);
   const [tiposArchivo, setTiposArchivo] = useState<CatalogoTipoArchivo[]>([]);
   const [recomendacionesPostop, setRecomendacionesPostop] = useState<CatalogoRecomendacionPostop[]>([]);
+  const [aseguradoras, setAseguradoras] = useState<CatalogoAseguradora[]>([]);
+  const [antecedentesPatologicos, setAntecedentesPatologicos] = useState<CatalogoAntecedentePatologico[]>([]);
 
   // Form states — Tratamientos
   const [editTratId, setEditTratId] = useState<string | null>(null);
@@ -102,21 +115,42 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
     contenido: '',
   });
 
+  // Form states — Aseguradoras
+  const [editAsegId, setEditAsegId] = useState<string | null>(null);
+  const [asegForm, setAsegForm] = useState({
+    codigo: '',
+    nombre: '',
+    telefonoContacto: '',
+    notas: '',
+  });
+
+  // Form states — Antecedentes Patológicos
+  const [editPatId, setEditPatId] = useState<string | null>(null);
+  const [patForm, setPatForm] = useState({
+    codigo: '',
+    nombre: '',
+    descripcion: '',
+  });
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [tr, co, me, ta, po] = await Promise.all([
+      const [tr, co, me, ta, po, asg, pat] = await Promise.all([
         api.getCatalogoTratamientos(true),
         api.getCatalogoConsultorios(true),
         api.getCatalogoMedicamentos(true),
         api.getCatalogoTiposArchivo(true),
         api.getCatalogoRecomendacionesPostop(true),
+        api.getCatalogoAseguradoras(true),
+        api.getCatalogoAntecedentesPatologicos(true),
       ]);
       setTratamientos(tr);
       setConsultorios(co);
       setMedicamentos(me);
       setTiposArchivo(ta);
       setRecomendacionesPostop(po);
+      setAseguradoras(asg);
+      setAntecedentesPatologicos(pat);
     } catch (err) {
       onToast((err as Error).message, true);
     } finally {
@@ -303,6 +337,63 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
     }
   }
 
+  // --- Handlers: Aseguradoras ---
+  function resetAsegForm() {
+    setEditAsegId(null);
+    setAsegForm({ codigo: '', nombre: '', telefonoContacto: '', notas: '' });
+  }
+
+  async function submitAseguradora(e: FormEvent) {
+    e.preventDefault();
+    try {
+      const payload = {
+        codigo: asegForm.codigo.toUpperCase().trim(),
+        nombre: asegForm.nombre,
+        telefonoContacto: asegForm.telefonoContacto || null,
+        notas: asegForm.notas || null,
+      };
+      if (editAsegId) {
+        await api.actualizarAseguradora(editAsegId, payload);
+        resetAsegForm();
+        await syncAndNotify(isEs ? 'Aseguradora actualizada.' : 'Insurer updated.');
+      } else {
+        await api.crearAseguradora(payload);
+        resetAsegForm();
+        await syncAndNotify(isEs ? 'Aseguradora agregada al catálogo.' : 'Insurer added.');
+      }
+    } catch (err) {
+      onToast((err as Error).message, true);
+    }
+  }
+
+  // --- Handlers: Antecedentes Patológicos ---
+  function resetPatForm() {
+    setEditPatId(null);
+    setPatForm({ codigo: '', nombre: '', descripcion: '' });
+  }
+
+  async function submitPatologico(e: FormEvent) {
+    e.preventDefault();
+    try {
+      const payload = {
+        codigo: patForm.codigo.toUpperCase().trim(),
+        nombre: patForm.nombre,
+        descripcion: patForm.descripcion || null,
+      };
+      if (editPatId) {
+        await api.actualizarAntecedentePatologico(editPatId, payload);
+        resetPatForm();
+        await syncAndNotify(isEs ? 'Antecedente patológico actualizado.' : 'Condition updated.');
+      } else {
+        await api.crearAntecedentePatologico(payload);
+        resetPatForm();
+        await syncAndNotify(isEs ? 'Antecedente patológico agregado al catálogo.' : 'Condition added.');
+      }
+    } catch (err) {
+      onToast((err as Error).message, true);
+    }
+  }
+
   const q = search.trim().toLowerCase();
 
   const filteredTrat = tratamientos.filter(
@@ -332,6 +423,19 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
       x.codigo.toLowerCase().includes(q) ||
       x.categoria.toLowerCase().includes(q) ||
       x.contenido.toLowerCase().includes(q)
+  );
+  const filteredAseg = aseguradoras.filter(
+    (x) =>
+      x.nombre.toLowerCase().includes(q) ||
+      x.codigo.toLowerCase().includes(q) ||
+      (x.telefonoContacto || '').toLowerCase().includes(q) ||
+      (x.notas || '').toLowerCase().includes(q)
+  );
+  const filteredPat = antecedentesPatologicos.filter(
+    (x) =>
+      x.nombre.toLowerCase().includes(q) ||
+      x.codigo.toLowerCase().includes(q) ||
+      (x.descripcion || '').toLowerCase().includes(q)
   );
 
   return (
@@ -368,6 +472,8 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
               { key: 'medicamentos', label: isEs ? 'Medicamentos' : 'Medications', icon: Pill, count: medicamentos.length },
               { key: 'tipos_archivo', label: isEs ? 'Tipos de Archivo' : 'File Types', icon: FileType, count: tiposArchivo.length },
               { key: 'recomendaciones_postop', label: isEs ? 'Postoperatorias' : 'Post-Op Rx', icon: ClipboardList, count: recomendacionesPostop.length },
+              { key: 'aseguradoras', label: isEs ? 'Aseguradoras' : 'Insurers', icon: ShieldCheck, count: aseguradoras.length },
+              { key: 'antecedentes_patologicos', label: isEs ? 'Ant. Patológicos' : 'Pathological', icon: Activity, count: antecedentesPatologicos.length },
             ] as const
           ).map(({ key, label, icon: Icon, count }) => (
             <button
@@ -1141,6 +1247,273 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
                                 .then(() =>
                                   syncAndNotify(
                                     item.activo ? 'Recomendación desactivada.' : 'Recomendación activada.'
+                                  )
+                                )
+                                .catch((e) => onToast((e as Error).message, true))
+                            }
+                            className={`p-2 rounded-lg cursor-pointer ${
+                              item.activo
+                                ? 'bg-rose-500/15 hover:bg-rose-500/30 text-rose-200'
+                                : 'bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-200'
+                            }`}
+                          >
+                            <Power className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* ============================================================= */}
+            {/* TAB 6: CATÁLOGO DE ASEGURADORAS                               */}
+            {/* ============================================================= */}
+            {tab === 'aseguradoras' && (
+              <div className="space-y-6">
+                {canEdit && (
+                  <form
+                    onSubmit={submitAseguradora}
+                    className="p-4 rounded-2xl bg-obsidian/90 border border-white/15 space-y-3"
+                  >
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-bold uppercase tracking-wider text-cyanBrand">
+                        {editAsegId ? 'Editar Aseguradora' : '+ Agregar Nueva Aseguradora al Catálogo'}
+                      </p>
+                      {editAsegId && (
+                        <button
+                          type="button"
+                          onClick={resetAsegForm}
+                          className="text-xs text-slate-400 hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" /> Cancelar edición
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                      <input
+                        type="text"
+                        required
+                        value={asegForm.codigo}
+                        onChange={(e) => setAsegForm({ ...asegForm, codigo: e.target.value })}
+                        placeholder="Código (ej. ASG-GNP) *"
+                        className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                      />
+                      <input
+                        type="text"
+                        required
+                        value={asegForm.nombre}
+                        onChange={(e) => setAsegForm({ ...asegForm, nombre: e.target.value })}
+                        placeholder="Nombre aseguradora (ej. GNP Seguros) *"
+                        className="sm:col-span-2 px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                      />
+                      <input
+                        type="text"
+                        value={asegForm.telefonoContacto}
+                        onChange={(e) => setAsegForm({ ...asegForm, telefonoContacto: e.target.value })}
+                        placeholder="Teléfono contacto (opcional)"
+                        className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                      />
+                    </div>
+                    <div className="flex flex-col sm:flex-row gap-3">
+                      <input
+                        type="text"
+                        value={asegForm.notas}
+                        onChange={(e) => setAsegForm({ ...asegForm, notas: e.target.value })}
+                        placeholder="Notas / cobertura (ej. Red dental, reembolso, convenio...)"
+                        className="flex-1 px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                      />
+                      <button
+                        type="submit"
+                        className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigoBrand to-cyanBrand text-white font-bold text-xs sm:text-sm cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" />
+                        {editAsegId ? 'Guardar cambios' : 'Agregar'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {filteredAseg.map((item) => (
+                    <div
+                      key={item.id}
+                      className={`p-4 rounded-2xl border flex items-start justify-between gap-3 ${
+                        item.activo ? 'bg-obsidian/80 border-white/10' : 'bg-obsidian/40 border-white/5 opacity-60'
+                      }`}
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs font-bold text-cyanBrand">{item.codigo}</span>
+                          {item.telefonoContacto && (
+                            <span className="px-2 py-0.5 rounded-md bg-white/10 text-slate-300 font-mono text-[10px]">
+                              Tel: {item.telefonoContacto}
+                            </span>
+                          )}
+                          {!item.activo && (
+                            <span className="px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-200 text-[10px] font-bold">
+                              Inactivo
+                            </span>
+                          )}
+                        </div>
+                        <p className="font-bold text-sm text-white">{item.nombre}</p>
+                        {item.notas && <p className="text-xs text-slate-400">{item.notas}</p>}
+                      </div>
+                      {canEdit && (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditAsegId(item.id);
+                              setAsegForm({
+                                codigo: item.codigo,
+                                nombre: item.nombre,
+                                telefonoContacto: item.telefonoContacto || '',
+                                notas: item.notas || '',
+                              });
+                            }}
+                            className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              api
+                                .cambiarEstadoAseguradora(item.id, !item.activo)
+                                .then(() =>
+                                  syncAndNotify(
+                                    item.activo ? 'Aseguradora desactivada.' : 'Aseguradora activada.'
+                                  )
+                                )
+                                .catch((e) => onToast((e as Error).message, true))
+                            }
+                            className={`p-2 rounded-lg cursor-pointer ${
+                              item.activo
+                                ? 'bg-rose-500/15 hover:bg-rose-500/30 text-rose-200'
+                                : 'bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-200'
+                            }`}
+                          >
+                            <Power className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* ============================================================= */}
+            {/* TAB 7: CATÁLOGO DE ANTECEDENTES PATOLÓGICOS                   */}
+            {/* ============================================================= */}
+            {tab === 'antecedentes_patologicos' && (
+              <div className="space-y-6">
+                {canEdit && (
+                  <form
+                    onSubmit={submitPatologico}
+                    className="p-4 rounded-2xl bg-obsidian/90 border border-white/15 space-y-3"
+                  >
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-bold uppercase tracking-wider text-cyanBrand">
+                        {editPatId
+                          ? 'Editar Antecedente Patológico'
+                          : '+ Agregar Antecedente Patológico al Catálogo'}
+                      </p>
+                      {editPatId && (
+                        <button
+                          type="button"
+                          onClick={resetPatForm}
+                          className="text-xs text-slate-400 hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" /> Cancelar edición
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <input
+                        type="text"
+                        required
+                        value={patForm.codigo}
+                        onChange={(e) => setPatForm({ ...patForm, codigo: e.target.value })}
+                        placeholder="Código (ej. PAT-ASMA) *"
+                        className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                      />
+                      <input
+                        type="text"
+                        required
+                        value={patForm.nombre}
+                        onChange={(e) => setPatForm({ ...patForm, nombre: e.target.value })}
+                        placeholder="Nombre (ej. Asma, Tiroides, Artritis...) *"
+                        className="sm:col-span-2 px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                      />
+                    </div>
+                    <div className="flex flex-col sm:flex-row gap-3">
+                      <input
+                        type="text"
+                        value={patForm.descripcion}
+                        onChange={(e) => setPatForm({ ...patForm, descripcion: e.target.value })}
+                        placeholder="Descripción clínica (opcional)"
+                        className="flex-1 px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                      />
+                      <button
+                        type="submit"
+                        className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigoBrand to-cyanBrand text-white font-bold text-xs sm:text-sm cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" />
+                        {editPatId ? 'Guardar cambios' : 'Agregar'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {filteredPat.map((item) => (
+                    <div
+                      key={item.id}
+                      className={`p-4 rounded-2xl border flex items-start justify-between gap-3 ${
+                        item.activo ? 'bg-obsidian/80 border-white/10' : 'bg-obsidian/40 border-white/5 opacity-60'
+                      }`}
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs font-bold text-cyanBrand">{item.codigo}</span>
+                          {!item.activo && (
+                            <span className="px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-200 text-[10px] font-bold">
+                              Inactivo
+                            </span>
+                          )}
+                        </div>
+                        <p className="font-bold text-sm text-white">{item.nombre}</p>
+                        {item.descripcion && <p className="text-xs text-slate-400">{item.descripcion}</p>}
+                      </div>
+                      {canEdit && (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditPatId(item.id);
+                              setPatForm({
+                                codigo: item.codigo,
+                                nombre: item.nombre,
+                                descripcion: item.descripcion || '',
+                              });
+                            }}
+                            className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              api
+                                .cambiarEstadoAntecedentePatologico(item.id, !item.activo)
+                                .then(() =>
+                                  syncAndNotify(
+                                    item.activo
+                                      ? 'Antecedente patológico desactivado.'
+                                      : 'Antecedente patológico activado.'
                                   )
                                 )
                                 .catch((e) => onToast((e as Error).message, true))
