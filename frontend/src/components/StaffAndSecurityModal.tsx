@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Edit3, History, KeyRound, LockOpen, UserPlus, Users, X } from 'lucide-react';
+import { Building2, Edit3, History, KeyRound, LockOpen, Save, UserPlus, Users, X } from 'lucide-react';
 import { api } from '../services/api';
 import type { Lang } from '../i18n/translations';
 import type { AuditLog, StaffUserAdmin, UserProfile } from '../types/clinic';
@@ -13,14 +13,23 @@ interface Props {
   onToast: (msg: string, isError?: boolean) => void;
 }
 
-type ModalTab = 'staff_list' | 'new_staff' | 'audit' | 'password';
+type ModalTab = 'staff_list' | 'new_staff' | 'clinica' | 'audit' | 'password';
 
 export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated, onToast }: Props) {
   const isEs = lang === 'es';
   const isAdmin = user.rol === 'administrador';
+  const canEditClinicConfig =
+    user.rol === 'administrador' || user.rol === 'odontologo' || user.rol === 'especialista';
 
-  const [tab, setTab] = useState<ModalTab>(isAdmin ? 'staff_list' : 'password');
+  const [tab, setTab] = useState<ModalTab>(isAdmin ? 'staff_list' : canEditClinicConfig ? 'clinica' : 'password');
   const [submitting, setSubmitting] = useState(false);
+
+  // Clinic establishment config (Domicilio Completo del Establecimiento)
+  const [clinicForm, setClinicForm] = useState({
+    nombreEstablecimiento: 'Muluc Clinic EHR · Consultorio Dental',
+    domicilioCompleto: '',
+    telefonoEstablecimiento: '',
+  });
 
   // Staff list + search + edit (Admin only)
   const [staffList, setStaffList] = useState<StaffUserAdmin[]>([]);
@@ -32,6 +41,9 @@ export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated
     rol: 'odontologo',
     especialidad: '',
     cedulaProfesional: '',
+    institucionEducativa: '',
+    profesion: '',
+    fechaExpedicionCedula: '',
     telefono: '',
     email: '',
     username: '',
@@ -50,6 +62,9 @@ export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated
   const [rol, setRol] = useState('odontologo');
   const [especialidad, setEspecialidad] = useState('');
   const [cedula, setCedula] = useState('');
+  const [institucionEducativa, setInstitucionEducativa] = useState('');
+  const [profesion, setProfesion] = useState('Cirujano Dentista');
+  const [fechaExpedicionCedula, setFechaExpedicionCedula] = useState('');
   const [telefono, setTelefono] = useState('');
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
@@ -68,10 +83,27 @@ export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated
     }
   }, [isAdmin, onToast]);
 
+  const loadClinicConfig = useCallback(async () => {
+    if (!canEditClinicConfig) return;
+    try {
+      const cfg = await api.getConfiguracionClinica();
+      setClinicForm({
+        nombreEstablecimiento: cfg.nombreEstablecimiento || 'Muluc Clinic EHR · Consultorio Dental',
+        domicilioCompleto: cfg.domicilioCompleto || '',
+        telefonoEstablecimiento: cfg.telefonoEstablecimiento || '',
+      });
+    } catch (err) {
+      onToast((err as Error).message, true);
+    }
+  }, [canEditClinicConfig, onToast]);
+
   useEffect(() => {
     if (!open) return;
     if (isAdmin && tab === 'staff_list') {
       loadStaff();
+    }
+    if (canEditClinicConfig && tab === 'clinica') {
+      loadClinicConfig();
     }
     if (isAdmin && tab === 'audit') {
       api
@@ -79,7 +111,7 @@ export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated
         .then(setAuditLogs)
         .catch((err) => onToast((err as Error).message, true));
     }
-  }, [open, tab, isAdmin, loadStaff, onToast]);
+  }, [open, tab, isAdmin, canEditClinicConfig, loadStaff, loadClinicConfig, onToast]);
 
   if (!open) return null;
 
@@ -91,6 +123,9 @@ export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated
       rol: item.rol,
       especialidad: item.especialidad || '',
       cedulaProfesional: item.cedulaProfesional || '',
+      institucionEducativa: item.institucionEducativa || '',
+      profesion: item.profesion || '',
+      fechaExpedicionCedula: item.fechaExpedicionCedula || '',
       telefono: item.telefono || '',
       email: item.email,
       username: item.username,
@@ -98,6 +133,28 @@ export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated
       nuevaPassword: '',
       desbloquearCuenta: Boolean(item.bloqueadoHasta),
     });
+  }
+
+  async function handleSaveClinicConfig(e: FormEvent) {
+    e.preventDefault();
+    setSubmitting(true);
+    try {
+      await api.saveConfiguracionClinica({
+        nombreEstablecimiento: clinicForm.nombreEstablecimiento,
+        domicilioCompleto: clinicForm.domicilioCompleto || null,
+        telefonoEstablecimiento: clinicForm.telefonoEstablecimiento || null,
+      });
+      await onUserCreated();
+      onToast(
+        isEs
+          ? 'Configuración del establecimiento guardada. Se autocompletará en tus recetas.'
+          : 'Clinic establishment settings saved.'
+      );
+    } catch (err) {
+      onToast((err as Error).message, true);
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   async function handleUpdateStaff(e: FormEvent) {
@@ -111,6 +168,9 @@ export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated
         rol: editForm.rol,
         especialidad: editForm.especialidad || null,
         cedulaProfesional: editForm.cedulaProfesional || null,
+        institucionEducativa: editForm.institucionEducativa || null,
+        profesion: editForm.profesion || null,
+        fechaExpedicionCedula: editForm.fechaExpedicionCedula || null,
         telefono: editForm.telefono || null,
         email: editForm.email,
         username: editForm.username,
@@ -155,6 +215,9 @@ export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated
         rol,
         especialidad: especialidad || null,
         cedulaProfesional: cedula || null,
+        institucionEducativa: institucionEducativa || null,
+        profesion: profesion || null,
+        fechaExpedicionCedula: fechaExpedicionCedula || null,
         telefono: telefono || null,
         email,
         username,
@@ -164,6 +227,9 @@ export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated
       setApellidos('');
       setEspecialidad('');
       setCedula('');
+      setInstitucionEducativa('');
+      setProfesion('Cirujano Dentista');
+      setFechaExpedicionCedula('');
       setTelefono('');
       setEmail('');
       setUsername('');
@@ -266,6 +332,21 @@ export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated
             </>
           )}
 
+          {canEditClinicConfig && (
+            <button
+              type="button"
+              onClick={() => setTab('clinica')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border cursor-pointer ${
+                tab === 'clinica'
+                  ? 'bg-cyanBrand/15 border-cyanBrand text-cyanBrand'
+                  : 'bg-obsidian border-white/10 text-slate-300'
+              }`}
+            >
+              <Building2 className="w-4 h-4" />
+              {isEs ? 'Establecimiento' : 'Clinic Address'}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setTab('password')}
@@ -357,6 +438,38 @@ export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated
                       type="text"
                       value={editForm.cedulaProfesional}
                       onChange={(e) => setEditForm({ ...editForm, cedulaProfesional: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-sm"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">Institución Educativa</label>
+                    <input
+                      type="text"
+                      value={editForm.institucionEducativa}
+                      onChange={(e) => setEditForm({ ...editForm, institucionEducativa: e.target.value })}
+                      placeholder="Ej. UNAM, IPN, UDG..."
+                      className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">Profesión</label>
+                    <input
+                      type="text"
+                      value={editForm.profesion}
+                      onChange={(e) => setEditForm({ ...editForm, profesion: e.target.value })}
+                      placeholder="Ej. Cirujano Dentista"
+                      className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">Fecha expedición cédula</label>
+                    <input
+                      type="date"
+                      value={editForm.fechaExpedicionCedula}
+                      onChange={(e) => setEditForm({ ...editForm, fechaExpedicionCedula: e.target.value })}
                       className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-sm"
                     />
                   </div>
@@ -606,6 +719,31 @@ export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated
                 className="px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
               />
             </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <input
+                type="text"
+                value={institucionEducativa}
+                onChange={(e) => setInstitucionEducativa(e.target.value)}
+                placeholder="Institución Educativa (ej. UNAM)"
+                className="px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
+              />
+              <input
+                type="text"
+                value={profesion}
+                onChange={(e) => setProfesion(e.target.value)}
+                placeholder="Profesión (ej. Cirujano Dentista)"
+                className="px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
+              />
+              <div>
+                <input
+                  type="date"
+                  value={fechaExpedicionCedula}
+                  onChange={(e) => setFechaExpedicionCedula(e.target.value)}
+                  title="Fecha de expedición de cédula"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
+                />
+              </div>
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <input
                 type="email"
@@ -650,6 +788,65 @@ export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated
                 className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigoBrand to-cyanBrand text-white font-bold text-xs sm:text-sm cursor-pointer"
               >
                 {submitting ? '...' : isEs ? 'Crear cuenta de personal' : 'Create staff account'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* Tab: Configuración del Establecimiento (Domicilio Completo para Recetas) */}
+        {tab === 'clinica' && canEditClinicConfig && (
+          <form onSubmit={handleSaveClinicConfig} className="space-y-4">
+            <div className="p-3.5 rounded-2xl bg-cyanBrand/10 border border-cyanBrand/30 text-xs text-slate-200">
+              {isEs
+                ? 'El domicilio completo y nombre del establecimiento se autocompletan automáticamente en todas las Recetas Médicas (Paso 5).'
+                : 'Clinic name and full address auto-fill in all Medical Prescriptions (Step 5).'}
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                {isEs ? 'Nombre del Establecimiento *' : 'Clinic / Establishment Name *'}
+              </label>
+              <input
+                type="text"
+                required
+                value={clinicForm.nombreEstablecimiento}
+                onChange={(e) => setClinicForm({ ...clinicForm, nombreEstablecimiento: e.target.value })}
+                placeholder="Ej. Muluc Clinic · Consultorio Dental"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                {isEs ? 'Domicilio Completo del Establecimiento *' : 'Full Clinic Address *'}
+              </label>
+              <textarea
+                rows={3}
+                required
+                value={clinicForm.domicilioCompleto}
+                onChange={(e) => setClinicForm({ ...clinicForm, domicilioCompleto: e.target.value })}
+                placeholder="Calle, número exterior/interior, colonia, alcaldía/municipio, código postal, ciudad y estado..."
+                className="w-full px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                {isEs ? 'Teléfono del Establecimiento' : 'Clinic Phone'}
+              </label>
+              <input
+                type="tel"
+                value={clinicForm.telefonoEstablecimiento}
+                onChange={(e) => setClinicForm({ ...clinicForm, telefonoEstablecimiento: e.target.value })}
+                placeholder="Ej. 55 1234 5678"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
+              />
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={submitting}
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-cyanBrand hover:bg-sky-300 disabled:opacity-60 text-obsidian font-extrabold text-xs sm:text-sm cursor-pointer"
+              >
+                <Save className="w-4 h-4" />
+                <span>{submitting ? '...' : isEs ? 'Guardar Configuración' : 'Save Settings'}</span>
               </button>
             </div>
           </form>

@@ -233,6 +233,9 @@ public class AuthService {
                 row.rol(),
                 row.especialidad(),
                 row.cedulaProfesional(),
+                row.institucionEducativa(),
+                row.profesion(),
+                row.fechaExpedicionCedula(),
                 row.debeCambiarPassword(),
                 ultimoAcceso
         );

@@ -32,8 +32,23 @@ public final class ClinicDtos {
             String rol,
             String especialidad,
             String cedulaProfesional,
+            String institucionEducativa,
+            String profesion,
+            LocalDate fechaExpedicionCedula,
             String telefono,
             String email
+    ) {}
+
+    public record ConfiguracionClinicaDto(
+            String nombreEstablecimiento,
+            String domicilioCompleto,
+            String telefonoEstablecimiento
+    ) {}
+
+    public record ActualizarConfiguracionClinicaRequest(
+            @NotBlank String nombreEstablecimiento,
+            String domicilioCompleto,
+            String telefonoEstablecimiento
     ) {}
 
     public record CatalogoTratamientoDto(
@@ -112,6 +127,10 @@ public final class ClinicDtos {
             Integer frecuenciaCepilladoDiario,
             boolean usaHiloDental,
             LocalDate ultimaVisitaDental,
+            boolean primeraVezOdontologia,
+            Map<String, Object> habitosPersonales,
+            Map<String, Object> habitosBucales,
+            Map<String, Object> signosVitalesIniciales,
             boolean atencionUrgencia,
             String sintomaUrgencia,
             String alertaMedica,
@@ -255,8 +274,21 @@ public final class ClinicDtos {
             UUID odontologoId,
             String odontologoNombre,
             String cedulaProfesional,
+            String doctorInstitucionEducativa,
+            String doctorProfesion,
+            LocalDate doctorFechaExpedicionCedula,
+            String domicilioEstablecimiento,
+            String doctorFirma,
+            Integer pacienteEdad,
+            String pacientePeso,
             OffsetDateTime fechaEmision,
             String diagnosticoResumen,
+            String instruccionesAdministracion,
+            String advertenciasRelevantes,
+            String indicacionesAlimentos,
+            String indicacionesAdicionales,
+            String recomendacionPostoperatoria,
+            String recomendacionGeneral,
             String indicacionesGenerales,
             int vigenciaDias,
             List<RecetaMedicamentoDto> medicamentos
@@ -289,6 +321,22 @@ public final class ClinicDtos {
             OffsetDateTime actualizadoEn
     ) {}
 
+    public record OdontogramaHistorialDto(
+            UUID id,
+            UUID pacienteId,
+            UUID consultaId,
+            UUID citaId,
+            String motivoConsulta,
+            String consultaDiagnostico,
+            OffsetDateTime fechaConsulta,
+            String tipoDenticion,
+            Map<String, Object> piezas,
+            String observaciones,
+            UUID registradoPorId,
+            String registradoPorNombre,
+            OffsetDateTime creadoEn
+    ) {}
+
     public record ExpedienteCompletoDto(
             PacienteDetalleDto paciente,
             HistorialClinicoDto historialClinico,
@@ -300,7 +348,8 @@ public final class ClinicDtos {
             List<PagoDto> pagos,
             List<RecetaMedicaDto> recetas,
             List<ArchivoClinicoDto> archivos,
-            OdontogramaDto odontograma
+            OdontogramaDto odontograma,
+            List<OdontogramaHistorialDto> odontogramaHistorial
     ) {}
 
     // -------------------------------------------------------------------------
@@ -360,7 +409,10 @@ public final class ClinicDtos {
             String tipoDenticion,
             Map<String, Object> piezas,
             String observaciones,
-            UUID actualizadoPor
+            UUID actualizadoPor,
+            UUID consultaId,
+            UUID citaId,
+            String motivoConsulta
     ) {}
 
     public record ActualizarHistorialRequest(
@@ -382,6 +434,10 @@ public final class ClinicDtos {
             Integer frecuenciaCepilladoDiario,
             boolean usaHiloDental,
             LocalDate ultimaVisitaDental,
+            boolean primeraVezOdontologia,
+            Map<String, Object> habitosPersonales,
+            Map<String, Object> habitosBucales,
+            Map<String, Object> signosVitalesIniciales,
             boolean atencionUrgencia,
             String sintomaUrgencia,
             String alertaMedica,
@@ -467,7 +523,7 @@ public final class ClinicDtos {
     public record RecetaMedicamentoInput(
             @NotBlank String medicamento,
             String presentacion,
-            @NotBlank String dosis,
+            String dosis,
             @NotBlank String frecuencia,
             @NotBlank String duracion,
             String viaAdministracion,
@@ -477,7 +533,20 @@ public final class ClinicDtos {
     public record CrearRecetaRequest(
             UUID consultaId,
             @NotNull UUID odontologoId,
+            String doctorInstitucionEducativa,
+            String doctorProfesion,
+            LocalDate doctorFechaExpedicionCedula,
+            String domicilioEstablecimiento,
+            String doctorFirma,
+            Integer pacienteEdad,
+            String pacientePeso,
             String diagnosticoResumen,
+            String instruccionesAdministracion,
+            String advertenciasRelevantes,
+            String indicacionesAlimentos,
+            String indicacionesAdicionales,
+            String recomendacionPostoperatoria,
+            String recomendacionGeneral,
             String indicacionesGenerales,
             @Min(1) Integer vigenciaDias,
             @NotEmpty @Valid List<RecetaMedicamentoInput> medicamentos

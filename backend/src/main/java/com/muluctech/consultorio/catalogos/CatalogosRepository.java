@@ -626,6 +626,162 @@ public class CatalogosRepository {
                 .single();
     }
 
+    // -------------------------------------------------------------------------
+    // 8. CLASIFICACIÓN GENERAL DE MEDICAMENTOS ACTUALES
+    // -------------------------------------------------------------------------
+    public List<ClasificacionMedicamentoDto> listarClasificacionMedicamentos(boolean incluirInactivos) {
+        String sql = """
+                SELECT id, codigo, nombre, descripcion, activo
+                FROM catalogo_clasificacion_medicamentos
+                """ + (incluirInactivos ? "" : " WHERE activo = TRUE ") + """
+                ORDER BY activo DESC, nombre
+                """;
+        try {
+            return jdbc.sql(sql)
+                    .query((rs, rowNum) -> new ClasificacionMedicamentoDto(
+                            rs.getObject("id", UUID.class),
+                            rs.getString("codigo"),
+                            rs.getString("nombre"),
+                            rs.getString("descripcion"),
+                            rs.getBoolean("activo")
+                    ))
+                    .list();
+        } catch (Exception ignored) {
+            return List.of();
+        }
+    }
+
+    public ClasificacionMedicamentoDto crearClasificacionMedicamento(ClasificacionMedicamentoRequest req) {
+        UUID id = jdbc.sql("""
+                INSERT INTO catalogo_clasificacion_medicamentos (codigo, nombre, descripcion)
+                VALUES (:codigo, :nombre, :descripcion)
+                RETURNING id
+                """)
+                .param("codigo", req.codigo().trim().toUpperCase())
+                .param("nombre", req.nombre().trim())
+                .param("descripcion", blankToNull(req.descripcion()))
+                .query(UUID.class)
+                .single();
+        return obtenerClasificacionMedicamento(id);
+    }
+
+    public ClasificacionMedicamentoDto actualizarClasificacionMedicamento(UUID id, ClasificacionMedicamentoRequest req) {
+        int rows = jdbc.sql("""
+                UPDATE catalogo_clasificacion_medicamentos
+                SET codigo = :codigo,
+                    nombre = :nombre,
+                    descripcion = :descripcion
+                WHERE id = :id
+                """)
+                .param("id", id)
+                .param("codigo", req.codigo().trim().toUpperCase())
+                .param("nombre", req.nombre().trim())
+                .param("descripcion", blankToNull(req.descripcion()))
+                .update();
+        if (rows == 0) throw new NoSuchElementException("Clasificación de medicamento no encontrada");
+        return obtenerClasificacionMedicamento(id);
+    }
+
+    public void cambiarEstadoClasificacionMedicamento(UUID id, boolean activo) {
+        int rows = jdbc.sql("UPDATE catalogo_clasificacion_medicamentos SET activo = :activo WHERE id = :id")
+                .param("id", id).param("activo", activo).update();
+        if (rows == 0) throw new NoSuchElementException("Clasificación de medicamento no encontrada");
+    }
+
+    private ClasificacionMedicamentoDto obtenerClasificacionMedicamento(UUID id) {
+        return jdbc.sql("""
+                SELECT id, codigo, nombre, descripcion, activo
+                FROM catalogo_clasificacion_medicamentos WHERE id = :id
+                """)
+                .param("id", id)
+                .query((rs, rowNum) -> new ClasificacionMedicamentoDto(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("codigo"),
+                        rs.getString("nombre"),
+                        rs.getString("descripcion"),
+                        rs.getBoolean("activo")
+                ))
+                .single();
+    }
+
+    // -------------------------------------------------------------------------
+    // 9. PROCEDIMIENTOS REALIZADOS (NOTAS DE CONSULTA)
+    // -------------------------------------------------------------------------
+    public List<ProcedimientoCatalogoDto> listarProcedimientos(boolean incluirInactivos) {
+        String sql = """
+                SELECT id, codigo, nombre, descripcion, activo
+                FROM catalogo_procedimientos
+                """ + (incluirInactivos ? "" : " WHERE activo = TRUE ") + """
+                ORDER BY activo DESC, nombre
+                """;
+        try {
+            return jdbc.sql(sql)
+                    .query((rs, rowNum) -> new ProcedimientoCatalogoDto(
+                            rs.getObject("id", UUID.class),
+                            rs.getString("codigo"),
+                            rs.getString("nombre"),
+                            rs.getString("descripcion"),
+                            rs.getBoolean("activo")
+                    ))
+                    .list();
+        } catch (Exception ignored) {
+            return List.of();
+        }
+    }
+
+    public ProcedimientoCatalogoDto crearProcedimiento(ProcedimientoCatalogoRequest req) {
+        UUID id = jdbc.sql("""
+                INSERT INTO catalogo_procedimientos (codigo, nombre, descripcion)
+                VALUES (:codigo, :nombre, :descripcion)
+                RETURNING id
+                """)
+                .param("codigo", req.codigo().trim().toUpperCase())
+                .param("nombre", req.nombre().trim())
+                .param("descripcion", blankToNull(req.descripcion()))
+                .query(UUID.class)
+                .single();
+        return obtenerProcedimiento(id);
+    }
+
+    public ProcedimientoCatalogoDto actualizarProcedimiento(UUID id, ProcedimientoCatalogoRequest req) {
+        int rows = jdbc.sql("""
+                UPDATE catalogo_procedimientos
+                SET codigo = :codigo,
+                    nombre = :nombre,
+                    descripcion = :descripcion
+                WHERE id = :id
+                """)
+                .param("id", id)
+                .param("codigo", req.codigo().trim().toUpperCase())
+                .param("nombre", req.nombre().trim())
+                .param("descripcion", blankToNull(req.descripcion()))
+                .update();
+        if (rows == 0) throw new NoSuchElementException("Procedimiento no encontrado");
+        return obtenerProcedimiento(id);
+    }
+
+    public void cambiarEstadoProcedimiento(UUID id, boolean activo) {
+        int rows = jdbc.sql("UPDATE catalogo_procedimientos SET activo = :activo WHERE id = :id")
+                .param("id", id).param("activo", activo).update();
+        if (rows == 0) throw new NoSuchElementException("Procedimiento no encontrado");
+    }
+
+    private ProcedimientoCatalogoDto obtenerProcedimiento(UUID id) {
+        return jdbc.sql("""
+                SELECT id, codigo, nombre, descripcion, activo
+                FROM catalogo_procedimientos WHERE id = :id
+                """)
+                .param("id", id)
+                .query((rs, rowNum) -> new ProcedimientoCatalogoDto(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("codigo"),
+                        rs.getString("nombre"),
+                        rs.getString("descripcion"),
+                        rs.getBoolean("activo")
+                ))
+                .single();
+    }
+
     private static String blankToNull(String value) {
         return (value == null || value.isBlank()) ? null : value.trim();
     }

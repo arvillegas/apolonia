@@ -4,13 +4,16 @@ import type {
   AuthSession,
   CatalogoAntecedentePatologico,
   CatalogoAseguradora,
+  CatalogoClasificacionMedicamento,
   CatalogoConsultorio,
   CatalogoMedicamento,
+  CatalogoProcedimiento,
   CatalogoRecomendacionPostop,
   CatalogoTipoArchivo,
   CatalogoTratamiento,
   Cita,
   CitaPublicaConfirmada,
+  ConfiguracionClinica,
   CrearCitaResponse,
   DashboardKpis,
   DisponibilidadDia,
@@ -19,6 +22,7 @@ import type {
   GoogleCalendarItem,
   GoogleSyncResult,
   Odontograma,
+  OdontogramaHistorialItem,
   PacienteDetalle,
   PacienteResumen,
   Personal,
@@ -183,6 +187,12 @@ export const api = {
   getKpis: () => request<DashboardKpis>('/dashboard/kpis'),
   getCitas: () => request<Cita[]>('/citas'),
   getPersonal: () => request<Personal[]>('/personal'),
+  getConfiguracionClinica: () => request<ConfiguracionClinica>('/configuracion/clinica'),
+  saveConfiguracionClinica: (payload: Record<string, unknown>) =>
+    request<ConfiguracionClinica>('/configuracion/clinica', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
 
   getCatalogoTratamientos: (incluirInactivos = false) =>
     request<CatalogoTratamiento[]>(`/catalogos/tratamientos?incluirInactivos=${incluirInactivos}`),
@@ -276,6 +286,44 @@ export const api = {
       body: JSON.stringify({ activo }),
     }),
 
+  getCatalogoClasificacionMedicamentos: (incluirInactivos = false) =>
+    request<CatalogoClasificacionMedicamento[]>(
+      `/catalogos/clasificacion-medicamentos?incluirInactivos=${incluirInactivos}`
+    ),
+  crearClasificacionMedicamento: (payload: Record<string, unknown>) =>
+    request<CatalogoClasificacionMedicamento>('/catalogos/clasificacion-medicamentos', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  actualizarClasificacionMedicamento: (id: string, payload: Record<string, unknown>) =>
+    request<CatalogoClasificacionMedicamento>(`/catalogos/clasificacion-medicamentos/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  cambiarEstadoClasificacionMedicamento: (id: string, activo: boolean) =>
+    request<void>(`/catalogos/clasificacion-medicamentos/${id}/estado`, {
+      method: 'PATCH',
+      body: JSON.stringify({ activo }),
+    }),
+
+  getCatalogoProcedimientos: (incluirInactivos = false) =>
+    request<CatalogoProcedimiento[]>(`/catalogos/procedimientos?incluirInactivos=${incluirInactivos}`),
+  crearProcedimiento: (payload: Record<string, unknown>) =>
+    request<CatalogoProcedimiento>('/catalogos/procedimientos', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  actualizarProcedimiento: (id: string, payload: Record<string, unknown>) =>
+    request<CatalogoProcedimiento>(`/catalogos/procedimientos/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  cambiarEstadoProcedimiento: (id: string, activo: boolean) =>
+    request<void>(`/catalogos/procedimientos/${id}/estado`, {
+      method: 'PATCH',
+      body: JSON.stringify({ activo }),
+    }),
+
   buscarPacientes: (q = '') =>
     request<PacienteResumen[]>(`/pacientes${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''}`),
 
@@ -296,6 +344,9 @@ export const api = {
 
   getOdontograma: (pacienteId: string) =>
     request<Odontograma>(`/pacientes/${pacienteId}/odontograma`),
+
+  getOdontogramaHistorial: (pacienteId: string) =>
+    request<OdontogramaHistorialItem[]>(`/pacientes/${pacienteId}/odontograma/historial`),
 
   guardarOdontograma: (pacienteId: string, payload: Record<string, unknown>) =>
     request<Odontograma>(`/pacientes/${pacienteId}/odontograma`, {

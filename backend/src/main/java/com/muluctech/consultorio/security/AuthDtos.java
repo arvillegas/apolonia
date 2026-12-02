@@ -4,6 +4,7 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
@@ -35,6 +36,9 @@ public final class AuthDtos {
             @NotBlank String rol,
             String especialidad,
             String cedulaProfesional,
+            String institucionEducativa,
+            String profesion,
+            LocalDate fechaExpedicionCedula,
             String telefono,
             @NotBlank @Email String email,
             @NotBlank @Size(min = 3, max = 80) String username,
@@ -47,6 +51,9 @@ public final class AuthDtos {
             @NotBlank String rol,
             String especialidad,
             String cedulaProfesional,
+            String institucionEducativa,
+            String profesion,
+            LocalDate fechaExpedicionCedula,
             String telefono,
             @NotBlank @Email String email,
             @NotBlank @Size(min = 3, max = 80) String username,
@@ -64,6 +71,9 @@ public final class AuthDtos {
             String rol,
             String especialidad,
             String cedulaProfesional,
+            String institucionEducativa,
+            String profesion,
+            LocalDate fechaExpedicionCedula,
             String telefono,
             String email,
             boolean activo,
@@ -81,6 +91,9 @@ public final class AuthDtos {
             String rol,
             String especialidad,
             String cedulaProfesional,
+            String institucionEducativa,
+            String profesion,
+            LocalDate fechaExpedicionCedula,
             boolean debeCambiarPassword,
             OffsetDateTime ultimoAcceso
     ) {}
@@ -109,6 +122,9 @@ public final class AuthDtos {
             String rol,
             String especialidad,
             String cedulaProfesional,
+            String institucionEducativa,
+            String profesion,
+            LocalDate fechaExpedicionCedula,
             String email
     ) {}
 

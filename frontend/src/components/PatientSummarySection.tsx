@@ -42,17 +42,33 @@ const formatDateTime = (iso: string) => {
 };
 
 export function printReceta(rx: RecetaMedica, pacienteNombre: string, expedienteFolio: string) {
-  const win = window.open('', '_blank', 'width=780,height=900');
+  const win = window.open('', '_blank', 'width=820,height=960');
   if (!win) return;
+
+  const esc = (s?: string | null) =>
+    (s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
   const medsHtml = rx.medicamentos
     .map(
       (m, i) => `
       <div style="border:1px solid #cbd5e1;border-radius:10px;padding:12px;margin-bottom:10px">
-        <div style="font-weight:700;font-size:15px">${i + 1}. ${m.medicamento} ${m.presentacion ? `— ${m.presentacion}` : ''}</div>
-        <div style="color:#0f172a;margin-top:4px;font-size:13px"><strong>Posología:</strong> ${m.dosis} · ${m.frecuencia} · ${m.duracion} (${m.viaAdministracion})</div>
-        ${m.indicacionesEspecificas ? `<div style="color:#475569;margin-top:4px;font-size:12px">${m.indicacionesEspecificas}</div>` : ''}
+        <div style="font-weight:700;font-size:15px">${i + 1}. ${esc(m.medicamento)}${m.presentacion ? ` — ${esc(m.presentacion)}` : ''}</div>
+        <div style="color:#0f172a;margin-top:4px;font-size:13px"><strong>Frecuencia:</strong> ${esc(m.frecuencia)} &nbsp;|&nbsp; <strong>Duración:</strong> ${esc(m.duracion)}</div>
+        ${m.indicacionesEspecificas ? `<div style="color:#475569;margin-top:4px;font-size:12px">${esc(m.indicacionesEspecificas)}</div>` : ''}
       </div>`
     )
+    .join('');
+
+  const extraRows = [
+    rx.instruccionesAdministracion && `<p><strong>Instrucciones especiales de administración:</strong> ${esc(rx.instruccionesAdministracion)}</p>`,
+    rx.advertenciasRelevantes && `<p style="color:#991b1b"><strong>Advertencias relevantes:</strong> ${esc(rx.advertenciasRelevantes)}</p>`,
+    rx.indicacionesAlimentos && `<p><strong>Indicaciones sobre alimentos:</strong> ${esc(rx.indicacionesAlimentos)}</p>`,
+    rx.indicacionesAdicionales && `<p><strong>Indicaciones adicionales:</strong> ${esc(rx.indicacionesAdicionales)}</p>`,
+    rx.recomendacionPostoperatoria && `<p style="white-space:pre-line"><strong>Recomendación postoperatoria:</strong><br/>${esc(rx.recomendacionPostoperatoria)}</p>`,
+    (rx.recomendacionGeneral || (!rx.recomendacionPostoperatoria && rx.indicacionesGenerales)) &&
+      `<p style="white-space:pre-line"><strong>Recomendación general:</strong><br/>${esc(rx.recomendacionGeneral || rx.indicacionesGenerales)}</p>`,
+  ]
+    .filter(Boolean)
     .join('');
 
   win.document.write(`
@@ -60,12 +76,15 @@ export function printReceta(rx: RecetaMedica, pacienteNombre: string, expediente
     <html lang="es">
     <head>
       <meta charset="UTF-8" />
-      <title>Receta ${rx.folio} — Muluc Clinic EHR</title>
+      <title>Receta ${esc(rx.folio)} — Muluc Clinic EHR</title>
       <style>
-        body { font-family: 'Segoe UI', Arial, sans-serif; color: #0f172a; padding: 32px; max-width: 720px; margin: 0 auto; }
-        .head { display:flex; justify-content:space-between; border-bottom: 2px solid #06b6d4; padding-bottom: 14px; margin-bottom: 18px; }
-        .meta { display:grid; grid-template-columns: 1fr 1fr; gap: 10px; background:#f8fafc; padding:12px; border-radius:10px; margin-bottom:18px; font-size:13px; }
-        .foot { margin-top: 48px; border-top: 1px solid #cbd5e1; padding-top: 16px; display:flex; justify-content:space-between; font-size:12px; color:#475569; }
+        body { font-family: 'Segoe UI', Arial, sans-serif; color: #0f172a; padding: 28px; max-width: 760px; margin: 0 auto; font-size: 13px; }
+        .head { display:flex; justify-content:space-between; border-bottom: 2px solid #0284c7; padding-bottom: 12px; margin-bottom: 16px; }
+        .section { background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px 14px; margin-bottom:14px; }
+        .section-title { font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:#0284c7; margin:0 0 8px; }
+        .grid2 { display:grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; }
+        .extra p { margin: 5px 0; }
+        .foot { margin-top: 42px; border-top: 1px solid #cbd5e1; padding-top: 16px; display:flex; justify-content:space-between; align-items:flex-end; font-size:12px; color:#475569; }
       </style>
     </head>
     <body>
@@ -75,23 +94,48 @@ export function printReceta(rx: RecetaMedica, pacienteNombre: string, expediente
           <p style="margin:2px 0 0;font-size:12px;color:#475569">Receta Médica Odontológica</p>
         </div>
         <div style="text-align:right">
-          <div style="font-family:monospace;font-weight:700;color:#0284c7">${rx.folio}</div>
+          <div style="font-family:monospace;font-weight:700;color:#0284c7">${esc(rx.folio)}</div>
           <div style="font-size:12px;color:#475569">${formatDateTime(rx.fechaEmision)}</div>
         </div>
       </div>
-      <div class="meta">
-        <div><strong>Paciente:</strong> ${pacienteNombre}</div>
-        <div><strong>Expediente:</strong> ${expedienteFolio}</div>
-        <div><strong>Odontólogo:</strong> ${rx.odontologoNombre}</div>
-        <div><strong>Cédula Prof.:</strong> ${rx.cedulaProfesional || 'N/D'}</div>
+
+      <div class="section">
+        <p class="section-title">1. Datos del Doctor</p>
+        <div class="grid2">
+          <div><strong>Nombre:</strong> Dr(a). ${esc(rx.odontologoNombre)}</div>
+          <div><strong>Profesión:</strong> ${esc(rx.doctorProfesion) || 'N/D'}</div>
+          <div><strong>Institución Educativa:</strong> ${esc(rx.doctorInstitucionEducativa) || 'N/D'}</div>
+          <div><strong>Número de Cédula:</strong> ${esc(rx.cedulaProfesional) || 'N/D'}</div>
+          <div><strong>Fecha de expedición cédula:</strong> ${esc(rx.doctorFechaExpedicionCedula) || 'N/D'}</div>
+          <div><strong>Domicilio del Establecimiento:</strong> ${esc(rx.domicilioEstablecimiento) || 'N/D'}</div>
+        </div>
       </div>
-      ${rx.diagnosticoResumen ? `<p style="font-size:13px"><strong>Diagnóstico:</strong> ${rx.diagnosticoResumen}</p>` : ''}
-      <h3 style="font-size:14px;text-transform:uppercase;letter-spacing:.05em;color:#0284c7">Medicamentos Prescritos</h3>
-      ${medsHtml}
-      ${rx.indicacionesGenerales ? `<div style="margin-top:14px;padding:12px;background:#f0f9ff;border-left:4px solid #06b6d4;font-size:13px;white-space:pre-line"><strong>Recomendaciones postoperatorias e indicaciones:</strong><br/>${rx.indicacionesGenerales}</div>` : ''}
+
+      <div class="section">
+        <p class="section-title">2. Datos del Paciente</p>
+        <div class="grid2">
+          <div><strong>Nombre Completo:</strong> ${esc(pacienteNombre)}</div>
+          <div><strong>Expediente:</strong> ${esc(expedienteFolio)}</div>
+          <div><strong>Edad:</strong> ${rx.pacienteEdad ? `${rx.pacienteEdad} años` : 'N/D'}</div>
+          <div><strong>Peso:</strong> ${esc(rx.pacientePeso) || 'N/D'}</div>
+        </div>
+        ${rx.diagnosticoResumen ? `<div style="margin-top:6px"><strong>Diagnóstico:</strong> ${esc(rx.diagnosticoResumen)}</div>` : ''}
+      </div>
+
+      <div style="margin-bottom:14px">
+        <p class="section-title">3. Medicamentos Prescritos</p>
+        ${medsHtml}
+      </div>
+
+      ${extraRows ? `<div class="section extra" style="background:#f0f9ff;border-color:#bae6fd"><p class="section-title">4. Datos Adicionales</p>${extraRows}</div>` : ''}
+
       <div class="foot">
         <div>Vigencia: ${rx.vigenciaDias} días</div>
-        <div style="text-align:center">_____________________________<br/>Firma: ${rx.odontologoNombre}</div>
+        <div style="text-align:center">
+          <div style="font-style:italic;font-size:14px;color:#0f172a;margin-bottom:4px">${esc(rx.doctorFirma || rx.odontologoNombre)}</div>
+          _____________________________<br/>
+          Firma del Médico
+        </div>
       </div>
       <script>window.print();</script>
     </body>
@@ -248,7 +292,7 @@ export function PatientSummarySection({
           </h3>
           <button
             type="button"
-            onClick={() => onStartConsultation(4)}
+            onClick={() => onStartConsultation(3)}
             className="px-3 py-1.5 rounded-lg bg-cyanBrand/15 hover:bg-cyanBrand/25 border border-cyanBrand/40 text-cyanBrand text-xs font-bold cursor-pointer"
           >
             {isEs ? 'Editar en Consulta →' : 'Edit in Consultation →'}
@@ -257,6 +301,7 @@ export function PatientSummarySection({
         <OdontogramaEditor
           pacienteId={paciente.id}
           odontograma={odontograma}
+          odontogramaHistorial={expediente.odontogramaHistorial || []}
           lang={lang}
           readOnly
         />
@@ -271,7 +316,7 @@ export function PatientSummarySection({
           </h3>
           <button
             type="button"
-            onClick={() => onStartConsultation(3)}
+            onClick={() => onStartConsultation(6)}
             className="text-xs font-semibold text-cyanBrand hover:underline cursor-pointer"
           >
             {isEs ? '+ Nueva nota en Consulta' : '+ Add note in Consultation'}
@@ -348,7 +393,7 @@ export function PatientSummarySection({
             </h3>
             <button
               type="button"
-              onClick={() => onStartConsultation(5)}
+              onClick={() => onStartConsultation(4)}
               className="text-xs font-semibold text-cyanBrand hover:underline cursor-pointer"
             >
               {isEs ? 'Gestionar' : 'Manage'}
@@ -458,7 +503,7 @@ export function PatientSummarySection({
           </h3>
           <button
             type="button"
-            onClick={() => onStartConsultation(6)}
+            onClick={() => onStartConsultation(5)}
             className="text-xs font-semibold text-cyanBrand hover:underline cursor-pointer"
           >
             {isEs ? '+ Emitir receta' : '+ Issue Rx'}

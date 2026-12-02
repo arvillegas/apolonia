@@ -48,6 +48,15 @@ public class ClinicService {
         return repo.listarPersonalActivo();
     }
 
+    public ConfiguracionClinicaDto obtenerConfiguracionClinica() {
+        return repo.obtenerConfiguracionClinica();
+    }
+
+    @Transactional
+    public ConfiguracionClinicaDto guardarConfiguracionClinica(ActualizarConfiguracionClinicaRequest req) {
+        return repo.guardarConfiguracionClinica(req);
+    }
+
     public List<CatalogoTratamientoDto> listarCatalogoTratamientos() {
         return repo.listarCatalogoTratamientos();
     }
@@ -66,6 +75,12 @@ public class ClinicService {
         } catch (Exception ignored) {
             // Permite operar aun si la migración 006_add_odontograma.sql no se ha ejecutado todavía
         }
+        List<OdontogramaHistorialDto> odontogramaHistorial = List.of();
+        try {
+            odontogramaHistorial = repo.listarHistorialOdontograma(pacienteId);
+        } catch (Exception ignored) {
+            // Permite operar aun si la migración 014_add_odontograma_historial.sql no se ha ejecutado todavía
+        }
 
         return new ExpedienteCompletoDto(
                 paciente,
@@ -78,7 +93,8 @@ public class ClinicService {
                 repo.listarPagosPaciente(pacienteId),
                 repo.listarRecetasPaciente(pacienteId),
                 repo.listarArchivosPaciente(pacienteId),
-                odontograma
+                odontograma,
+                odontogramaHistorial
         );
     }
 
@@ -115,6 +131,15 @@ public class ClinicService {
         validarPacienteExiste(pacienteId);
         return repo.obtenerOdontograma(pacienteId)
                 .orElse(new OdontogramaDto(null, pacienteId, "adulto", java.util.Map.of(), null, null));
+    }
+
+    public List<OdontogramaHistorialDto> listarHistorialOdontograma(UUID pacienteId) {
+        validarPacienteExiste(pacienteId);
+        try {
+            return repo.listarHistorialOdontograma(pacienteId);
+        } catch (Exception ignored) {
+            return List.of();
+        }
     }
 
     @Transactional
@@ -183,7 +208,16 @@ public class ClinicService {
     @Transactional
     public UUID crearConsulta(UUID pacienteId, CrearConsultaRequest req) {
         validarPacienteExiste(pacienteId);
-        return repo.insertarConsulta(pacienteId, req);
+        UUID consultaId = repo.insertarConsulta(pacienteId, req);
+        repo.vincularOdontogramaAConsulta(
+                pacienteId,
+                consultaId,
+                req.citaId(),
+                req.motivoConsulta() != null && !req.motivoConsulta().isBlank()
+                        ? req.motivoConsulta()
+                        : req.diagnostico()
+        );
+        return consultaId;
     }
 
     @Transactional

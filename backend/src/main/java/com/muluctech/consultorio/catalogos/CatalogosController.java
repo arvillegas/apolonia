@@ -201,4 +201,60 @@ public class CatalogosController {
                                                    @RequestBody EstadoCatalogoRequest req) {
         repo.cambiarEstadoAntecedentePatologico(id, req.activo());
     }
+
+    // 8. Clasificación General de Medicamentos Actuales
+    @GetMapping("/clasificacion-medicamentos")
+    public List<ClasificacionMedicamentoDto> listarClasificacionMedicamentos(
+            @RequestParam(defaultValue = "false") boolean incluirInactivos) {
+        return repo.listarClasificacionMedicamentos(incluirInactivos);
+    }
+
+    @PostMapping("/clasificacion-medicamentos")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ClasificacionMedicamentoDto crearClasificacionMedicamento(
+            @Valid @RequestBody ClasificacionMedicamentoRequest req) {
+        return repo.crearClasificacionMedicamento(req);
+    }
+
+    @PutMapping("/clasificacion-medicamentos/{id}")
+    public ClasificacionMedicamentoDto actualizarClasificacionMedicamento(
+            @PathVariable UUID id,
+            @Valid @RequestBody ClasificacionMedicamentoRequest req) {
+        return repo.actualizarClasificacionMedicamento(id, req);
+    }
+
+    @PatchMapping("/clasificacion-medicamentos/{id}/estado")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void cambiarEstadoClasificacionMedicamento(@PathVariable UUID id,
+                                                      @RequestBody EstadoCatalogoRequest req) {
+        repo.cambiarEstadoClasificacionMedicamento(id, req.activo());
+    }
+
+    // 9. Procedimientos Realizados (para notas de consulta)
+    @GetMapping("/procedimientos")
+    public List<ProcedimientoCatalogoDto> listarProcedimientos(
+            @RequestParam(defaultValue = "false") boolean incluirInactivos) {
+        return repo.listarProcedimientos(incluirInactivos);
+    }
+
+    @PostMapping("/procedimientos")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ProcedimientoCatalogoDto crearProcedimiento(
+            @Valid @RequestBody ProcedimientoCatalogoRequest req) {
+        return repo.crearProcedimiento(req);
+    }
+
+    @PutMapping("/procedimientos/{id}")
+    public ProcedimientoCatalogoDto actualizarProcedimiento(
+            @PathVariable UUID id,
+            @Valid @RequestBody ProcedimientoCatalogoRequest req) {
+        return repo.actualizarProcedimiento(id, req);
+    }
+
+    @PatchMapping("/procedimientos/{id}/estado")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void cambiarEstadoProcedimiento(@PathVariable UUID id,
+                                           @RequestBody EstadoCatalogoRequest req) {
+        repo.cambiarEstadoProcedimiento(id, req.activo());
+    }
 }

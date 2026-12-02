@@ -25,12 +25,15 @@ import type {
   AuthSession,
   CatalogoAntecedentePatologico,
   CatalogoAseguradora,
+  CatalogoClasificacionMedicamento,
   CatalogoConsultorio,
   CatalogoMedicamento,
+  CatalogoProcedimiento,
   CatalogoRecomendacionPostop,
   CatalogoTipoArchivo,
   CatalogoTratamiento,
   Cita,
+  ConfiguracionClinica,
   DashboardKpis,
   ExpedienteCompleto,
   PacienteResumen,
@@ -92,6 +95,9 @@ export default function App() {
   const [recomendacionesPostop, setRecomendacionesPostop] = useState<CatalogoRecomendacionPostop[]>([]);
   const [aseguradoras, setAseguradoras] = useState<CatalogoAseguradora[]>([]);
   const [antecedentesPatologicos, setAntecedentesPatologicos] = useState<CatalogoAntecedentePatologico[]>([]);
+  const [clasificacionMedicamentos, setClasificacionMedicamentos] = useState<CatalogoClasificacionMedicamento[]>([]);
+  const [procedimientos, setProcedimientos] = useState<CatalogoProcedimiento[]>([]);
+  const [configClinica, setConfigClinica] = useState<ConfiguracionClinica | null>(null);
   const [patients, setPatients] = useState<PacienteResumen[]>([]);
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -181,6 +187,9 @@ export default function App() {
           recomendacionesPostopData,
           aseguradorasData,
           antecedentesPatologicosData,
+          clasificacionMedicamentosData,
+          procedimientosData,
+          configClinicaData,
           patientsData,
         ] = await Promise.all([
           api.getKpis(),
@@ -193,6 +202,9 @@ export default function App() {
           api.getCatalogoRecomendacionesPostop(false),
           api.getCatalogoAseguradoras(false),
           api.getCatalogoAntecedentesPatologicos(false),
+          api.getCatalogoClasificacionMedicamentos(false),
+          api.getCatalogoProcedimientos(false),
+          api.getConfiguracionClinica().catch(() => null),
           api.buscarPacientes(query),
         ]);
         setKpis(kpiData);
@@ -205,6 +217,9 @@ export default function App() {
         setRecomendacionesPostop(recomendacionesPostopData);
         setAseguradoras(aseguradorasData);
         setAntecedentesPatologicos(antecedentesPatologicosData);
+        setClasificacionMedicamentos(clasificacionMedicamentosData);
+        setProcedimientos(procedimientosData);
+        setConfigClinica(configClinicaData);
         setPatients(patientsData);
       } catch (err) {
         const detail =
@@ -249,6 +264,10 @@ export default function App() {
 
   async function handleRefreshAll() {
     await loadBaseData(search);
+    api
+      .me()
+      .then((profile) => setCurrentUser(profile))
+      .catch(() => {});
     if (selectedId) {
       await loadExpediente(selectedId);
     }
@@ -488,11 +507,11 @@ export default function App() {
                 <span className="hidden sm:inline">
                   {currentUser.rol === 'administrador'
                     ? lang === 'es'
-                      ? 'Personal'
-                      : 'Staff'
+                      ? 'Configuración'
+                      : 'Settings'
                     : lang === 'es'
-                      ? 'Cuenta'
-                      : 'Account'}
+                      ? 'Configuración'
+                      : 'Settings'}
                 </span>
               </button>
 
@@ -719,6 +738,9 @@ export default function App() {
                     recomendacionesPostop={recomendacionesPostop}
                     aseguradoras={aseguradoras}
                     antecedentesPatologicos={antecedentesPatologicos}
+                    clasificacionMedicamentos={clasificacionMedicamentos}
+                    procedimientos={procedimientos}
+                    configClinica={configClinica}
                     currentUser={currentUser}
                     lang={lang}
                     onRefresh={handleRefreshAll}

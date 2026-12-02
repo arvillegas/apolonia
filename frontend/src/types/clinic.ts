@@ -8,6 +8,9 @@ export interface UserProfile {
   rol: 'odontologo' | 'especialista' | 'asistente' | 'recepcionista' | 'administrador' | string;
   especialidad?: string | null;
   cedulaProfesional?: string | null;
+  institucionEducativa?: string | null;
+  profesion?: string | null;
+  fechaExpedicionCedula?: string | null;
   debeCambiarPassword: boolean;
   ultimoAcceso?: string | null;
 }
@@ -38,6 +41,9 @@ export interface StaffUserAdmin {
   rol: string;
   especialidad?: string | null;
   cedulaProfesional?: string | null;
+  institucionEducativa?: string | null;
+  profesion?: string | null;
+  fechaExpedicionCedula?: string | null;
   telefono?: string | null;
   email: string;
   activo: boolean;
@@ -60,8 +66,17 @@ export interface Personal {
   rol: string;
   especialidad?: string | null;
   cedulaProfesional?: string | null;
+  institucionEducativa?: string | null;
+  profesion?: string | null;
+  fechaExpedicionCedula?: string | null;
   telefono?: string | null;
   email: string;
+}
+
+export interface ConfiguracionClinica {
+  nombreEstablecimiento: string;
+  domicilioCompleto?: string | null;
+  telefonoEstablecimiento?: string | null;
 }
 
 export interface CatalogoTratamiento {
@@ -133,6 +148,47 @@ export interface CatalogoAntecedentePatologico {
   activo: boolean;
 }
 
+export interface CatalogoClasificacionMedicamento {
+  id: string;
+  codigo: string;
+  nombre: string;
+  descripcion?: string | null;
+  activo: boolean;
+}
+
+export interface CatalogoProcedimiento {
+  id: string;
+  codigo: string;
+  nombre: string;
+  descripcion?: string | null;
+  activo: boolean;
+}
+
+export interface HabitosPersonales {
+  fuma: 'Frecuente' | 'Poco Frecuente' | 'Nunca' | string;
+  consumeAlcohol: 'Frecuente' | 'Poco Frecuente' | 'Nunca' | string;
+  drogas: 'Frecuente' | 'Poco Frecuente' | 'Nunca' | string;
+  manias: string;
+  sueno: 'Bueno' | 'Regular' | 'Malo' | string;
+  alimentacion: 'Bueno' | 'Regular' | 'Malo' | string;
+}
+
+export interface HabitosBucales {
+  cepillado: '1 Vez' | '2 Veces' | '3 Veces' | '+3 Veces' | string;
+  usoHiloDental: 'Frecuente' | 'Poco Frecuente' | 'Nunca' | string;
+  enjuagueBucal: 'Frecuente' | 'Poco Frecuente' | 'Nunca' | string;
+  otroHabito: string;
+}
+
+export interface SignosVitalesIniciales {
+  peso: string;
+  talla: string;
+  presion: string;
+  saturacionOxigeno: string;
+  frecuenciaCardiaca: string;
+  frecuenciaRespiratoria: string;
+}
+
 export interface PacienteResumen {
   id: string;
   numeroExpediente: string;
@@ -182,6 +238,7 @@ export interface HistorialClinico {
   antecedentesMedicos?: string | null;
   antecedentesFamiliares?: string | null;
   antecedentesOdontologicos?: string | null;
+  primeraVezOdontologia?: boolean;
   medicamentosActuales?: string | null;
   esDiabetico: boolean;
   detalleAtencionDiabetes?: string | null;
@@ -200,6 +257,9 @@ export interface HistorialClinico {
   sintomaUrgencia?: string | null;
   alertaMedica?: string | null;
   observacionesGenerales?: string | null;
+  habitosPersonales?: HabitosPersonales | null;
+  habitosBucales?: HabitosBucales | null;
+  signosVitalesIniciales?: SignosVitalesIniciales | null;
 }
 
 export interface Alergia {
@@ -488,8 +548,21 @@ export interface RecetaMedica {
   odontologoId: string;
   odontologoNombre: string;
   cedulaProfesional?: string | null;
+  doctorInstitucionEducativa?: string | null;
+  doctorProfesion?: string | null;
+  doctorFechaExpedicionCedula?: string | null;
+  domicilioEstablecimiento?: string | null;
+  doctorFirma?: string | null;
+  pacienteEdad?: number | null;
+  pacientePeso?: string | null;
   fechaEmision: string;
   diagnosticoResumen?: string | null;
+  instruccionesAdministracion?: string | null;
+  advertenciasRelevantes?: string | null;
+  indicacionesAlimentos?: string | null;
+  indicacionesAdicionales?: string | null;
+  recomendacionPostoperatoria?: string | null;
+  recomendacionGeneral?: string | null;
   indicacionesGenerales?: string | null;
   vigenciaDias: number;
   medicamentos: RecetaMedicamento[];
@@ -541,6 +614,22 @@ export interface Odontograma {
   actualizadoEn?: string | null;
 }
 
+export interface OdontogramaHistorialItem {
+  id: string;
+  pacienteId: string;
+  consultaId?: string | null;
+  citaId?: string | null;
+  motivoConsulta?: string | null;
+  consultaDiagnostico?: string | null;
+  fechaConsulta: string;
+  tipoDenticion: 'adulto' | 'infantil' | 'mixta';
+  piezas: Record<string, OdontogramaPieza>;
+  observaciones?: string | null;
+  registradoPorId?: string | null;
+  registradoPorNombre?: string | null;
+  creadoEn: string;
+}
+
 export interface ExpedienteCompleto {
   paciente: PacienteDetalle;
   historialClinico: HistorialClinico | null;
@@ -553,4 +642,5 @@ export interface ExpedienteCompleto {
   recetas: RecetaMedica[];
   archivos: ArchivoClinico[];
   odontograma?: Odontograma | null;
+  odontogramaHistorial?: OdontogramaHistorialItem[];
 }

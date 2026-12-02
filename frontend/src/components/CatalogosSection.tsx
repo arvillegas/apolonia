@@ -5,11 +5,13 @@ import {
   ClipboardList,
   Edit3,
   FileType,
+  ListChecks,
   Pill,
   Plus,
   Power,
   ShieldCheck,
   Stethoscope,
+  Tags,
   X,
 } from 'lucide-react';
 import { api } from '../services/api';
@@ -17,8 +19,10 @@ import type { Lang } from '../i18n/translations';
 import type {
   CatalogoAntecedentePatologico,
   CatalogoAseguradora,
+  CatalogoClasificacionMedicamento,
   CatalogoConsultorio,
   CatalogoMedicamento,
+  CatalogoProcedimiento,
   CatalogoRecomendacionPostop,
   CatalogoTipoArchivo,
   CatalogoTratamiento,
@@ -32,7 +36,9 @@ type CatalogTab =
   | 'tipos_archivo'
   | 'recomendaciones_postop'
   | 'aseguradoras'
-  | 'antecedentes_patologicos';
+  | 'antecedentes_patologicos'
+  | 'clasificacion_medicamentos'
+  | 'procedimientos';
 
 interface Props {
   currentUser: UserProfile;
@@ -62,6 +68,8 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
   const [recomendacionesPostop, setRecomendacionesPostop] = useState<CatalogoRecomendacionPostop[]>([]);
   const [aseguradoras, setAseguradoras] = useState<CatalogoAseguradora[]>([]);
   const [antecedentesPatologicos, setAntecedentesPatologicos] = useState<CatalogoAntecedentePatologico[]>([]);
+  const [clasificacionMedicamentos, setClasificacionMedicamentos] = useState<CatalogoClasificacionMedicamento[]>([]);
+  const [procedimientos, setProcedimientos] = useState<CatalogoProcedimiento[]>([]);
 
   // Form states — Tratamientos
   const [editTratId, setEditTratId] = useState<string | null>(null);
@@ -132,10 +140,26 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
     descripcion: '',
   });
 
+  // Form states — Clasificación General de Medicamentos
+  const [editClasifMedId, setEditClasifMedId] = useState<string | null>(null);
+  const [clasifMedForm, setClasifMedForm] = useState({
+    codigo: '',
+    nombre: '',
+    descripcion: '',
+  });
+
+  // Form states — Procedimientos Realizados
+  const [editProcId, setEditProcId] = useState<string | null>(null);
+  const [procForm, setProcForm] = useState({
+    codigo: '',
+    nombre: '',
+    descripcion: '',
+  });
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [tr, co, me, ta, po, asg, pat] = await Promise.all([
+      const [tr, co, me, ta, po, asg, pat, clm, prc] = await Promise.all([
         api.getCatalogoTratamientos(true),
         api.getCatalogoConsultorios(true),
         api.getCatalogoMedicamentos(true),
@@ -143,6 +167,8 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
         api.getCatalogoRecomendacionesPostop(true),
         api.getCatalogoAseguradoras(true),
         api.getCatalogoAntecedentesPatologicos(true),
+        api.getCatalogoClasificacionMedicamentos(true),
+        api.getCatalogoProcedimientos(true),
       ]);
       setTratamientos(tr);
       setConsultorios(co);
@@ -151,6 +177,8 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
       setRecomendacionesPostop(po);
       setAseguradoras(asg);
       setAntecedentesPatologicos(pat);
+      setClasificacionMedicamentos(clm);
+      setProcedimientos(prc);
     } catch (err) {
       onToast((err as Error).message, true);
     } finally {
@@ -394,6 +422,62 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
     }
   }
 
+  // --- Handlers: Clasificación de Medicamentos ---
+  function resetClasifMedForm() {
+    setEditClasifMedId(null);
+    setClasifMedForm({ codigo: '', nombre: '', descripcion: '' });
+  }
+
+  async function submitClasifMed(e: FormEvent) {
+    e.preventDefault();
+    try {
+      const payload = {
+        codigo: clasifMedForm.codigo.toUpperCase().trim(),
+        nombre: clasifMedForm.nombre,
+        descripcion: clasifMedForm.descripcion || null,
+      };
+      if (editClasifMedId) {
+        await api.actualizarClasificacionMedicamento(editClasifMedId, payload);
+        resetClasifMedForm();
+        await syncAndNotify(isEs ? 'Clasificación de medicamento actualizada.' : 'Medication category updated.');
+      } else {
+        await api.crearClasificacionMedicamento(payload);
+        resetClasifMedForm();
+        await syncAndNotify(isEs ? 'Clasificación de medicamento agregada al catálogo.' : 'Medication category added.');
+      }
+    } catch (err) {
+      onToast((err as Error).message, true);
+    }
+  }
+
+  // --- Handlers: Procedimientos Realizados ---
+  function resetProcForm() {
+    setEditProcId(null);
+    setProcForm({ codigo: '', nombre: '', descripcion: '' });
+  }
+
+  async function submitProcedimiento(e: FormEvent) {
+    e.preventDefault();
+    try {
+      const payload = {
+        codigo: procForm.codigo.toUpperCase().trim(),
+        nombre: procForm.nombre,
+        descripcion: procForm.descripcion || null,
+      };
+      if (editProcId) {
+        await api.actualizarProcedimiento(editProcId, payload);
+        resetProcForm();
+        await syncAndNotify(isEs ? 'Procedimiento actualizado.' : 'Procedure updated.');
+      } else {
+        await api.crearProcedimiento(payload);
+        resetProcForm();
+        await syncAndNotify(isEs ? 'Procedimiento agregado al catálogo.' : 'Procedure added.');
+      }
+    } catch (err) {
+      onToast((err as Error).message, true);
+    }
+  }
+
   const q = search.trim().toLowerCase();
 
   const filteredTrat = tratamientos.filter(
@@ -437,6 +521,18 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
       x.codigo.toLowerCase().includes(q) ||
       (x.descripcion || '').toLowerCase().includes(q)
   );
+  const filteredClasifMed = clasificacionMedicamentos.filter(
+    (x) =>
+      x.nombre.toLowerCase().includes(q) ||
+      x.codigo.toLowerCase().includes(q) ||
+      (x.descripcion || '').toLowerCase().includes(q)
+  );
+  const filteredProc = procedimientos.filter(
+    (x) =>
+      x.nombre.toLowerCase().includes(q) ||
+      x.codigo.toLowerCase().includes(q) ||
+      (x.descripcion || '').toLowerCase().includes(q)
+  );
 
   return (
     <div className="space-y-6">
@@ -474,6 +570,8 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
               { key: 'recomendaciones_postop', label: isEs ? 'Postoperatorias' : 'Post-Op Rx', icon: ClipboardList, count: recomendacionesPostop.length },
               { key: 'aseguradoras', label: isEs ? 'Aseguradoras' : 'Insurers', icon: ShieldCheck, count: aseguradoras.length },
               { key: 'antecedentes_patologicos', label: isEs ? 'Ant. Patológicos' : 'Pathological', icon: Activity, count: antecedentesPatologicos.length },
+              { key: 'clasificacion_medicamentos', label: isEs ? 'Clasif. Medicamentos' : 'Med. Classes', icon: Tags, count: clasificacionMedicamentos.length },
+              { key: 'procedimientos', label: isEs ? 'Procedimientos' : 'Procedures', icon: ListChecks, count: procedimientos.length },
             ] as const
           ).map(({ key, label, icon: Icon, count }) => (
             <button
@@ -1514,6 +1612,264 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
                                     item.activo
                                       ? 'Antecedente patológico desactivado.'
                                       : 'Antecedente patológico activado.'
+                                  )
+                                )
+                                .catch((e) => onToast((e as Error).message, true))
+                            }
+                            className={`p-2 rounded-lg cursor-pointer ${
+                              item.activo
+                                ? 'bg-rose-500/15 hover:bg-rose-500/30 text-rose-200'
+                                : 'bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-200'
+                            }`}
+                          >
+                            <Power className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* ============================================================= */}
+            {/* TAB 8: CATÁLOGO DE CLASIFICACIÓN GENERAL DE MEDICAMENTOS      */}
+            {/* ============================================================= */}
+            {tab === 'clasificacion_medicamentos' && (
+              <div className="space-y-6">
+                {canEdit && (
+                  <form
+                    onSubmit={submitClasifMed}
+                    className="p-4 rounded-2xl bg-obsidian/90 border border-white/15 space-y-3"
+                  >
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-bold uppercase tracking-wider text-cyanBrand">
+                        {editClasifMedId
+                          ? 'Editar Clasificación de Medicamento'
+                          : '+ Agregar Clasificación de Medicamento al Catálogo'}
+                      </p>
+                      {editClasifMedId && (
+                        <button
+                          type="button"
+                          onClick={resetClasifMedForm}
+                          className="text-xs text-slate-400 hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" /> Cancelar edición
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <input
+                        type="text"
+                        required
+                        value={clasifMedForm.codigo}
+                        onChange={(e) => setClasifMedForm({ ...clasifMedForm, codigo: e.target.value })}
+                        placeholder="Código (ej. CLM-ANTICOAG) *"
+                        className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                      />
+                      <input
+                        type="text"
+                        required
+                        value={clasifMedForm.nombre}
+                        onChange={(e) => setClasifMedForm({ ...clasifMedForm, nombre: e.target.value })}
+                        placeholder="Clasificación (ej. Antibiótico, Anticoagulante...) *"
+                        className="sm:col-span-2 px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                      />
+                    </div>
+                    <div className="flex flex-col sm:flex-row gap-3">
+                      <input
+                        type="text"
+                        value={clasifMedForm.descripcion}
+                        onChange={(e) => setClasifMedForm({ ...clasifMedForm, descripcion: e.target.value })}
+                        placeholder="Descripción clínica (opcional)"
+                        className="flex-1 px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                      />
+                      <button
+                        type="submit"
+                        className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigoBrand to-cyanBrand text-white font-bold text-xs sm:text-sm cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" />
+                        {editClasifMedId ? 'Guardar cambios' : 'Agregar'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {filteredClasifMed.map((item) => (
+                    <div
+                      key={item.id}
+                      className={`p-4 rounded-2xl border flex items-start justify-between gap-3 ${
+                        item.activo ? 'bg-obsidian/80 border-white/10' : 'bg-obsidian/40 border-white/5 opacity-60'
+                      }`}
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs font-bold text-cyanBrand">{item.codigo}</span>
+                          {!item.activo && (
+                            <span className="px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-200 text-[10px] font-bold">
+                              Inactivo
+                            </span>
+                          )}
+                        </div>
+                        <p className="font-bold text-sm text-white">{item.nombre}</p>
+                        {item.descripcion && <p className="text-xs text-slate-400">{item.descripcion}</p>}
+                      </div>
+                      {canEdit && (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditClasifMedId(item.id);
+                              setClasifMedForm({
+                                codigo: item.codigo,
+                                nombre: item.nombre,
+                                descripcion: item.descripcion || '',
+                              });
+                            }}
+                            className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              api
+                                .cambiarEstadoClasificacionMedicamento(item.id, !item.activo)
+                                .then(() =>
+                                  syncAndNotify(
+                                    item.activo
+                                      ? 'Clasificación de medicamento desactivada.'
+                                      : 'Clasificación de medicamento activada.'
+                                  )
+                                )
+                                .catch((e) => onToast((e as Error).message, true))
+                            }
+                            className={`p-2 rounded-lg cursor-pointer ${
+                              item.activo
+                                ? 'bg-rose-500/15 hover:bg-rose-500/30 text-rose-200'
+                                : 'bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-200'
+                            }`}
+                          >
+                            <Power className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* ============================================================= */}
+            {/* TAB 9: CATÁLOGO DE PROCEDIMIENTOS REALIZADOS                  */}
+            {/* ============================================================= */}
+            {tab === 'procedimientos' && (
+              <div className="space-y-6">
+                {canEdit && (
+                  <form
+                    onSubmit={submitProcedimiento}
+                    className="p-4 rounded-2xl bg-obsidian/90 border border-white/15 space-y-3"
+                  >
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-bold uppercase tracking-wider text-cyanBrand">
+                        {editProcId
+                          ? 'Editar Procedimiento Realizado'
+                          : '+ Agregar Procedimiento al Catálogo'}
+                      </p>
+                      {editProcId && (
+                        <button
+                          type="button"
+                          onClick={resetProcForm}
+                          className="text-xs text-slate-400 hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" /> Cancelar edición
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <input
+                        type="text"
+                        required
+                        value={procForm.codigo}
+                        onChange={(e) => setProcForm({ ...procForm, codigo: e.target.value })}
+                        placeholder="Código (ej. PROC-ORTO) *"
+                        className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                      />
+                      <input
+                        type="text"
+                        required
+                        value={procForm.nombre}
+                        onChange={(e) => setProcForm({ ...procForm, nombre: e.target.value })}
+                        placeholder="Nombre (ej. Preventivo, Cirugía, Ortodoncia...) *"
+                        className="sm:col-span-2 px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                      />
+                    </div>
+                    <div className="flex flex-col sm:flex-row gap-3">
+                      <input
+                        type="text"
+                        value={procForm.descripcion}
+                        onChange={(e) => setProcForm({ ...procForm, descripcion: e.target.value })}
+                        placeholder="Descripción clínica (opcional)"
+                        className="flex-1 px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                      />
+                      <button
+                        type="submit"
+                        className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigoBrand to-cyanBrand text-white font-bold text-xs sm:text-sm cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" />
+                        {editProcId ? 'Guardar cambios' : 'Agregar'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {filteredProc.map((item) => (
+                    <div
+                      key={item.id}
+                      className={`p-4 rounded-2xl border flex items-start justify-between gap-3 ${
+                        item.activo ? 'bg-obsidian/80 border-white/10' : 'bg-obsidian/40 border-white/5 opacity-60'
+                      }`}
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs font-bold text-cyanBrand">{item.codigo}</span>
+                          {!item.activo && (
+                            <span className="px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-200 text-[10px] font-bold">
+                              Inactivo
+                            </span>
+                          )}
+                        </div>
+                        <p className="font-bold text-sm text-white">{item.nombre}</p>
+                        {item.descripcion && <p className="text-xs text-slate-400">{item.descripcion}</p>}
+                      </div>
+                      {canEdit && (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditProcId(item.id);
+                              setProcForm({
+                                codigo: item.codigo,
+                                nombre: item.nombre,
+                                descripcion: item.descripcion || '',
+                              });
+                            }}
+                            className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              api
+                                .cambiarEstadoProcedimiento(item.id, !item.activo)
+                                .then(() =>
+                                  syncAndNotify(
+                                    item.activo
+                                      ? 'Procedimiento desactivado.'
+                                      : 'Procedimiento activado.'
                                   )
                                 )
                                 .catch((e) => onToast((e as Error).message, true))

@@ -37,6 +37,9 @@ public class AuthRepository {
                     p.rol::TEXT AS rol,
                     p.especialidad,
                     p.cedula_profesional,
+                    p.institucion_educativa,
+                    p.profesion,
+                    p.fecha_expedicion_cedula,
                     p.email
                 FROM usuarios_sistema u
                 JOIN personal p ON p.id = u.personal_id
@@ -65,6 +68,9 @@ public class AuthRepository {
                     p.rol::TEXT AS rol,
                     p.especialidad,
                     p.cedula_profesional,
+                    p.institucion_educativa,
+                    p.profesion,
+                    p.fecha_expedicion_cedula,
                     p.email
                 FROM usuarios_sistema u
                 JOIN personal p ON p.id = u.personal_id
@@ -185,8 +191,14 @@ public class AuthRepository {
 
     public UUID insertarPersonal(CreateStaffUserRequest req) {
         return jdbc.sql("""
-                INSERT INTO personal (nombre, apellidos, rol, especialidad, cedula_profesional, telefono, email)
-                VALUES (:nombre, :apellidos, CAST(:rol AS rol_personal), :especialidad, :cedula, :telefono, :email)
+                INSERT INTO personal (
+                    nombre, apellidos, rol, especialidad, cedula_profesional,
+                    institucion_educativa, profesion, fecha_expedicion_cedula, telefono, email
+                )
+                VALUES (
+                    :nombre, :apellidos, CAST(:rol AS rol_personal), :especialidad, :cedula,
+                    :institucionEducativa, :profesion, :fechaExpedicionCedula, :telefono, :email
+                )
                 RETURNING id
                 """)
                 .param("nombre", req.nombre().trim())
@@ -194,6 +206,9 @@ public class AuthRepository {
                 .param("rol", req.rol().trim().toLowerCase())
                 .param("especialidad", blankToNull(req.especialidad()))
                 .param("cedula", blankToNull(req.cedulaProfesional()))
+                .param("institucionEducativa", blankToNull(req.institucionEducativa()))
+                .param("profesion", blankToNull(req.profesion()))
+                .param("fechaExpedicionCedula", req.fechaExpedicionCedula())
                 .param("telefono", blankToNull(req.telefono()))
                 .param("email", req.email().trim().toLowerCase())
                 .query(UUID.class)
@@ -224,6 +239,9 @@ public class AuthRepository {
                     p.rol::TEXT AS rol,
                     p.especialidad,
                     p.cedula_profesional,
+                    p.institucion_educativa,
+                    p.profesion,
+                    p.fecha_expedicion_cedula,
                     p.telefono,
                     p.email,
                     (p.activo AND u.activo) AS activo,
@@ -233,21 +251,27 @@ public class AuthRepository {
                 JOIN personal p ON p.id = u.personal_id
                 ORDER BY (p.activo AND u.activo) DESC, p.rol, p.apellidos, p.nombre
                 """)
-                .query((rs, rowNum) -> new StaffUserAdminDto(
-                        rs.getObject("usuario_id", UUID.class),
-                        rs.getObject("personal_id", UUID.class),
-                        rs.getString("username"),
-                        rs.getString("nombre"),
-                        rs.getString("apellidos"),
-                        rs.getString("rol"),
-                        rs.getString("especialidad"),
-                        rs.getString("cedula_profesional"),
-                        rs.getString("telefono"),
-                        rs.getString("email"),
-                        rs.getBoolean("activo"),
-                        rs.getObject("bloqueado_hasta", OffsetDateTime.class),
-                        rs.getObject("ultimo_acceso", OffsetDateTime.class)
-                ))
+                .query((rs, rowNum) -> {
+                    java.sql.Date fec = rs.getDate("fecha_expedicion_cedula");
+                    return new StaffUserAdminDto(
+                            rs.getObject("usuario_id", UUID.class),
+                            rs.getObject("personal_id", UUID.class),
+                            rs.getString("username"),
+                            rs.getString("nombre"),
+                            rs.getString("apellidos"),
+                            rs.getString("rol"),
+                            rs.getString("especialidad"),
+                            rs.getString("cedula_profesional"),
+                            rs.getString("institucion_educativa"),
+                            rs.getString("profesion"),
+                            fec != null ? fec.toLocalDate() : null,
+                            rs.getString("telefono"),
+                            rs.getString("email"),
+                            rs.getBoolean("activo"),
+                            rs.getObject("bloqueado_hasta", OffsetDateTime.class),
+                            rs.getObject("ultimo_acceso", OffsetDateTime.class)
+                    );
+                })
                 .list();
     }
 
@@ -262,6 +286,9 @@ public class AuthRepository {
                     p.rol::TEXT AS rol,
                     p.especialidad,
                     p.cedula_profesional,
+                    p.institucion_educativa,
+                    p.profesion,
+                    p.fecha_expedicion_cedula,
                     p.telefono,
                     p.email,
                     (p.activo AND u.activo) AS activo,
@@ -272,21 +299,27 @@ public class AuthRepository {
                 WHERE u.id = :usuarioId
                 """)
                 .param("usuarioId", usuarioId)
-                .query((rs, rowNum) -> new StaffUserAdminDto(
-                        rs.getObject("usuario_id", UUID.class),
-                        rs.getObject("personal_id", UUID.class),
-                        rs.getString("username"),
-                        rs.getString("nombre"),
-                        rs.getString("apellidos"),
-                        rs.getString("rol"),
-                        rs.getString("especialidad"),
-                        rs.getString("cedula_profesional"),
-                        rs.getString("telefono"),
-                        rs.getString("email"),
-                        rs.getBoolean("activo"),
-                        rs.getObject("bloqueado_hasta", OffsetDateTime.class),
-                        rs.getObject("ultimo_acceso", OffsetDateTime.class)
-                ))
+                .query((rs, rowNum) -> {
+                    java.sql.Date fec = rs.getDate("fecha_expedicion_cedula");
+                    return new StaffUserAdminDto(
+                            rs.getObject("usuario_id", UUID.class),
+                            rs.getObject("personal_id", UUID.class),
+                            rs.getString("username"),
+                            rs.getString("nombre"),
+                            rs.getString("apellidos"),
+                            rs.getString("rol"),
+                            rs.getString("especialidad"),
+                            rs.getString("cedula_profesional"),
+                            rs.getString("institucion_educativa"),
+                            rs.getString("profesion"),
+                            fec != null ? fec.toLocalDate() : null,
+                            rs.getString("telefono"),
+                            rs.getString("email"),
+                            rs.getBoolean("activo"),
+                            rs.getObject("bloqueado_hasta", OffsetDateTime.class),
+                            rs.getObject("ultimo_acceso", OffsetDateTime.class)
+                    );
+                })
                 .optional();
     }
 
@@ -298,6 +331,9 @@ public class AuthRepository {
                     rol = CAST(:rol AS rol_personal),
                     especialidad = :especialidad,
                     cedula_profesional = :cedula,
+                    institucion_educativa = :institucionEducativa,
+                    profesion = :profesion,
+                    fecha_expedicion_cedula = :fechaExpedicionCedula,
                     telefono = :telefono,
                     email = :email,
                     activo = :activo
@@ -309,6 +345,9 @@ public class AuthRepository {
                 .param("rol", req.rol().trim().toLowerCase())
                 .param("especialidad", blankToNull(req.especialidad()))
                 .param("cedula", blankToNull(req.cedulaProfesional()))
+                .param("institucionEducativa", blankToNull(req.institucionEducativa()))
+                .param("profesion", blankToNull(req.profesion()))
+                .param("fechaExpedicionCedula", req.fechaExpedicionCedula())
                 .param("telefono", blankToNull(req.telefono()))
                 .param("email", req.email().trim().toLowerCase())
                 .param("activo", req.activo())
@@ -335,6 +374,7 @@ public class AuthRepository {
     }
 
     private UsuarioSistemaRow mapUsuarioRow(java.sql.ResultSet rs, int rowNum) throws java.sql.SQLException {
+        java.sql.Date fec = rs.getDate("fecha_expedicion_cedula");
         return new UsuarioSistemaRow(
                 rs.getObject("usuario_id", UUID.class),
                 rs.getObject("personal_id", UUID.class),
@@ -351,6 +391,9 @@ public class AuthRepository {
                 rs.getString("rol"),
                 rs.getString("especialidad"),
                 rs.getString("cedula_profesional"),
+                rs.getString("institucion_educativa"),
+                rs.getString("profesion"),
+                fec != null ? fec.toLocalDate() : null,
                 rs.getString("email")
         );
     }

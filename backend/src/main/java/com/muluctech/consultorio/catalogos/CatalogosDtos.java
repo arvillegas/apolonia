@@ -142,4 +142,34 @@ public final class CatalogosDtos {
             @NotBlank @Size(max = 120) String nombre,
             String descripcion
     ) {}
+
+    // 8. Clasificación General de Medicamentos Actuales
+    public record ClasificacionMedicamentoDto(
+            UUID id,
+            String codigo,
+            String nombre,
+            String descripcion,
+            boolean activo
+    ) {}
+
+    public record ClasificacionMedicamentoRequest(
+            @NotBlank @Size(max = 30) String codigo,
+            @NotBlank @Size(max = 120) String nombre,
+            String descripcion
+    ) {}
+
+    // 9. Procedimientos Realizados (para notas de consulta)
+    public record ProcedimientoCatalogoDto(
+            UUID id,
+            String codigo,
+            String nombre,
+            String descripcion,
+            boolean activo
+    ) {}
+
+    public record ProcedimientoCatalogoRequest(
+            @NotBlank @Size(max = 30) String codigo,
+            @NotBlank @Size(max = 120) String nombre,
+            String descripcion
+    ) {}
 }

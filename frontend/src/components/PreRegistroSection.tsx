@@ -1,26 +1,32 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
+  Activity,
   AlertTriangle,
-  Calendar,
-  ExternalLink,
+  Coffee,
   HeartPulse,
-  MessageCircle,
-  RefreshCw,
+  Pill,
+  Plus,
   Save,
   ShieldAlert,
   Siren,
+  Smile,
   Stethoscope,
   Trash2,
   UserCheck,
+  Users,
 } from 'lucide-react';
 import { api } from '../services/api';
 import type { Lang } from '../i18n/translations';
 import type {
   CatalogoAntecedentePatologico,
   CatalogoAseguradora,
-  CatalogoConsultorio,
+  CatalogoClasificacionMedicamento,
   ExpedienteCompleto,
+  HabitosBucales,
+  HabitosPersonales,
+  HistorialClinico,
   Personal,
+  SignosVitalesIniciales,
   UserProfile,
 } from '../types/clinic';
 import { AntecedentesPatologicosSelector } from './AntecedentesPatologicosSelector';
@@ -29,9 +35,9 @@ import { AseguradoraCombobox } from './AseguradoraCombobox';
 interface Props {
   expediente: ExpedienteCompleto;
   personal: Personal[];
-  consultorios: CatalogoConsultorio[];
   aseguradoras: CatalogoAseguradora[];
   antecedentesPatologicos: CatalogoAntecedentePatologico[];
+  clasificacionMedicamentos: CatalogoClasificacionMedicamento[];
   currentUser: UserProfile;
   lang: Lang;
   onRefresh: () => Promise<void>;
@@ -39,26 +45,81 @@ interface Props {
   onStartConsultation: () => void;
 }
 
-const formatDateTime = (iso: string) => {
-  try {
-    return new Date(iso).toLocaleString('es-MX', {
-      year: 'numeric',
-      month: 'short',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  } catch {
-    return iso;
-  }
-};
+const DEFAULT_CLASIFICACION_MEDICAMENTOS: CatalogoClasificacionMedicamento[] = [
+  { id: 'f-antib', codigo: 'CLM-ANTIB', nombre: 'Antibiótico', descripcion: null, activo: true },
+  { id: 'f-analg', codigo: 'CLM-ANALG', nombre: 'Analgésico', descripcion: null, activo: true },
+  { id: 'f-canc', codigo: 'CLM-CANC', nombre: 'Cáncer', descripcion: null, activo: true },
+  { id: 'f-diab', codigo: 'CLM-DIAB', nombre: 'Diabetes', descripcion: null, activo: true },
+  { id: 'f-hip', codigo: 'CLM-HIP', nombre: 'Hipertensión', descripcion: null, activo: true },
+  { id: 'f-psiq', codigo: 'CLM-PSIQ', nombre: 'Psiquiátricos', descripcion: null, activo: true },
+];
+
+const ANTECEDENTES_FAMILIARES_OPCIONES = ['Abuelos', 'Papás', 'Hijos'] as const;
+const ESCALA_FRECUENCIA = ['Nunca', 'Poco Frecuente', 'Frecuente'] as const;
+const ESCALA_CALIDAD = ['Bueno', 'Regular', 'Malo'] as const;
+const ESCALA_CEPILLADO = ['1 Vez', '2 Veces', '3 Veces', '+3 Veces'] as const;
+
+function parseEntries(raw: string): string[] {
+  return raw
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+}
+
+function buildDefaultHabitosPersonales(h: HistorialClinico | null): HabitosPersonales {
+  const saved = h?.habitosPersonales;
+  return {
+    fuma: saved?.fuma || (h?.fuma ? 'Frecuente' : 'Nunca'),
+    consumeAlcohol: saved?.consumeAlcohol || (h?.consumeAlcohol ? 'Poco Frecuente' : 'Nunca'),
+    drogas: saved?.drogas || 'Nunca',
+    manias: saved?.manias || '',
+    sueno: saved?.sueno || 'Bueno',
+    alimentacion: saved?.alimentacion || 'Bueno',
+  };
+}
+
+function mapBrushingCountToLabel(count?: number | null): string {
+  if (!count || count <= 1) return '1 Vez';
+  if (count === 2) return '2 Veces';
+  if (count === 3) return '3 Veces';
+  return '+3 Veces';
+}
+
+function mapBrushingLabelToCount(label: string): number {
+  if (label === '1 Vez') return 1;
+  if (label === '2 Veces') return 2;
+  if (label === '3 Veces') return 3;
+  return 4;
+}
+
+function buildDefaultHabitosBucales(h: HistorialClinico | null): HabitosBucales {
+  const saved = h?.habitosBucales;
+  return {
+    cepillado: saved?.cepillado || mapBrushingCountToLabel(h?.frecuenciaCepilladoDiario ?? 2),
+    usoHiloDental: saved?.usoHiloDental || (h?.usaHiloDental ? 'Frecuente' : 'Nunca'),
+    enjuagueBucal: saved?.enjuagueBucal || 'Nunca',
+    otroHabito: saved?.otroHabito || '',
+  };
+}
+
+function buildDefaultSignosVitales(h: HistorialClinico | null): SignosVitalesIniciales {
+  const saved = h?.signosVitalesIniciales;
+  return {
+    peso: saved?.peso || '',
+    talla: saved?.talla || '',
+    presion: saved?.presion || '',
+    saturacionOxigeno: saved?.saturacionOxigeno || '',
+    frecuenciaCardiaca: saved?.frecuenciaCardiaca || '',
+    frecuenciaRespiratoria: saved?.frecuenciaRespiratoria || '',
+  };
+}
 
 export function PreRegistroSection({
   expediente,
   personal,
-  consultorios,
   aseguradoras,
   antecedentesPatologicos,
+  clasificacionMedicamentos,
   currentUser,
   lang,
   onRefresh,
@@ -66,7 +127,7 @@ export function PreRegistroSection({
   onStartConsultation,
 }: Props) {
   const isEs = lang === 'es';
-  const { paciente, historialClinico, alergias, citas } = expediente;
+  const { paciente, historialClinico, alergias } = expediente;
 
   const canEditClinical =
     currentUser.rol === 'odontologo' ||
@@ -76,6 +137,9 @@ export function PreRegistroSection({
   const odontologos = personal.filter((p) => p.rol === 'odontologo' || p.rol === 'especialista');
   const loggedInDentist = odontologos.find((o) => o.id === currentUser.personalId);
   const defaultOdontologoId = loggedInDentist?.id || odontologos[0]?.id || personal[0]?.id || '';
+
+  const medClassOptions =
+    clasificacionMedicamentos.length > 0 ? clasificacionMedicamentos : DEFAULT_CLASIFICACION_MEDICAMENTOS;
 
   // --- Demographics form ---
   const [savingDemo, setSavingDemo] = useState(false);
@@ -109,12 +173,12 @@ export function PreRegistroSection({
     antecedentesMedicos: historialClinico?.antecedentesMedicos || '',
     antecedentesFamiliares: historialClinico?.antecedentesFamiliares || '',
     antecedentesOdontologicos: historialClinico?.antecedentesOdontologicos || '',
+    primeraVezOdontologia: Boolean(historialClinico?.primeraVezOdontologia),
     medicamentosActuales: historialClinico?.medicamentosActuales || '',
     atencionUrgencia: historialClinico?.atencionUrgencia || false,
     sintomaUrgencia: historialClinico?.sintomaUrgencia || 'Dolor',
     alertaMedica: historialClinico?.alertaMedica || '',
     observacionesGenerales: historialClinico?.observacionesGenerales || '',
-    frecuenciaCepilladoDiario: historialClinico?.frecuenciaCepilladoDiario ?? 2,
     ultimaVisitaDental: historialClinico?.ultimaVisitaDental || '',
     esDiabetico: historialClinico?.esDiabetico || false,
     detalleAtencionDiabetes: historialClinico?.detalleAtencionDiabetes || '',
@@ -124,23 +188,27 @@ export function PreRegistroSection({
     tieneCardiopatia: historialClinico?.tieneCardiopatia || false,
     tieneProblemasCoagulacion: historialClinico?.tieneProblemasCoagulacion || false,
     estaEmbarazada: historialClinico?.estaEmbarazada || false,
-    fuma: historialClinico?.fuma || false,
-    consumeAlcohol: historialClinico?.consumeAlcohol || false,
-    usaHiloDental: historialClinico?.usaHiloDental || false,
+    habitosPersonales: buildDefaultHabitosPersonales(historialClinico),
+    habitosBucales: buildDefaultHabitosBucales(historialClinico),
+    signosVitalesIniciales: buildDefaultSignosVitales(historialClinico),
   });
+
+  // --- Selectors for Medicamentos Actuales (Catálogo) & Antecedentes Familiares ---
+  const [selectedMedClasif, setSelectedMedClasif] = useState('');
+  const [medDetalle, setMedDetalle] = useState('');
+  const [selectedFamiliar, setSelectedFamiliar] = useState<string>(ANTECEDENTES_FAMILIARES_OPCIONES[0]);
+  const [familiarDetalle, setFamiliarDetalle] = useState('');
+
+  const medEntries = useMemo(() => parseEntries(hist.medicamentosActuales || ''), [hist.medicamentosActuales]);
+  const famEntries = useMemo(() => parseEntries(hist.antecedentesFamiliares || ''), [hist.antecedentesFamiliares]);
+
+  const effectiveMedClasif = selectedMedClasif || medClassOptions[0]?.nombre || '';
 
   // --- Allergy quick form ---
   const [alergiaSustancia, setAlergiaSustancia] = useState('');
   const [alergiaTipo, setAlergiaTipo] = useState('medicamento');
   const [alergiaSeveridad, setAlergiaSeveridad] = useState('moderada');
   const [alergiaReaccion, setAlergiaReaccion] = useState('');
-
-  // --- Appointment scheduling ---
-  const [apptOdonId, setApptOdonId] = useState(defaultOdontologoId);
-  const [apptInicio, setApptInicio] = useState('');
-  const [apptDuracionMin, setApptDuracionMin] = useState(45);
-  const [apptMotivo, setApptMotivo] = useState('');
-  const [apptSala, setApptSala] = useState(consultorios[0]?.nombre || 'Sillón 1');
 
   useEffect(() => {
     setDemo({
@@ -173,12 +241,12 @@ export function PreRegistroSection({
       antecedentesMedicos: historialClinico?.antecedentesMedicos || '',
       antecedentesFamiliares: historialClinico?.antecedentesFamiliares || '',
       antecedentesOdontologicos: historialClinico?.antecedentesOdontologicos || '',
+      primeraVezOdontologia: Boolean(historialClinico?.primeraVezOdontologia),
       medicamentosActuales: historialClinico?.medicamentosActuales || '',
       atencionUrgencia: historialClinico?.atencionUrgencia || false,
       sintomaUrgencia: historialClinico?.sintomaUrgencia || 'Dolor',
       alertaMedica: historialClinico?.alertaMedica || '',
       observacionesGenerales: historialClinico?.observacionesGenerales || '',
-      frecuenciaCepilladoDiario: historialClinico?.frecuenciaCepilladoDiario ?? 2,
       ultimaVisitaDental: historialClinico?.ultimaVisitaDental || '',
       esDiabetico: historialClinico?.esDiabetico || false,
       detalleAtencionDiabetes: historialClinico?.detalleAtencionDiabetes || '',
@@ -188,11 +256,55 @@ export function PreRegistroSection({
       tieneCardiopatia: historialClinico?.tieneCardiopatia || false,
       tieneProblemasCoagulacion: historialClinico?.tieneProblemasCoagulacion || false,
       estaEmbarazada: historialClinico?.estaEmbarazada || false,
-      fuma: historialClinico?.fuma || false,
-      consumeAlcohol: historialClinico?.consumeAlcohol || false,
-      usaHiloDental: historialClinico?.usaHiloDental || false,
+      habitosPersonales: buildDefaultHabitosPersonales(historialClinico),
+      habitosBucales: buildDefaultHabitosBucales(historialClinico),
+      signosVitalesIniciales: buildDefaultSignosVitales(historialClinico),
     });
   }, [historialClinico, paciente.id]);
+
+  function handleAddMedicamentoActual() {
+    if (!canEditClinical || !effectiveMedClasif) return;
+    const formatted = medDetalle.trim() ? `${effectiveMedClasif} (${medDetalle.trim()})` : effectiveMedClasif;
+    if (medEntries.some((item) => item.toLowerCase() === formatted.toLowerCase())) {
+      setMedDetalle('');
+      return;
+    }
+    setHist((prev) => ({
+      ...prev,
+      medicamentosActuales: [...medEntries, formatted].join(', '),
+    }));
+    setMedDetalle('');
+  }
+
+  function handleRemoveMedicamentoActual(index: number) {
+    if (!canEditClinical) return;
+    setHist((prev) => ({
+      ...prev,
+      medicamentosActuales: medEntries.filter((_, idx) => idx !== index).join(', '),
+    }));
+  }
+
+  function handleAddAntecedenteFamiliar() {
+    if (!canEditClinical || !selectedFamiliar) return;
+    const formatted = familiarDetalle.trim() ? `${selectedFamiliar} (${familiarDetalle.trim()})` : selectedFamiliar;
+    if (famEntries.some((item) => item.toLowerCase() === formatted.toLowerCase())) {
+      setFamiliarDetalle('');
+      return;
+    }
+    setHist((prev) => ({
+      ...prev,
+      antecedentesFamiliares: [...famEntries, formatted].join(', '),
+    }));
+    setFamiliarDetalle('');
+  }
+
+  function handleRemoveAntecedenteFamiliar(index: number) {
+    if (!canEditClinical) return;
+    setHist((prev) => ({
+      ...prev,
+      antecedentesFamiliares: famEntries.filter((_, idx) => idx !== index).join(', '),
+    }));
+  }
 
   async function handleSaveDemographics(e: FormEvent) {
     e.preventDefault();
@@ -216,11 +328,32 @@ export function PreRegistroSection({
     setSavingHist(true);
     try {
       await api.actualizarHistorial(paciente.id, {
-        ...hist,
+        motivoConsultaInicial: hist.motivoConsultaInicial || null,
+        antecedentesMedicos: hist.antecedentesMedicos || null,
+        antecedentesFamiliares: hist.antecedentesFamiliares || null,
+        antecedentesOdontologicos: hist.primeraVezOdontologia ? null : hist.antecedentesOdontologicos || null,
+        primeraVezOdontologia: hist.primeraVezOdontologia,
+        medicamentosActuales: hist.medicamentosActuales || null,
+        esDiabetico: hist.esDiabetico,
+        detalleAtencionDiabetes: hist.esDiabetico ? hist.detalleAtencionDiabetes || null : null,
+        enAtencionCancer: hist.enAtencionCancer,
+        detalleAtencionCancer: hist.enAtencionCancer ? hist.detalleAtencionCancer || null : null,
+        esHipertenso: hist.esHipertenso,
+        tieneCardiopatia: hist.tieneCardiopatia,
+        tieneProblemasCoagulacion: hist.tieneProblemasCoagulacion,
+        estaEmbarazada: hist.estaEmbarazada,
+        fuma: hist.habitosPersonales.fuma !== 'Nunca',
+        consumeAlcohol: hist.habitosPersonales.consumeAlcohol !== 'Nunca',
+        frecuenciaCepilladoDiario: mapBrushingLabelToCount(hist.habitosBucales.cepillado),
+        usaHiloDental: hist.habitosBucales.usoHiloDental !== 'Nunca',
+        ultimaVisitaDental: hist.ultimaVisitaDental || null,
+        atencionUrgencia: hist.atencionUrgencia,
         sintomaUrgencia: hist.atencionUrgencia ? hist.sintomaUrgencia : null,
         alertaMedica: alertaOtro && hist.alertaMedica.trim() ? hist.alertaMedica.trim() : null,
-        ultimaVisitaDental: hist.ultimaVisitaDental || null,
-        frecuenciaCepilladoDiario: Number(hist.frecuenciaCepilladoDiario) || null,
+        observacionesGenerales: hist.observacionesGenerales || null,
+        habitosPersonales: hist.habitosPersonales,
+        habitosBucales: hist.habitosBucales,
+        signosVitalesIniciales: hist.signosVitalesIniciales,
         actualizadoPor: defaultOdontologoId || null,
       });
       await onRefresh();
@@ -232,8 +365,7 @@ export function PreRegistroSection({
     }
   }
 
-  async function handleAddAllergy(e: FormEvent) {
-    e.preventDefault();
+  async function handleAddAllergy() {
     if (!alergiaSustancia.trim()) return;
     try {
       await api.crearAlergia(paciente.id, {
@@ -257,44 +389,6 @@ export function PreRegistroSection({
       await api.desactivarAlergia(id);
       await onRefresh();
       onToast(isEs ? 'Alergia desactivada.' : 'Allergy removed.');
-    } catch (err) {
-      onToast((err as Error).message, true);
-    }
-  }
-
-  async function handleAddAppointment(e: FormEvent) {
-    e.preventDefault();
-    try {
-      const start = new Date(apptInicio);
-      const end = new Date(start.getTime() + apptDuracionMin * 60000);
-      const created = await api.crearCita({
-        pacienteId: paciente.id,
-        odontologoId: apptOdonId || defaultOdontologoId,
-        fechaHoraInicio: start.toISOString(),
-        fechaHoraFin: end.toISOString(),
-        motivo: apptMotivo,
-        consultorioSala: apptSala || consultorios[0]?.nombre || 'Sillón 1',
-        esPrimeraVez: citas.length === 0,
-      });
-      setApptMotivo('');
-      await onRefresh();
-      if (created.googleSyncStatus === 'sincronizada') {
-        onToast(isEs ? 'Cita agendada y sincronizada con Google Calendar.' : 'Appointment scheduled & synced.');
-      } else if (created.googleSyncStatus === 'error') {
-        onToast(`Cita agendada, error Google Calendar: ${created.googleSyncError || ''}`, true);
-      } else {
-        onToast(isEs ? 'Cita agendada correctamente.' : 'Appointment scheduled.');
-      }
-    } catch (err) {
-      onToast((err as Error).message, true);
-    }
-  }
-
-  async function handleUpdateAppointmentState(citaId: string, estado: string) {
-    try {
-      await api.actualizarEstadoCita(citaId, estado);
-      await onRefresh();
-      onToast(isEs ? `Cita marcada como "${estado}".` : `Appointment marked "${estado}".`);
     } catch (err) {
       onToast((err as Error).message, true);
     }
@@ -327,8 +421,8 @@ export function PreRegistroSection({
           </div>
           <p className="text-xs text-slate-400">
             {isEs
-              ? 'Completa o actualiza datos demográficos, contacto de emergencia, cuestionario médico inicial y citas antes de pasar al sillón.'
-              : 'Complete or update demographics, emergency contact, initial medical questionnaire, and appointments before chairside care.'}
+              ? 'Completa o actualiza datos demográficos, contacto de emergencia, cuestionario médico inicial, hábitos y signos vitales antes de pasar al sillón.'
+              : 'Complete or update demographics, emergency contact, initial medical questionnaire, habits, and vital signs before chairside care.'}
           </p>
         </div>
         <button
@@ -771,6 +865,206 @@ export function PreRegistroSection({
             )}
           </div>
 
+          {/* Alergias registradas */}
+          <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-400/30 space-y-2.5">
+            <p className="text-xs font-bold uppercase tracking-wider text-rose-300 flex items-center gap-1.5">
+              <AlertTriangle className="w-3.5 h-3.5" />
+              {isEs ? 'Alergias registradas' : 'Recorded Allergies'}
+            </p>
+            {alergias.length > 0 ? (
+              <div className="flex flex-wrap gap-2">
+                {alergias.map((a) => (
+                  <div
+                    key={a.id}
+                    className="inline-flex items-center gap-2 px-3 py-1 rounded-xl bg-rose-500/15 border border-rose-400/30 text-xs text-rose-100"
+                  >
+                    <span>
+                      <strong>{a.sustancia}</strong> · {a.tipo} ({a.severidad})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteAllergy(a.id)}
+                      className="text-rose-300 hover:text-white cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <span className="inline-block px-3 py-1 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-xs font-bold text-emerald-200">
+                NO REFIERE
+              </span>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-5 gap-2">
+              <input
+                type="text"
+                value={alergiaSustancia}
+                onChange={(e) => setAlergiaSustancia(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleAddAllergy();
+                  }
+                }}
+                placeholder={isEs ? '+ Nueva alergia (ej. Lidocaína)' : '+ New allergy'}
+                className="sm:col-span-2 px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs"
+              />
+              <select
+                value={alergiaTipo}
+                onChange={(e) => setAlergiaTipo(e.target.value)}
+                className="px-2.5 py-2 rounded-xl bg-card border border-white/15 text-white text-xs"
+              >
+                <option value="medicamento">{isEs ? 'Medicamento' : 'Drug'}</option>
+                <option value="anestesia">{isEs ? 'Anestesia' : 'Anesthesia'}</option>
+                <option value="latex">{isEs ? 'Látex' : 'Latex'}</option>
+                <option value="material_dental">{isEs ? 'Material dental' : 'Dental material'}</option>
+              </select>
+              <select
+                value={alergiaSeveridad}
+                onChange={(e) => setAlergiaSeveridad(e.target.value)}
+                className="px-2.5 py-2 rounded-xl bg-card border border-white/15 text-white text-xs"
+              >
+                <option value="leve">{isEs ? 'Leve' : 'Mild'}</option>
+                <option value="moderada">{isEs ? 'Moderada' : 'Moderate'}</option>
+                <option value="severa">{isEs ? 'Severa' : 'Severe'}</option>
+              </select>
+              <button
+                type="button"
+                onClick={handleAddAllergy}
+                className="px-3 py-2 rounded-xl bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/40 text-rose-100 font-bold text-xs cursor-pointer"
+              >
+                + {isEs ? 'Alergia' : 'Allergy'}
+              </button>
+            </div>
+          </div>
+
+          {/* Signos Vitales */}
+          <div className="p-4 rounded-2xl bg-obsidian/70 border border-white/15 space-y-3">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-cyanBrand flex items-center gap-1.5">
+              <Activity className="w-3.5 h-3.5" />
+              {isEs ? 'Signos Vitales' : 'Vital Signs'}
+            </p>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">{isEs ? 'Peso' : 'Weight'}</label>
+                <input
+                  type="text"
+                  disabled={!canEditClinical}
+                  value={hist.signosVitalesIniciales.peso}
+                  onChange={(e) =>
+                    setHist({
+                      ...hist,
+                      signosVitalesIniciales: { ...hist.signosVitalesIniciales, peso: e.target.value },
+                    })
+                  }
+                  placeholder="Ej. 70 kg"
+                  className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm disabled:opacity-60"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">{isEs ? 'Talla' : 'Height'}</label>
+                <input
+                  type="text"
+                  disabled={!canEditClinical}
+                  value={hist.signosVitalesIniciales.talla}
+                  onChange={(e) =>
+                    setHist({
+                      ...hist,
+                      signosVitalesIniciales: { ...hist.signosVitalesIniciales, talla: e.target.value },
+                    })
+                  }
+                  placeholder="Ej. 1.70 m"
+                  className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm disabled:opacity-60"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">{isEs ? 'Presión' : 'Blood Pressure'}</label>
+                <input
+                  type="text"
+                  disabled={!canEditClinical}
+                  value={hist.signosVitalesIniciales.presion}
+                  onChange={(e) =>
+                    setHist({
+                      ...hist,
+                      signosVitalesIniciales: { ...hist.signosVitalesIniciales, presion: e.target.value },
+                    })
+                  }
+                  placeholder="120/80 mmHg"
+                  className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm disabled:opacity-60"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  {isEs ? 'Saturación de Oxígeno' : 'SpO₂'}
+                </label>
+                <input
+                  type="text"
+                  disabled={!canEditClinical}
+                  value={hist.signosVitalesIniciales.saturacionOxigeno}
+                  onChange={(e) =>
+                    setHist({
+                      ...hist,
+                      signosVitalesIniciales: {
+                        ...hist.signosVitalesIniciales,
+                        saturacionOxigeno: e.target.value,
+                      },
+                    })
+                  }
+                  placeholder="98 %"
+                  className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm disabled:opacity-60"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  {isEs ? 'Frecuencia Cardíaca' : 'Heart Rate'}
+                </label>
+                <input
+                  type="text"
+                  disabled={!canEditClinical}
+                  value={hist.signosVitalesIniciales.frecuenciaCardiaca}
+                  onChange={(e) =>
+                    setHist({
+                      ...hist,
+                      signosVitalesIniciales: {
+                        ...hist.signosVitalesIniciales,
+                        frecuenciaCardiaca: e.target.value,
+                      },
+                    })
+                  }
+                  placeholder="72 lpm"
+                  className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm disabled:opacity-60"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  {isEs ? 'Frecuencia Respiratoria' : 'Respiratory Rate'}
+                </label>
+                <input
+                  type="text"
+                  disabled={!canEditClinical}
+                  value={hist.signosVitalesIniciales.frecuenciaRespiratoria}
+                  onChange={(e) =>
+                    setHist({
+                      ...hist,
+                      signosVitalesIniciales: {
+                        ...hist.signosVitalesIniciales,
+                        frecuenciaRespiratoria: e.target.value,
+                      },
+                    })
+                  }
+                  placeholder="16 rpm"
+                  className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm disabled:opacity-60"
+                />
+              </div>
+            </div>
+          </div>
+
           {/* Antecedentes Patológicos (Catálogo configurable) */}
           <AntecedentesPatologicosSelector
             catalogo={antecedentesPatologicos}
@@ -780,55 +1074,424 @@ export function PreRegistroSection({
             disabled={!canEditClinical}
           />
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <textarea
-              rows={2}
-              disabled={!canEditClinical}
-              value={hist.medicamentosActuales}
-              onChange={(e) => setHist({ ...hist, medicamentosActuales: e.target.value })}
-              placeholder={isEs ? 'Medicamentos actuales' : 'Current medications'}
-              className="px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm disabled:opacity-60"
-            />
-            <textarea
-              rows={2}
-              disabled={!canEditClinical}
-              value={hist.antecedentesOdontologicos}
-              onChange={(e) => setHist({ ...hist, antecedentesOdontologicos: e.target.value })}
-              placeholder={isEs ? 'Antecedentes odontológicos (ortodoncia, cirugías previas...)' : 'Dental history'}
-              className="px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm disabled:opacity-60"
-            />
-            <textarea
-              rows={2}
-              disabled={!canEditClinical}
-              value={hist.antecedentesFamiliares}
-              onChange={(e) => setHist({ ...hist, antecedentesFamiliares: e.target.value })}
-              placeholder={isEs ? 'Antecedentes familiares relevantes' : 'Family history'}
-              className="px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm disabled:opacity-60"
-            />
-          </div>
-
-          <div className="flex flex-wrap gap-3 text-xs text-slate-200 pt-1">
-            {(
-              [
-                ['tieneCardiopatia', isEs ? 'Cardiopatía' : 'Heart condition'],
-                ['tieneProblemasCoagulacion', isEs ? 'Coagulación' : 'Coagulation'],
-                ['estaEmbarazada', isEs ? 'Embarazo' : 'Pregnancy'],
-                ['fuma', isEs ? 'Fuma' : 'Smoker'],
-                ['consumeAlcohol', isEs ? 'Consume alcohol' : 'Alcohol'],
-                ['usaHiloDental', isEs ? 'Usa hilo dental' : 'Flosses'],
-              ] as const
-            ).map(([field, label]) => (
-              <label key={field} className="inline-flex items-center gap-1.5 cursor-pointer">
+          {/* Antecedentes Odontológicos (con opción Primera Vez) */}
+          <div className="p-3.5 rounded-2xl bg-obsidian/70 border border-white/15 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-cyanBrand flex items-center gap-1.5">
+                <Stethoscope className="w-3.5 h-3.5" />
+                {isEs ? 'Antecedentes Odontológicos' : 'Dental History'}
+              </p>
+              <label className="inline-flex items-center gap-2 text-xs font-bold text-white cursor-pointer">
                 <input
                   type="checkbox"
                   disabled={!canEditClinical}
-                  checked={hist[field]}
-                  onChange={(e) => setHist({ ...hist, [field]: e.target.checked })}
-                  className="accent-cyanBrand"
+                  checked={hist.primeraVezOdontologia}
+                  onChange={(e) =>
+                    setHist({
+                      ...hist,
+                      primeraVezOdontologia: e.target.checked,
+                      antecedentesOdontologicos: e.target.checked ? '' : hist.antecedentesOdontologicos,
+                    })
+                  }
+                  className="accent-cyanBrand w-4 h-4"
                 />
-                {label}
+                <span>{isEs ? 'Primera vez (no se registra ninguno)' : 'First dental visit (none recorded)'}</span>
               </label>
-            ))}
+            </div>
+            {hist.primeraVezOdontologia ? (
+              <div className="px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-xs font-semibold text-emerald-200">
+                {isEs
+                  ? 'Primera vez en atención odontológica — No se registra ningún antecedente odontológico.'
+                  : 'First dental visit — No prior dental history recorded.'}
+              </div>
+            ) : (
+              <textarea
+                rows={2}
+                disabled={!canEditClinical}
+                value={hist.antecedentesOdontologicos}
+                onChange={(e) => setHist({ ...hist, antecedentesOdontologicos: e.target.value })}
+                placeholder={
+                  isEs
+                    ? 'Ortodoncia, endodoncias, extracciones, cirugías previas...'
+                    : 'Orthodontics, root canals, extractions, prior surgeries...'
+                }
+                className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm disabled:opacity-60"
+              />
+            )}
+          </div>
+
+          {/* Medicamentos Actuales — Seleccionable por Clasificación General (Catálogo) */}
+          <div className="p-3.5 rounded-2xl bg-obsidian/70 border border-white/15 space-y-2.5">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-cyanBrand flex items-center gap-1.5">
+              <Pill className="w-3.5 h-3.5" />
+              {isEs ? 'Medicamentos Actuales · Clasificación General' : 'Current Medications · General Class'}
+            </p>
+
+            {medEntries.length > 0 ? (
+              <div className="flex flex-wrap gap-2">
+                {medEntries.map((entry, idx) => (
+                  <div
+                    key={`${entry}-${idx}`}
+                    className="inline-flex items-center gap-2 px-3 py-1 rounded-xl bg-cyanBrand/15 border border-cyanBrand/35 text-xs text-white font-semibold"
+                  >
+                    <span>{entry}</span>
+                    {canEditClinical && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveMedicamentoActual(idx)}
+                        title={isEs ? 'Quitar medicamento' : 'Remove medication'}
+                        className="text-slate-300 hover:text-rose-300 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <span className="inline-block px-3 py-1 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-xs font-bold text-emerald-200">
+                NO REFIERE
+              </span>
+            )}
+
+            {canEditClinical && (
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                <select
+                  value={effectiveMedClasif}
+                  onChange={(e) => setSelectedMedClasif(e.target.value)}
+                  aria-label={isEs ? 'Clasificación general de medicamento' : 'Medication general class'}
+                  className="sm:col-span-5 px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm font-semibold"
+                >
+                  {medClassOptions.map((item) => (
+                    <option key={item.id} value={item.nombre}>
+                      {item.nombre}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  value={medDetalle}
+                  onChange={(e) => setMedDetalle(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddMedicamentoActual();
+                    }
+                  }}
+                  placeholder={isEs ? 'Nombre / dosis opcional (ej. Metformina 850mg)' : 'Optional name / dose'}
+                  className="sm:col-span-5 px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddMedicamentoActual}
+                  className="sm:col-span-2 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-cyanBrand/20 hover:bg-cyanBrand/35 border border-cyanBrand/45 text-cyanBrand font-bold text-xs cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{isEs ? 'Agregar' : 'Add'}</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Antecedentes Familiares Relevantes — Seleccionable (Abuelos, Papás, Hijos) */}
+          <div className="p-3.5 rounded-2xl bg-obsidian/70 border border-white/15 space-y-2.5">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-cyanBrand flex items-center gap-1.5">
+              <Users className="w-3.5 h-3.5" />
+              {isEs ? 'Antecedentes Familiares Relevantes' : 'Relevant Family History'}
+            </p>
+
+            {famEntries.length > 0 ? (
+              <div className="flex flex-wrap gap-2">
+                {famEntries.map((entry, idx) => (
+                  <div
+                    key={`${entry}-${idx}`}
+                    className="inline-flex items-center gap-2 px-3 py-1 rounded-xl bg-cyanBrand/15 border border-cyanBrand/35 text-xs text-white font-semibold"
+                  >
+                    <span>{entry}</span>
+                    {canEditClinical && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveAntecedenteFamiliar(idx)}
+                        title={isEs ? 'Quitar antecedente familiar' : 'Remove family history'}
+                        className="text-slate-300 hover:text-rose-300 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <span className="inline-block px-3 py-1 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-xs font-bold text-emerald-200">
+                NO REFIERE
+              </span>
+            )}
+
+            {canEditClinical && (
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                <select
+                  value={selectedFamiliar}
+                  onChange={(e) => setSelectedFamiliar(e.target.value)}
+                  aria-label={isEs ? 'Parentesco familiar' : 'Family member'}
+                  className="sm:col-span-5 px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm font-semibold"
+                >
+                  {ANTECEDENTES_FAMILIARES_OPCIONES.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  value={familiarDetalle}
+                  onChange={(e) => setFamiliarDetalle(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddAntecedenteFamiliar();
+                    }
+                  }}
+                  placeholder={isEs ? 'Padecimiento opcional (ej. Diabetes, Hipertensión...)' : 'Optional condition'}
+                  className="sm:col-span-5 px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddAntecedenteFamiliar}
+                  className="sm:col-span-2 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-cyanBrand/20 hover:bg-cyanBrand/35 border border-cyanBrand/45 text-cyanBrand font-bold text-xs cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{isEs ? 'Agregar' : 'Add'}</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Hábitos Personales */}
+          <div className="p-4 rounded-2xl bg-obsidian/70 border border-white/15 space-y-3">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-cyanBrand flex items-center gap-1.5">
+              <Coffee className="w-3.5 h-3.5" />
+              {isEs ? 'Hábitos Personales' : 'Personal Habits'}
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">{isEs ? 'Fuma' : 'Smoking'}</label>
+                <select
+                  disabled={!canEditClinical}
+                  value={hist.habitosPersonales.fuma}
+                  onChange={(e) =>
+                    setHist({
+                      ...hist,
+                      habitosPersonales: { ...hist.habitosPersonales, fuma: e.target.value },
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm disabled:opacity-60"
+                >
+                  {ESCALA_FRECUENCIA.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  {isEs ? 'Consume alcohol' : 'Alcohol consumption'}
+                </label>
+                <select
+                  disabled={!canEditClinical}
+                  value={hist.habitosPersonales.consumeAlcohol}
+                  onChange={(e) =>
+                    setHist({
+                      ...hist,
+                      habitosPersonales: { ...hist.habitosPersonales, consumeAlcohol: e.target.value },
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm disabled:opacity-60"
+                >
+                  {ESCALA_FRECUENCIA.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">{isEs ? 'Drogas' : 'Drugs'}</label>
+                <select
+                  disabled={!canEditClinical}
+                  value={hist.habitosPersonales.drogas}
+                  onChange={(e) =>
+                    setHist({
+                      ...hist,
+                      habitosPersonales: { ...hist.habitosPersonales, drogas: e.target.value },
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm disabled:opacity-60"
+                >
+                  {ESCALA_FRECUENCIA.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">{isEs ? 'Sueño' : 'Sleep'}</label>
+                <select
+                  disabled={!canEditClinical}
+                  value={hist.habitosPersonales.sueno}
+                  onChange={(e) =>
+                    setHist({
+                      ...hist,
+                      habitosPersonales: { ...hist.habitosPersonales, sueno: e.target.value },
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm disabled:opacity-60"
+                >
+                  {ESCALA_CALIDAD.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">{isEs ? 'Alimentación' : 'Nutrition'}</label>
+                <select
+                  disabled={!canEditClinical}
+                  value={hist.habitosPersonales.alimentacion}
+                  onChange={(e) =>
+                    setHist({
+                      ...hist,
+                      habitosPersonales: { ...hist.habitosPersonales, alimentacion: e.target.value },
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm disabled:opacity-60"
+                >
+                  {ESCALA_CALIDAD.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">{isEs ? 'Manías' : 'Mannerisms / Habits'}</label>
+                <input
+                  type="text"
+                  disabled={!canEditClinical}
+                  value={hist.habitosPersonales.manias}
+                  onChange={(e) =>
+                    setHist({
+                      ...hist,
+                      habitosPersonales: { ...hist.habitosPersonales, manias: e.target.value },
+                    })
+                  }
+                  placeholder={isEs ? 'Especificar (ej. bruxismo, onicofagia...)' : 'Specify...'}
+                  className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm disabled:opacity-60"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Hábitos Bucales */}
+          <div className="p-4 rounded-2xl bg-obsidian/70 border border-white/15 space-y-3">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-cyanBrand flex items-center gap-1.5">
+              <Smile className="w-3.5 h-3.5" />
+              {isEs ? 'Hábitos Bucales' : 'Oral Hygiene Habits'}
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">{isEs ? 'Cepillado' : 'Brushing'}</label>
+                <select
+                  disabled={!canEditClinical}
+                  value={hist.habitosBucales.cepillado}
+                  onChange={(e) =>
+                    setHist({
+                      ...hist,
+                      habitosBucales: { ...hist.habitosBucales, cepillado: e.target.value },
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm disabled:opacity-60"
+                >
+                  {ESCALA_CEPILLADO.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  {isEs ? 'Uso de hilo dental' : 'Dental floss'}
+                </label>
+                <select
+                  disabled={!canEditClinical}
+                  value={hist.habitosBucales.usoHiloDental}
+                  onChange={(e) =>
+                    setHist({
+                      ...hist,
+                      habitosBucales: { ...hist.habitosBucales, usoHiloDental: e.target.value },
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm disabled:opacity-60"
+                >
+                  {ESCALA_FRECUENCIA.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  {isEs ? 'Enjuague bucal' : 'Mouthwash'}
+                </label>
+                <select
+                  disabled={!canEditClinical}
+                  value={hist.habitosBucales.enjuagueBucal}
+                  onChange={(e) =>
+                    setHist({
+                      ...hist,
+                      habitosBucales: { ...hist.habitosBucales, enjuagueBucal: e.target.value },
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm disabled:opacity-60"
+                >
+                  {ESCALA_FRECUENCIA.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  {isEs ? 'Otro hábito' : 'Other oral habit'}
+                </label>
+                <input
+                  type="text"
+                  disabled={!canEditClinical}
+                  value={hist.habitosBucales.otroHabito}
+                  onChange={(e) =>
+                    setHist({
+                      ...hist,
+                      habitosBucales: { ...hist.habitosBucales, otroHabito: e.target.value },
+                    })
+                  }
+                  placeholder={isEs ? 'Especificar (ej. irrigador, guarda...)' : 'Specify...'}
+                  className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm disabled:opacity-60"
+                />
+              </div>
+            </div>
           </div>
 
           {canEditClinical && (
@@ -843,255 +1506,6 @@ export function PreRegistroSection({
               </button>
             </div>
           )}
-        </form>
-
-        {/* Allergies Management */}
-        <div className="pt-3 border-t border-white/10 space-y-2.5">
-          <p className="text-xs font-bold text-rose-300 flex items-center gap-1.5">
-            <AlertTriangle className="w-3.5 h-3.5" />
-            {isEs ? 'Alergias registradas' : 'Recorded Allergies'}
-          </p>
-          {alergias.length > 0 ? (
-            <div className="flex flex-wrap gap-2">
-              {alergias.map((a) => (
-                <div
-                  key={a.id}
-                  className="inline-flex items-center gap-2 px-3 py-1 rounded-xl bg-rose-500/15 border border-rose-400/30 text-xs text-rose-100"
-                >
-                  <span>
-                    <strong>{a.sustancia}</strong> · {a.tipo} ({a.severidad})
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteAllergy(a.id)}
-                    className="text-rose-300 hover:text-white cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <span className="inline-block px-3 py-1 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-xs font-bold text-emerald-200">
-              NO REFIERE
-            </span>
-          )}
-          <form onSubmit={handleAddAllergy} className="grid grid-cols-1 sm:grid-cols-5 gap-2">
-            <input
-              type="text"
-              required
-              value={alergiaSustancia}
-              onChange={(e) => setAlergiaSustancia(e.target.value)}
-              placeholder={isEs ? '+ Nueva alergia (ej. Lidocaína)' : '+ New allergy'}
-              className="sm:col-span-2 px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs"
-            />
-            <select
-              value={alergiaTipo}
-              onChange={(e) => setAlergiaTipo(e.target.value)}
-              className="px-2.5 py-2 rounded-xl bg-card border border-white/15 text-white text-xs"
-            >
-              <option value="medicamento">{isEs ? 'Medicamento' : 'Drug'}</option>
-              <option value="anestesia">{isEs ? 'Anestesia' : 'Anesthesia'}</option>
-              <option value="latex">{isEs ? 'Látex' : 'Latex'}</option>
-              <option value="material_dental">{isEs ? 'Material dental' : 'Dental material'}</option>
-            </select>
-            <select
-              value={alergiaSeveridad}
-              onChange={(e) => setAlergiaSeveridad(e.target.value)}
-              className="px-2.5 py-2 rounded-xl bg-card border border-white/15 text-white text-xs"
-            >
-              <option value="leve">{isEs ? 'Leve' : 'Mild'}</option>
-              <option value="moderada">{isEs ? 'Moderada' : 'Moderate'}</option>
-              <option value="severa">{isEs ? 'Severa' : 'Severe'}</option>
-            </select>
-            <button
-              type="submit"
-              className="px-3 py-2 rounded-xl bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/40 text-rose-100 font-bold text-xs cursor-pointer"
-            >
-              + {isEs ? 'Alergia' : 'Allergy'}
-            </button>
-          </form>
-        </div>
-      </div>
-
-      {/* 3. Recepción y Citas del Paciente */}
-      <div className="p-5 rounded-2xl bg-obsidian/80 border border-white/10 space-y-4">
-        <h4 className="text-xs font-bold uppercase tracking-wider text-cyanBrand flex items-center gap-1.5">
-          <Calendar className="w-4 h-4" />
-          {isEs ? '3. Agenda y Citas del Paciente' : '3. Patient Appointments'}
-        </h4>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {citas.length === 0 ? (
-            <p className="sm:col-span-2 text-xs text-slate-400">
-              {isEs ? 'No hay citas registradas para este paciente.' : 'No appointments scheduled.'}
-            </p>
-          ) : (
-            citas.map((a) => (
-              <div key={a.id} className="p-3.5 rounded-2xl bg-card border border-white/10 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-mono text-cyanBrand font-bold">
-                    {formatDateTime(a.fechaHoraInicio)} ({a.duracionMinutos} min)
-                  </span>
-                  <span className="px-2 py-0.5 rounded-lg bg-cyanBrand/15 text-cyanBrand text-[10px] font-bold uppercase">
-                    {a.estado}
-                  </span>
-                </div>
-                <p className="text-xs sm:text-sm text-white font-semibold">{a.motivo}</p>
-                <p className="text-[11px] text-slate-400">
-                  {a.odontologoNombre} {a.consultorioSala ? `• ${a.consultorioSala}` : ''}
-                </p>
-
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {a.googleSyncStatus === 'sincronizada' && a.googleEventLink && (
-                    <a
-                      href={a.googleEventLink}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-emerald-200 text-[10px] font-semibold"
-                    >
-                      <ExternalLink className="w-3 h-3" /> Google Calendar
-                    </a>
-                  )}
-                  {a.googleSyncStatus === 'error' && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        api
-                          .sincronizarCitaGoogle(a.id)
-                          .then((res) => {
-                            onRefresh();
-                            onToast(
-                              res.status === 'sincronizada'
-                                ? 'Cita sincronizada con Google Calendar.'
-                                : `Error Google Calendar: ${res.error || ''}`,
-                              res.status !== 'sincronizada'
-                            );
-                          })
-                          .catch((err) => onToast((err as Error).message, true))
-                      }
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/20 text-amber-200 text-[10px] font-semibold cursor-pointer"
-                    >
-                      <RefreshCw className="w-3 h-3" /> Reintentar Google
-                    </button>
-                  )}
-                  {a.estado !== 'cancelada' && a.estado !== 'completada' && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        api
-                          .enviarWhatsappCita(a.id)
-                          .then((res) => {
-                            onRefresh();
-                            onToast(
-                              res.ok ? `WhatsApp enviado a ${res.telefonoDestino}.` : `Error WhatsApp: ${res.error || ''}`,
-                              !res.ok
-                            );
-                          })
-                          .catch((err) => onToast((err as Error).message, true))
-                      }
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-emerald-200 text-[10px] font-semibold cursor-pointer"
-                    >
-                      <MessageCircle className="w-3 h-3" /> WhatsApp
-                    </button>
-                  )}
-                </div>
-
-                {a.estado !== 'completada' && a.estado !== 'cancelada' && (
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => handleUpdateAppointmentState(a.id, 'en_sala')}
-                      className="px-2 py-1 rounded-lg bg-indigoBrand/30 hover:bg-indigoBrand/50 text-indigo-100 text-[10px] font-bold cursor-pointer"
-                    >
-                      {isEs ? 'En sala' : 'Checked in'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleUpdateAppointmentState(a.id, 'completada')}
-                      className="px-2 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-200 text-[10px] font-bold cursor-pointer"
-                    >
-                      {isEs ? 'Completar' : 'Complete'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleUpdateAppointmentState(a.id, 'cancelada')}
-                      className="px-2 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 text-[10px] font-bold cursor-pointer"
-                    >
-                      {isEs ? 'Cancelar' : 'Cancel'}
-                    </button>
-                  </div>
-                )}
-              </div>
-            ))
-          )}
-        </div>
-
-        <form onSubmit={handleAddAppointment} className="p-4 rounded-2xl bg-card/70 border border-white/10 space-y-3">
-          <p className="text-xs font-bold text-slate-200">
-            {isEs ? '+ Agendar Nueva Cita' : '+ Schedule New Appointment'}
-          </p>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <select
-              value={apptOdonId || defaultOdontologoId}
-              onChange={(e) => setApptOdonId(e.target.value)}
-              className="px-3 py-2 rounded-xl bg-obsidian border border-white/15 text-white text-xs"
-            >
-              {odontologos.map((o) => (
-                <option key={o.id} value={o.id}>
-                  Dr(a). {o.nombre} {o.apellidos}
-                </option>
-              ))}
-            </select>
-            <input
-              type="datetime-local"
-              required
-              value={apptInicio}
-              onChange={(e) => setApptInicio(e.target.value)}
-              className="px-3 py-2 rounded-xl bg-obsidian border border-white/15 text-white text-xs"
-            />
-            <select
-              value={apptDuracionMin}
-              onChange={(e) => setApptDuracionMin(Number(e.target.value))}
-              className="px-3 py-2 rounded-xl bg-obsidian border border-white/15 text-white text-xs"
-            >
-              <option value={30}>30 min</option>
-              <option value={45}>45 min</option>
-              <option value={60}>60 min</option>
-              <option value={90}>90 min</option>
-            </select>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-            <input
-              type="text"
-              required
-              value={apptMotivo}
-              onChange={(e) => setApptMotivo(e.target.value)}
-              placeholder={isEs ? 'Motivo de la cita *' : 'Reason *'}
-              className="sm:col-span-2 px-3 py-2 rounded-xl bg-obsidian border border-white/15 text-white text-xs"
-            />
-            <select
-              value={apptSala || consultorios[0]?.nombre || ''}
-              onChange={(e) => setApptSala(e.target.value)}
-              className="px-3 py-2 rounded-xl bg-obsidian border border-white/15 text-white text-xs"
-            >
-              {consultorios.length > 0 ? (
-                consultorios.map((c) => (
-                  <option key={c.id} value={c.nombre}>
-                    {c.nombre}
-                  </option>
-                ))
-              ) : (
-                <option value="Sillón 1">Sillón 1</option>
-              )}
-            </select>
-            <button
-              type="submit"
-              className="px-4 py-2 rounded-xl bg-indigoBrand hover:bg-indigo-500 text-white font-bold text-xs cursor-pointer"
-            >
-              + {isEs ? 'Agendar' : 'Schedule'}
-            </button>
-          </div>
         </form>
       </div>
     </div>

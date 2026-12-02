@@ -129,17 +129,20 @@ $$ LANGUAGE plpgsql;
 
 -- 4.1 Personal del consultorio (odontólogos y personal de apoyo)
 CREATE TABLE personal (
-    id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    nombre              VARCHAR(100) NOT NULL,
-    apellidos           VARCHAR(120) NOT NULL,
-    rol                 rol_personal NOT NULL DEFAULT 'odontologo',
-    especialidad        VARCHAR(120),
-    cedula_profesional  VARCHAR(50) UNIQUE,
-    telefono            VARCHAR(25),
-    email               VARCHAR(150) NOT NULL UNIQUE,
-    activo              BOOLEAN NOT NULL DEFAULT TRUE,
-    creado_en           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    actualizado_en      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    nombre                  VARCHAR(100) NOT NULL,
+    apellidos               VARCHAR(120) NOT NULL,
+    rol                     rol_personal NOT NULL DEFAULT 'odontologo',
+    especialidad            VARCHAR(120),
+    cedula_profesional      VARCHAR(50) UNIQUE,
+    institucion_educativa   VARCHAR(180),
+    profesion               VARCHAR(120),
+    fecha_expedicion_cedula DATE,
+    telefono                VARCHAR(25),
+    email                   VARCHAR(150) NOT NULL UNIQUE,
+    activo                  BOOLEAN NOT NULL DEFAULT TRUE,
+    creado_en               TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    actualizado_en          TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 COMMENT ON TABLE personal IS 'Odontólogos, especialistas y personal administrativo del consultorio.';
@@ -201,6 +204,10 @@ CREATE TABLE historiales_clinicos (
     frecuencia_cepillado_diario     SMALLINT,
     usa_hilo_dental                 BOOLEAN NOT NULL DEFAULT FALSE,
     ultima_visita_dental            DATE,
+    primera_vez_odontologia         BOOLEAN NOT NULL DEFAULT FALSE,
+    habitos_personales              JSONB,
+    habitos_bucales                 JSONB,
+    signos_vitales_iniciales        JSONB,
     atencion_urgencia               BOOLEAN NOT NULL DEFAULT FALSE,
     sintoma_urgencia                VARCHAR(30),
     alerta_medica                   TEXT,
@@ -455,16 +462,29 @@ COMMENT ON TABLE pagos IS 'Registro de pagos totales o abonos realizados por el 
 
 -- 4.12 Recetas médicas (encabezado)
 CREATE TABLE recetas_medicas (
-    id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    folio                   VARCHAR(30) NOT NULL UNIQUE,
-    paciente_id             UUID NOT NULL REFERENCES pacientes(id) ON DELETE RESTRICT,
-    consulta_id             UUID REFERENCES consultas_evolucion(id) ON DELETE SET NULL,
-    odontologo_id           UUID NOT NULL REFERENCES personal(id) ON DELETE RESTRICT,
-    fecha_emision           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    diagnostico_resumen     VARCHAR(255),
-    indicaciones_generales  TEXT,
-    vigencia_dias           SMALLINT NOT NULL DEFAULT 7,
-    creado_en               TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    id                              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    folio                           VARCHAR(30) NOT NULL UNIQUE,
+    paciente_id                     UUID NOT NULL REFERENCES pacientes(id) ON DELETE RESTRICT,
+    consulta_id                     UUID REFERENCES consultas_evolucion(id) ON DELETE SET NULL,
+    odontologo_id                   UUID NOT NULL REFERENCES personal(id) ON DELETE RESTRICT,
+    fecha_emision                   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    diagnostico_resumen             VARCHAR(255),
+    indicaciones_generales          TEXT,
+    vigencia_dias                   SMALLINT NOT NULL DEFAULT 7,
+    doctor_institucion_educativa    VARCHAR(180),
+    doctor_profesion                VARCHAR(120),
+    doctor_fecha_expedicion_cedula  DATE,
+    domicilio_establecimiento       TEXT,
+    doctor_firma                    VARCHAR(200),
+    paciente_edad                   SMALLINT,
+    paciente_peso                   VARCHAR(40),
+    instrucciones_administracion    TEXT,
+    advertencias_relevantes         TEXT,
+    indicaciones_alimentos          TEXT,
+    indicaciones_adicionales        TEXT,
+    recomendacion_postoperatoria    TEXT,
+    recomendacion_general           TEXT,
+    creado_en                       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT chk_receta_vigencia CHECK (vigencia_dias > 0)
 );
 
@@ -663,6 +683,24 @@ CREATE TABLE odontogramas (
 
 COMMENT ON TABLE odontogramas IS 'Odontograma clínico editable por paciente (notación FDI, estados por pieza y por las 5 superficies).';
 
+-- 4.22b Historial de versiones del odontograma guardadas por consulta
+CREATE TABLE odontograma_historial (
+    id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    paciente_id         UUID NOT NULL REFERENCES pacientes(id) ON DELETE CASCADE,
+    consulta_id         UUID REFERENCES consultas_evolucion(id) ON DELETE SET NULL,
+    cita_id             UUID REFERENCES citas(id) ON DELETE SET NULL,
+    motivo_consulta     VARCHAR(255),
+    tipo_denticion      VARCHAR(20) NOT NULL DEFAULT 'adulto',
+    piezas              JSONB NOT NULL DEFAULT '{}'::JSONB,
+    observaciones       TEXT,
+    registrado_por      UUID REFERENCES personal(id) ON DELETE SET NULL,
+    creado_en           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT chk_odontograma_hist_tipo_denticion
+        CHECK (tipo_denticion IN ('adulto', 'infantil', 'mixta'))
+);
+
+COMMENT ON TABLE odontograma_historial IS 'Historial de versiones del odontograma guardadas en cada consulta del paciente.';
+
 -- 4.23 Catálogo configurable de recomendaciones postoperatorias para recetas
 CREATE TABLE catalogo_recomendaciones_postop (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -703,6 +741,43 @@ CREATE TABLE catalogo_antecedentes_patologicos (
 );
 
 COMMENT ON TABLE catalogo_antecedentes_patologicos IS 'Catálogo maestro de antecedentes patológicos seleccionables en el registro y datos del paciente.';
+
+-- 4.26 Catálogo configurable de clasificación general de medicamentos actuales
+CREATE TABLE catalogo_clasificacion_medicamentos (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    codigo          VARCHAR(30) NOT NULL UNIQUE,
+    nombre          VARCHAR(120) NOT NULL,
+    descripcion     TEXT,
+    activo          BOOLEAN NOT NULL DEFAULT TRUE,
+    creado_en       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    actualizado_en  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+COMMENT ON TABLE catalogo_clasificacion_medicamentos IS 'Catálogo de clasificación general para registrar medicamentos actuales del paciente.';
+
+-- 4.27 Catálogo configurable de procedimientos realizados en notas de consulta
+CREATE TABLE catalogo_procedimientos (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    codigo          VARCHAR(30) NOT NULL UNIQUE,
+    nombre          VARCHAR(120) NOT NULL,
+    descripcion     TEXT,
+    activo          BOOLEAN NOT NULL DEFAULT TRUE,
+    creado_en       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    actualizado_en  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+COMMENT ON TABLE catalogo_procedimientos IS 'Catálogo maestro de procedimientos realizados seleccionables en notas de consulta.';
+
+-- 4.28 Configuración general del establecimiento (domicilio para recetas)
+CREATE TABLE configuracion_clinica (
+    id                          SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    nombre_establecimiento      VARCHAR(180) NOT NULL DEFAULT 'Muluc Clinic EHR',
+    domicilio_completo          TEXT,
+    telefono_establecimiento    VARCHAR(40),
+    actualizado_en              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+COMMENT ON TABLE configuracion_clinica IS 'Datos generales y domicilio completo del establecimiento para auto-llenado de recetas médicas.';
 
 -- -----------------------------------------------------------------------------
 -- 5. TRIGGERS PARA ACTUALIZAR actualizado_en
@@ -795,6 +870,18 @@ CREATE TRIGGER trg_catalogo_ant_patologicos_actualizado
     BEFORE UPDATE ON catalogo_antecedentes_patologicos
     FOR EACH ROW EXECUTE FUNCTION fn_actualizar_timestamp();
 
+CREATE TRIGGER trg_catalogo_clasif_med_actualizado
+    BEFORE UPDATE ON catalogo_clasificacion_medicamentos
+    FOR EACH ROW EXECUTE FUNCTION fn_actualizar_timestamp();
+
+CREATE TRIGGER trg_catalogo_procedimientos_actualizado
+    BEFORE UPDATE ON catalogo_procedimientos
+    FOR EACH ROW EXECUTE FUNCTION fn_actualizar_timestamp();
+
+CREATE TRIGGER trg_configuracion_clinica_actualizado
+    BEFORE UPDATE ON configuracion_clinica
+    FOR EACH ROW EXECUTE FUNCTION fn_actualizar_timestamp();
+
 -- -----------------------------------------------------------------------------
 -- 6. ÍNDICES DE RENDIMIENTO
 -- -----------------------------------------------------------------------------
@@ -877,6 +964,12 @@ CREATE INDEX idx_auditoria_accesos_fecha
 
 CREATE INDEX idx_auditoria_accesos_usuario
     ON auditoria_accesos (usuario_id, creado_en DESC);
+
+CREATE INDEX idx_odontograma_hist_paciente_fecha
+    ON odontograma_historial (paciente_id, creado_en DESC);
+
+CREATE INDEX idx_odontograma_hist_consulta
+    ON odontograma_historial (consulta_id);
 
 -- -----------------------------------------------------------------------------
 -- 7. VISTAS DE CONSULTA FRECUENTE

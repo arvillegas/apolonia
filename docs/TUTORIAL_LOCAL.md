@@ -80,6 +80,11 @@ psql -U postgres -h localhost -p 5433 -d consultorio_dental -v ON_ERROR_STOP=1 -
 > psql -U postgres -h localhost -p 5433 -d consultorio_dental -v ON_ERROR_STOP=1 -f database/migrations/008_add_urgencia_sintoma.sql
 > psql -U postgres -h localhost -p 5433 -d consultorio_dental -v ON_ERROR_STOP=1 -f database/migrations/009_add_catalogo_aseguradoras.sql
 > psql -U postgres -h localhost -p 5433 -d consultorio_dental -v ON_ERROR_STOP=1 -f database/migrations/010_add_catalogo_antecedentes_patologicos.sql
+> psql -U postgres -h localhost -p 5433 -d consultorio_dental -v ON_ERROR_STOP=1 -f database/migrations/011_fix_utf8_acentos_catalogos.sql
+> psql -U postgres -h localhost -p 5433 -d consultorio_dental -v ON_ERROR_STOP=1 -f database/migrations/012_add_anamnesis_habitos_signos_clasif_med.sql
+> psql -U postgres -h localhost -p 5433 -d consultorio_dental -v ON_ERROR_STOP=1 -f database/migrations/013_add_catalogo_procedimientos.sql
+> psql -U postgres -h localhost -p 5433 -d consultorio_dental -v ON_ERROR_STOP=1 -f database/migrations/014_add_odontograma_historial.sql
+> psql -U postgres -h localhost -p 5433 -d consultorio_dental -v ON_ERROR_STOP=1 -f database/migrations/015_add_receta_completa_config_clinica.sql
 > ```
 
 ### Paso 2.4 — Cuentas iniciales de acceso (Multi-Odontólogo)

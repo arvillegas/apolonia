@@ -99,6 +99,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/pacientes/*/recetas").hasAnyRole("ODONTOLOGO", "ESPECIALISTA", "ADMINISTRADOR")
                         .requestMatchers(HttpMethod.POST, "/api/pacientes/*/planes").hasAnyRole("ODONTOLOGO", "ESPECIALISTA", "ADMINISTRADOR")
                         .requestMatchers(HttpMethod.PATCH, "/api/plan-items/*/estado").hasAnyRole("ODONTOLOGO", "ESPECIALISTA", "ADMINISTRADOR")
+                        .requestMatchers(HttpMethod.PUT, "/api/configuracion/clinica").hasAnyRole("ODONTOLOGO", "ESPECIALISTA", "ADMINISTRADOR")
                         // El resto de la API requiere autenticación válida
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().permitAll()

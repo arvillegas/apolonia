@@ -46,6 +46,17 @@ public class ClinicController {
         return service.listarPersonal();
     }
 
+    @GetMapping("/configuracion/clinica")
+    public ConfiguracionClinicaDto obtenerConfiguracionClinica() {
+        return service.obtenerConfiguracionClinica();
+    }
+
+    @PutMapping("/configuracion/clinica")
+    public ConfiguracionClinicaDto guardarConfiguracionClinica(
+            @Valid @RequestBody ActualizarConfiguracionClinicaRequest req) {
+        return service.guardarConfiguracionClinica(req);
+    }
+
     @GetMapping("/catalogo-tratamientos")
     public List<CatalogoTratamientoDto> listarCatalogoTratamientos() {
         return service.listarCatalogoTratamientos();
@@ -79,6 +90,11 @@ public class ClinicController {
     @GetMapping("/pacientes/{id}/odontograma")
     public OdontogramaDto obtenerOdontograma(@PathVariable UUID id) {
         return service.obtenerOdontograma(id);
+    }
+
+    @GetMapping("/pacientes/{id}/odontograma/historial")
+    public List<OdontogramaHistorialDto> listarHistorialOdontograma(@PathVariable UUID id) {
+        return service.listarHistorialOdontograma(id);
     }
 
     @PutMapping("/pacientes/{id}/odontograma")

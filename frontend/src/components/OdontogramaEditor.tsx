@@ -1,9 +1,23 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Eraser, Info, RotateCcw, Save, Sparkles } from 'lucide-react';
+import {
+  Calendar,
+  CheckCircle2,
+  Copy,
+  Eraser,
+  Filter,
+  GitCompare,
+  History,
+  Info,
+  RotateCcw,
+  Save,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import { api } from '../services/api';
 import type { Lang } from '../i18n/translations';
 import type {
   Odontograma,
+  OdontogramaHistorialItem,
   OdontogramaPieza,
   OdontogramaSurfaceCondition,
   OdontogramaSurfaceKey,
@@ -16,10 +30,22 @@ export type OdontogramaTool =
   | 'sano'
   | 'inspeccionar';
 
+export type FindingFilter =
+  | 'todos'
+  | OdontogramaSurfaceCondition
+  | Exclude<OdontogramaToothState, 'normal'>
+  | 'con_nota';
+
+type EditorTab = 'actual' | 'historial';
+
 interface Props {
   pacienteId: string;
   odontograma?: Odontograma | null;
+  odontogramaHistorial?: OdontogramaHistorialItem[];
   actualizadoPor?: string | null;
+  consultaId?: string | null;
+  citaId?: string | null;
+  motivoConsulta?: string | null;
   lang: Lang;
   readOnly?: boolean;
   onSaved?: (saved: Odontograma) => void;
@@ -44,6 +70,8 @@ const SURFACE_COLORS: Record<OdontogramaSurfaceCondition, string> = {
   fractura: '#F59E0B',
 };
 
+const SURFACE_KEYS: OdontogramaSurfaceKey[] = ['top', 'right', 'bottom', 'left', 'center'];
+
 const TOOL_CONFIG: Array<{
   id: OdontogramaTool;
   kind: 'surface' | 'tooth' | 'utility';
@@ -65,6 +93,42 @@ const TOOL_CONFIG: Array<{
   { id: 'inspeccionar', kind: 'utility', labelEs: 'Nota / Inspeccionar', labelEn: 'Inspect / Note', color: '#94A3B8', shortEs: 'Ver' },
   { id: 'sano', kind: 'utility', labelEs: 'Limpiar / Sano', labelEn: 'Clear / Healthy', color: '#CBD5E1', shortEs: 'Borrar' },
 ];
+
+const FINDING_FILTER_OPTIONS: Array<{
+  id: FindingFilter;
+  labelEs: string;
+  labelEn: string;
+  color?: string;
+}> = [
+  { id: 'todos', labelEs: 'Todos los hallazgos', labelEn: 'All findings' },
+  { id: 'caries', labelEs: 'Caries', labelEn: 'Caries', color: '#EF4444' },
+  { id: 'obturacion', labelEs: 'Obturación / Resina', labelEn: 'Filling / Resin', color: '#3B82F6' },
+  { id: 'sellante', labelEs: 'Sellante', labelEn: 'Sealant', color: '#06B6D4' },
+  { id: 'fractura', labelEs: 'Fractura', labelEn: 'Fracture', color: '#F59E0B' },
+  { id: 'corona', labelEs: 'Corona', labelEn: 'Crown', color: '#EAB308' },
+  { id: 'endodoncia', labelEs: 'Endodoncia', labelEn: 'Root Canal', color: '#A855F7' },
+  { id: 'extraccion_indicada', labelEs: 'Extracción ind.', labelEn: 'Extraction', color: '#F43F5E' },
+  { id: 'ausente', labelEs: 'Ausente', labelEn: 'Missing', color: '#64748B' },
+  { id: 'implante', labelEs: 'Implante', labelEn: 'Implant', color: '#10B981' },
+  { id: 'protesis', labelEs: 'Prótesis', labelEn: 'Prosthesis', color: '#6366F1' },
+  { id: 'con_nota', labelEs: 'Con nota clínica', labelEn: 'With clinical note', color: '#FBBF24' },
+];
+
+const SURFACE_FILTER_SET = new Set<string>(['caries', 'obturacion', 'sellante', 'fractura']);
+
+function formatDateTime(iso: string, isEs: boolean): string {
+  try {
+    return new Date(iso).toLocaleString(isEs ? 'es-MX' : 'en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return iso;
+  }
+}
 
 export function getToothAnatomicalName(fdi: string, isEs: boolean): string {
   const q = Number(fdi[0]);
@@ -169,10 +233,85 @@ function sanitizePiezas(raw: Record<string, OdontogramaPieza> | undefined | null
   return cleaned;
 }
 
+function matchesFindingFilter(piece: OdontogramaPieza | undefined, filter: FindingFilter): boolean {
+  if (!piece || !hasAnyFinding(piece)) return false;
+  if (filter === 'todos') return true;
+  if (filter === 'con_nota') return Boolean(piece.nota?.trim());
+  if (SURFACE_FILTER_SET.has(filter)) {
+    return Object.values(piece.superficies || {}).includes(filter as OdontogramaSurfaceCondition);
+  }
+  return piece.estado === filter;
+}
+
+function canonicalPieceKey(piece?: OdontogramaPieza): string {
+  if (!piece || !hasAnyFinding(piece)) return '';
+  const estado = piece.estado || 'normal';
+  const sups = SURFACE_KEYS.map((k) => `${k}:${piece.superficies?.[k] || ''}`).join('|');
+  const nota = (piece.nota || '').trim();
+  return `${estado}#${sups}#${nota}`;
+}
+
+function describePieceCompact(fdi: string, piece: OdontogramaPieza | undefined, isEs: boolean): string {
+  if (!piece || !hasAnyFinding(piece)) return isEs ? 'Sano' : 'Healthy';
+  const parts: string[] = [];
+  if (piece.estado && piece.estado !== 'normal') {
+    const label = TOOL_CONFIG.find((t) => t.id === piece.estado)?.[isEs ? 'labelEs' : 'labelEn'] || piece.estado;
+    parts.push(label);
+  }
+  const surfs = Object.entries(piece.superficies || {})
+    .filter(([, c]) => Boolean(c))
+    .map(([s, c]) => {
+      const condLabel = TOOL_CONFIG.find((t) => t.id === c)?.[isEs ? 'labelEs' : 'labelEn'] || c;
+      return `${getSurfaceLabel(fdi, s as OdontogramaSurfaceKey, isEs)}: ${condLabel}`;
+    });
+  if (surfs.length > 0) parts.push(surfs.join(', '));
+  if (piece.nota?.trim()) parts.push(`"${piece.nota.trim()}"`);
+  return parts.join(' · ');
+}
+
+interface ToothDiffEntry {
+  fdi: string;
+  kind: 'added' | 'modified' | 'removed';
+  before: string;
+  after: string;
+}
+
+function computeSnapshotDiff(
+  currentRaw: Record<string, OdontogramaPieza> | undefined,
+  previousRaw: Record<string, OdontogramaPieza> | undefined,
+  isEs: boolean
+): ToothDiffEntry[] {
+  const current = sanitizePiezas(currentRaw);
+  const previous = sanitizePiezas(previousRaw);
+  const allFdis = Array.from(new Set([...Object.keys(current), ...Object.keys(previous)])).sort(
+    (a, b) => Number(a) - Number(b)
+  );
+  const diffs: ToothDiffEntry[] = [];
+  for (const fdi of allFdis) {
+    const currP = current[fdi];
+    const prevP = previous[fdi];
+    if (canonicalPieceKey(currP) === canonicalPieceKey(prevP)) continue;
+    const hadPrev = hasAnyFinding(prevP);
+    const hasCurr = hasAnyFinding(currP);
+    const kind: ToothDiffEntry['kind'] = !hadPrev && hasCurr ? 'added' : hadPrev && !hasCurr ? 'removed' : 'modified';
+    diffs.push({
+      fdi,
+      kind,
+      before: describePieceCompact(fdi, prevP, isEs),
+      after: describePieceCompact(fdi, currP, isEs),
+    });
+  }
+  return diffs;
+}
+
 export function OdontogramaEditor({
   pacienteId,
   odontograma,
+  odontogramaHistorial = [],
   actualizadoPor,
+  consultaId,
+  citaId,
+  motivoConsulta,
   lang,
   readOnly = false,
   onSaved,
@@ -180,6 +319,9 @@ export function OdontogramaEditor({
   onSelectTeethForTreatment,
 }: Props) {
   const isEs = lang === 'es';
+  const [activeTab, setActiveTab] = useState<EditorTab>('actual');
+
+  // --- Active (editable) odontogram state ---
   const [tipoDenticion, setTipoDenticion] = useState<'adulto' | 'infantil' | 'mixta'>(
     odontograma?.tipoDenticion || 'adulto'
   );
@@ -187,8 +329,15 @@ export function OdontogramaEditor({
   const [observaciones, setObservaciones] = useState<string>(odontograma?.observaciones || '');
   const [activeTool, setActiveTool] = useState<OdontogramaTool>('caries');
   const [selectedTooth, setSelectedTooth] = useState<string | null>(null);
+  const [findingFilter, setFindingFilter] = useState<FindingFilter>('todos');
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  // --- History tab state ---
+  const [historyList, setHistoryList] = useState<OdontogramaHistorialItem[]>(odontogramaHistorial);
+  const [selectedHistoryId, setSelectedHistoryId] = useState<string>(odontogramaHistorial[0]?.id || '');
+  const [historyFindingFilter, setHistoryFindingFilter] = useState<FindingFilter>('todos');
+  const [historySelectedTooth, setHistorySelectedTooth] = useState<string | null>(null);
 
   // Sync when switching patients or refreshing from DB
   useEffect(() => {
@@ -196,8 +345,22 @@ export function OdontogramaEditor({
     setPiezas(sanitizePiezas(odontograma?.piezas));
     setObservaciones(odontograma?.observaciones || '');
     setSelectedTooth(null);
+    setFindingFilter('todos');
     setDirty(false);
   }, [pacienteId, odontograma?.id, odontograma?.actualizadoEn]);
+
+  useEffect(() => {
+    setHistoryList(odontogramaHistorial);
+    setSelectedHistoryId((prev) =>
+      odontogramaHistorial.some((h) => h.id === prev) ? prev : odontogramaHistorial[0]?.id || ''
+    );
+  }, [odontogramaHistorial, pacienteId]);
+
+  useEffect(() => {
+    setActiveTab('actual');
+    setHistoryFindingFilter('todos');
+    setHistorySelectedTooth(null);
+  }, [pacienteId]);
 
   const findingsList = useMemo(() => {
     return Object.entries(piezas)
@@ -205,24 +368,97 @@ export function OdontogramaEditor({
       .sort(([a], [b]) => Number(a) - Number(b));
   }, [piezas]);
 
-  const stats = useMemo(() => {
-    let caries = 0;
-    let obturaciones = 0;
-    let endodoncias = 0;
-    let coronas = 0;
-    let ausentes = 0;
-    let extracciones = 0;
+  const filteredFindingsList = useMemo(() => {
+    if (findingFilter === 'todos') return findingsList;
+    return findingsList.filter(([, p]) => matchesFindingFilter(p, findingFilter));
+  }, [findingsList, findingFilter]);
+
+  const filterCounts = useMemo(() => {
+    const counts: Record<FindingFilter, number> = {
+      todos: findingsList.length,
+      caries: 0,
+      obturacion: 0,
+      sellante: 0,
+      fractura: 0,
+      corona: 0,
+      endodoncia: 0,
+      extraccion_indicada: 0,
+      ausente: 0,
+      implante: 0,
+      protesis: 0,
+      con_nota: 0,
+    };
     for (const [, p] of findingsList) {
-      if (p.estado === 'endodoncia') endodoncias++;
-      if (p.estado === 'corona') coronas++;
-      if (p.estado === 'ausente') ausentes++;
-      if (p.estado === 'extraccion_indicada') extracciones++;
-      const vals = Object.values(p.superficies || {});
-      if (vals.includes('caries')) caries++;
-      if (vals.includes('obturacion')) obturaciones++;
+      for (const opt of FINDING_FILTER_OPTIONS) {
+        if (opt.id !== 'todos' && matchesFindingFilter(p, opt.id)) {
+          counts[opt.id]++;
+        }
+      }
     }
-    return { caries, obturaciones, endodoncias, coronas, ausentes, extracciones };
+    return counts;
   }, [findingsList]);
+
+  // --- History derived state ---
+  const selectedHistoryIndex = useMemo(
+    () => historyList.findIndex((h) => h.id === selectedHistoryId),
+    [historyList, selectedHistoryId]
+  );
+  const selectedHistory = selectedHistoryIndex >= 0 ? historyList[selectedHistoryIndex] : historyList[0] || null;
+  const previousHistory =
+    selectedHistoryIndex >= 0 && selectedHistoryIndex + 1 < historyList.length
+      ? historyList[selectedHistoryIndex + 1]
+      : null;
+
+  const historyPiezas = useMemo(
+    () => sanitizePiezas(selectedHistory?.piezas),
+    [selectedHistory]
+  );
+
+  const historyFindingsList = useMemo(() => {
+    return Object.entries(historyPiezas)
+      .filter(([, p]) => hasAnyFinding(p))
+      .sort(([a], [b]) => Number(a) - Number(b));
+  }, [historyPiezas]);
+
+  const filteredHistoryFindings = useMemo(() => {
+    if (historyFindingFilter === 'todos') return historyFindingsList;
+    return historyFindingsList.filter(([, p]) => matchesFindingFilter(p, historyFindingFilter));
+  }, [historyFindingsList, historyFindingFilter]);
+
+  const historyFilterCounts = useMemo(() => {
+    const counts: Record<FindingFilter, number> = {
+      todos: historyFindingsList.length,
+      caries: 0,
+      obturacion: 0,
+      sellante: 0,
+      fractura: 0,
+      corona: 0,
+      endodoncia: 0,
+      extraccion_indicada: 0,
+      ausente: 0,
+      implante: 0,
+      protesis: 0,
+      con_nota: 0,
+    };
+    for (const [, p] of historyFindingsList) {
+      for (const opt of FINDING_FILTER_OPTIONS) {
+        if (opt.id !== 'todos' && matchesFindingFilter(p, opt.id)) {
+          counts[opt.id]++;
+        }
+      }
+    }
+    return counts;
+  }, [historyFindingsList]);
+
+  const selectedHistoryDiffs = useMemo(() => {
+    if (!selectedHistory || !previousHistory) return [];
+    return computeSnapshotDiff(selectedHistory.piezas, previousHistory.piezas, isEs);
+  }, [selectedHistory, previousHistory, isEs]);
+
+  const changedTeethSet = useMemo(
+    () => new Set(selectedHistoryDiffs.map((d) => d.fdi)),
+    [selectedHistoryDiffs]
+  );
 
   function applySurfaceClick(fdi: string, surface: OdontogramaSurfaceKey) {
     setSelectedTooth(fdi);
@@ -321,10 +557,24 @@ export function OdontogramaEditor({
         piezas,
         observaciones: observaciones.trim() || null,
         actualizadoPor: actualizadoPor || null,
+        consultaId: consultaId || null,
+        citaId: citaId || null,
+        motivoConsulta: motivoConsulta || null,
       });
       setDirty(false);
+      try {
+        const updatedHist = await api.getOdontogramaHistorial(pacienteId);
+        setHistoryList(updatedHist);
+        if (updatedHist[0]) setSelectedHistoryId(updatedHist[0].id);
+      } catch {
+        // ignore if history endpoint unavailable
+      }
       onSaved?.(saved);
-      onToast?.(isEs ? 'Odontograma guardado en el expediente del paciente.' : 'Odontogram saved to patient record.');
+      onToast?.(
+        isEs
+          ? 'Odontograma guardado y versionado en el historial de consultas.'
+          : 'Odontogram saved and versioned in consultation history.'
+      );
     } catch (err) {
       onToast?.((err as Error).message, true);
     } finally {
@@ -332,13 +582,41 @@ export function OdontogramaEditor({
     }
   }
 
-  function renderTooth(fdi: string, isLower: boolean) {
-    const data = piezas[fdi];
+  function loadHistoryIntoEditor(item: OdontogramaHistorialItem) {
+    if (readOnly) return;
+    setTipoDenticion(item.tipoDenticion || 'adulto');
+    setPiezas(sanitizePiezas(item.piezas));
+    setObservaciones(item.observaciones || '');
+    setDirty(true);
+    setActiveTab('actual');
+    onToast?.(
+      isEs
+        ? 'Versión cargada en el editor. Presiona "Guardar Odontograma" si deseas aplicarla.'
+        : 'Version loaded into editor. Click "Save Odontogram" to apply.'
+    );
+  }
+
+  function renderTooth(
+    fdi: string,
+    isLower: boolean,
+    opts: {
+      sourcePiezas: Record<string, OdontogramaPieza>;
+      currentSelected: string | null;
+      onSelect: (fdi: string) => void;
+      onSurfaceClick?: (fdi: string, s: OdontogramaSurfaceKey) => void;
+      activeFilter: FindingFilter;
+      isReadOnlyChart: boolean;
+      highlightChanged?: boolean;
+    }
+  ) {
+    const data = opts.sourcePiezas[fdi];
     const estado = data?.estado || 'normal';
     const sup = data?.superficies || {};
-    const isSelected = selectedTooth === fdi;
+    const isSelected = opts.currentSelected === fdi;
     const isMissing = estado === 'ausente';
     const hasNote = Boolean(data?.nota?.trim());
+    const matchesFilter = opts.activeFilter === 'todos' ? true : matchesFindingFilter(data, opts.activeFilter);
+    const dimmed = opts.activeFilter !== 'todos' && !matchesFilter;
 
     const surfaceFill = (s: OdontogramaSurfaceKey) => {
       if (isMissing) return 'var(--tooth-missing)';
@@ -349,25 +627,39 @@ export function OdontogramaEditor({
 
     const strokeColor = isSelected
       ? '#06B6D4'
-      : isMissing
-        ? 'var(--tooth-missing-stroke)'
-        : 'var(--tooth-stroke)';
+      : opts.highlightChanged
+        ? '#F59E0B'
+        : isMissing
+          ? 'var(--tooth-missing-stroke)'
+          : 'var(--tooth-stroke)';
 
     return (
       <div
         key={fdi}
         className={`flex flex-col items-center gap-0.5 p-1 rounded-xl transition-all ${
+          dimmed ? 'opacity-25' : ''
+        } ${
           isSelected
             ? 'bg-cyanBrand/15 ring-1 ring-cyanBrand'
-            : 'hover:bg-white/5'
+            : opts.highlightChanged
+              ? 'bg-amber-500/15 ring-1 ring-amber-400/70'
+              : opts.activeFilter !== 'todos' && matchesFilter
+                ? 'bg-cyanBrand/10 ring-1 ring-cyanBrand/55'
+                : 'hover:bg-white/5'
         }`}
       >
         {!isLower && (
           <button
             type="button"
-            onClick={() => setSelectedTooth(fdi)}
+            onClick={() => opts.onSelect(fdi)}
             className={`text-[10px] font-mono font-bold leading-none cursor-pointer flex items-center gap-0.5 ${
-              isSelected ? 'text-cyanBrand' : hasAnyFinding(data) ? 'text-white' : 'text-slate-400'
+              isSelected
+                ? 'text-cyanBrand'
+                : opts.highlightChanged
+                  ? 'text-amber-300'
+                  : hasAnyFinding(data)
+                    ? 'text-white'
+                    : 'text-slate-400'
             }`}
             title={getToothAnatomicalName(fdi, isEs)}
           >
@@ -378,7 +670,7 @@ export function OdontogramaEditor({
 
         <svg
           viewBox="0 0 44 44"
-          className={`w-9 h-9 sm:w-10 sm:h-10 select-none ${readOnly ? 'cursor-pointer' : 'cursor-crosshair'}`}
+          className={`w-9 h-9 sm:w-10 sm:h-10 select-none ${opts.isReadOnlyChart ? 'cursor-pointer' : 'cursor-crosshair'}`}
           role="group"
           aria-label={`Pieza ${fdi}`}
         >
@@ -389,7 +681,7 @@ export function OdontogramaEditor({
             stroke={strokeColor}
             strokeWidth="1.2"
             className="transition-opacity hover:opacity-80"
-            onClick={() => applySurfaceClick(fdi, 'top')}
+            onClick={() => (opts.onSurfaceClick ? opts.onSurfaceClick(fdi, 'top') : opts.onSelect(fdi))}
           >
             <title>{`${fdi} - ${getSurfaceLabel(fdi, 'top', isEs)}`}</title>
           </polygon>
@@ -399,7 +691,7 @@ export function OdontogramaEditor({
             stroke={strokeColor}
             strokeWidth="1.2"
             className="transition-opacity hover:opacity-80"
-            onClick={() => applySurfaceClick(fdi, 'right')}
+            onClick={() => (opts.onSurfaceClick ? opts.onSurfaceClick(fdi, 'right') : opts.onSelect(fdi))}
           >
             <title>{`${fdi} - ${getSurfaceLabel(fdi, 'right', isEs)}`}</title>
           </polygon>
@@ -409,7 +701,7 @@ export function OdontogramaEditor({
             stroke={strokeColor}
             strokeWidth="1.2"
             className="transition-opacity hover:opacity-80"
-            onClick={() => applySurfaceClick(fdi, 'bottom')}
+            onClick={() => (opts.onSurfaceClick ? opts.onSurfaceClick(fdi, 'bottom') : opts.onSelect(fdi))}
           >
             <title>{`${fdi} - ${getSurfaceLabel(fdi, 'bottom', isEs)}`}</title>
           </polygon>
@@ -419,7 +711,7 @@ export function OdontogramaEditor({
             stroke={strokeColor}
             strokeWidth="1.2"
             className="transition-opacity hover:opacity-80"
-            onClick={() => applySurfaceClick(fdi, 'left')}
+            onClick={() => (opts.onSurfaceClick ? opts.onSurfaceClick(fdi, 'left') : opts.onSelect(fdi))}
           >
             <title>{`${fdi} - ${getSurfaceLabel(fdi, 'left', isEs)}`}</title>
           </polygon>
@@ -432,7 +724,7 @@ export function OdontogramaEditor({
             stroke={strokeColor}
             strokeWidth="1.2"
             className="transition-opacity hover:opacity-80"
-            onClick={() => applySurfaceClick(fdi, 'center')}
+            onClick={() => (opts.onSurfaceClick ? opts.onSurfaceClick(fdi, 'center') : opts.onSelect(fdi))}
           >
             <title>{`${fdi} - ${getSurfaceLabel(fdi, 'center', isEs)}`}</title>
           </rect>
@@ -500,9 +792,15 @@ export function OdontogramaEditor({
         {isLower && (
           <button
             type="button"
-            onClick={() => setSelectedTooth(fdi)}
+            onClick={() => opts.onSelect(fdi)}
             className={`text-[10px] font-mono font-bold leading-none cursor-pointer flex items-center gap-0.5 ${
-              isSelected ? 'text-cyanBrand' : hasAnyFinding(data) ? 'text-white' : 'text-slate-400'
+              isSelected
+                ? 'text-cyanBrand'
+                : opts.highlightChanged
+                  ? 'text-amber-300'
+                  : hasAnyFinding(data)
+                    ? 'text-white'
+                    : 'text-slate-400'
             }`}
             title={getToothAnatomicalName(fdi, isEs)}
           >
@@ -514,15 +812,37 @@ export function OdontogramaEditor({
     );
   }
 
-  function renderArchRow(rightList: string[], leftList: string[], isLower: boolean, label: string) {
+  function renderArchRow(
+    rightList: string[],
+    leftList: string[],
+    isLower: boolean,
+    label: string,
+    opts: {
+      sourcePiezas: Record<string, OdontogramaPieza>;
+      currentSelected: string | null;
+      onSelect: (fdi: string) => void;
+      onSurfaceClick?: (fdi: string, s: OdontogramaSurfaceKey) => void;
+      activeFilter: FindingFilter;
+      isReadOnlyChart: boolean;
+      changedSet?: Set<string>;
+    }
+  ) {
     return (
       <div className="space-y-1">
         <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 text-center">{label}</p>
         <div className="overflow-x-auto pb-1">
           <div className="inline-flex min-w-full items-center justify-center gap-1">
-            <div className="flex items-center gap-0.5">{rightList.map((fdi) => renderTooth(fdi, isLower))}</div>
+            <div className="flex items-center gap-0.5">
+              {rightList.map((fdi) =>
+                renderTooth(fdi, isLower, { ...opts, highlightChanged: opts.changedSet?.has(fdi) })
+              )}
+            </div>
             <div className="w-px h-11 bg-cyanBrand/40 mx-1.5 shrink-0" />
-            <div className="flex items-center gap-0.5">{leftList.map((fdi) => renderTooth(fdi, isLower))}</div>
+            <div className="flex items-center gap-0.5">
+              {leftList.map((fdi) =>
+                renderTooth(fdi, isLower, { ...opts, highlightChanged: opts.changedSet?.has(fdi) })
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -530,326 +850,836 @@ export function OdontogramaEditor({
   }
 
   const selectedData = selectedTooth ? piezas[selectedTooth] : undefined;
+  const activeFilterOption = FINDING_FILTER_OPTIONS.find((f) => f.id === findingFilter);
+  const activeHistoryFilterOption = FINDING_FILTER_OPTIONS.find((f) => f.id === historyFindingFilter);
 
   return (
     <div className="space-y-4">
-      {/* Top Bar: Dentition selector + stats + Save */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {(['adulto', 'infantil', 'mixta'] as const).map((mode) => (
-            <button
-              key={mode}
-              type="button"
-              disabled={readOnly && tipoDenticion !== mode}
-              onClick={() => {
-                if (readOnly) return;
-                setTipoDenticion(mode);
-                setDirty(true);
-              }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
-                tipoDenticion === mode
-                  ? 'bg-cyanBrand/20 border-cyanBrand text-cyanBrand'
-                  : readOnly
-                    ? 'bg-obsidian/40 border-white/5 text-slate-500 cursor-default'
-                    : 'bg-obsidian/80 border-white/10 text-slate-300 hover:border-white/25 cursor-pointer'
-              }`}
-            >
-              {mode === 'adulto'
-                ? isEs
-                  ? 'Permanente (32)'
-                  : 'Adult (32)'
-                : mode === 'infantil'
-                  ? isEs
-                    ? 'Infantil (20)'
-                    : 'Primary (20)'
-                  : isEs
-                    ? 'Mixta (52)'
-                    : 'Mixed (52)'}
-            </button>
-          ))}
+      {/* Mode Tabs: Odontograma Actual vs Historial por Consulta */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10">
+        <div className="inline-flex items-center gap-1.5 p-1 rounded-2xl bg-obsidian/90 border border-white/10">
+          <button
+            type="button"
+            onClick={() => setActiveTab('actual')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+              activeTab === 'actual'
+                ? 'bg-cyanBrand text-obsidian shadow-cyan-glow'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <Info className="w-3.5 h-3.5" />
+            <span>{isEs ? 'Odontograma Actual' : 'Current Odontogram'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('historial')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+              activeTab === 'historial'
+                ? 'bg-cyanBrand text-obsidian shadow-cyan-glow'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <History className="w-3.5 h-3.5" />
+            <span>
+              {isEs ? 'Historial por Consulta' : 'History by Visit'} ({historyList.length})
+            </span>
+          </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {!readOnly && dirty && (
-            <span className="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[11px] font-bold">
-              {isEs ? 'Cambios sin guardar' : 'Unsaved changes'}
+        {activeTab === 'actual' && findingFilter !== 'todos' && (
+          <button
+            type="button"
+            onClick={() => setFindingFilter('todos')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyanBrand/15 border border-cyanBrand/45 text-cyanBrand text-xs font-bold cursor-pointer"
+          >
+            <Filter className="w-3.5 h-3.5" />
+            <span>
+              {isEs ? 'Filtro:' : 'Filter:'} {isEs ? activeFilterOption?.labelEs : activeFilterOption?.labelEn} (
+              {filteredFindingsList.length})
             </span>
-          )}
-          {!readOnly && (
-            <>
-              <button
-                type="button"
-                onClick={resetAll}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-slate-300 text-xs font-semibold cursor-pointer"
-                title={isEs ? 'Limpiar todo el odontograma' : 'Reset odontogram'}
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>{isEs ? 'Reiniciar' : 'Reset'}</span>
-              </button>
-              <button
-                type="button"
-                disabled={saving}
-                onClick={handleSave}
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-cyanBrand hover:bg-sky-300 disabled:opacity-60 text-obsidian text-xs font-extrabold cursor-pointer shadow-cyan-glow"
-              >
-                <Save className="w-3.5 h-3.5" />
-                <span>{saving ? (isEs ? 'Guardando...' : 'Saving...') : isEs ? 'Guardar Odontograma' : 'Save Odontogram'}</span>
-              </button>
-            </>
-          )}
-        </div>
+            <X className="w-3.5 h-3.5" />
+          </button>
+        )}
       </div>
 
-      {/* Tool Palette (only when editable) */}
-      {!readOnly && (
-        <div className="p-3.5 rounded-2xl bg-obsidian/90 border border-white/10 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-cyanBrand">
-              {isEs
-                ? 'Herramienta activa — Haz clic en una cara o pieza para marcar'
-                : 'Active Tool — Click any tooth surface or piece to mark'}
-            </p>
-            <span className="text-[11px] text-slate-400 hidden sm:inline">
-              {isEs ? 'Notación internacional FDI' : 'FDI international notation'}
-            </span>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {TOOL_CONFIG.map((tool) => {
-              const selected = activeTool === tool.id;
-              return (
+      {/* ================================================================= */}
+      {/* TAB 1: ODONTOGRAMA ACTUAL (EDITABLE)                              */}
+      {/* ================================================================= */}
+      {activeTab === 'actual' && (
+        <>
+          {/* Top Bar: Dentition selector + stats + Save */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(['adulto', 'infantil', 'mixta'] as const).map((mode) => (
                 <button
-                  key={tool.id}
+                  key={mode}
                   type="button"
-                  onClick={() => setActiveTool(tool.id)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                    selected
-                      ? 'bg-white/15 border-cyanBrand text-white ring-1 ring-cyanBrand/60'
-                      : 'bg-card border-white/10 text-slate-300 hover:border-white/25'
+                  disabled={readOnly && tipoDenticion !== mode}
+                  onClick={() => {
+                    if (readOnly) return;
+                    setTipoDenticion(mode);
+                    setDirty(true);
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+                    tipoDenticion === mode
+                      ? 'bg-cyanBrand/20 border-cyanBrand text-cyanBrand'
+                      : readOnly
+                        ? 'bg-obsidian/40 border-white/5 text-slate-500 cursor-default'
+                        : 'bg-obsidian/80 border-white/10 text-slate-300 hover:border-white/25 cursor-pointer'
                   }`}
                 >
-                  <span
-                    className="w-2.5 h-2.5 rounded-full shrink-0"
-                    style={{ backgroundColor: tool.color }}
-                  />
-                  <span>{isEs ? tool.labelEs : tool.labelEn}</span>
+                  {mode === 'adulto'
+                    ? isEs
+                      ? 'Permanente (32)'
+                      : 'Adult (32)'
+                    : mode === 'infantil'
+                      ? isEs
+                        ? 'Infantil (20)'
+                        : 'Primary (20)'
+                      : isEs
+                        ? 'Mixta (52)'
+                        : 'Mixed (52)'}
                 </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Odontogram Dental Chart */}
-      <div className="p-4 rounded-2xl bg-obsidian/95 border border-white/10 space-y-4">
-        {(tipoDenticion === 'adulto' || tipoDenticion === 'mixta') &&
-          renderArchRow(
-            UPPER_RIGHT_ADULT,
-            UPPER_LEFT_ADULT,
-            false,
-            isEs ? 'Arcada Superior Permanente (18–11 | 21–28)' : 'Upper Permanent Arch (18–11 | 21–28)'
-          )}
-
-        {(tipoDenticion === 'infantil' || tipoDenticion === 'mixta') &&
-          renderArchRow(
-            UPPER_RIGHT_CHILD,
-            UPPER_LEFT_CHILD,
-            false,
-            isEs ? 'Arcada Superior Temporal (55–51 | 61–65)' : 'Upper Primary Arch (55–51 | 61–65)'
-          )}
-
-        <div className="border-t border-dashed border-cyanBrand/30 my-1" />
-
-        {(tipoDenticion === 'infantil' || tipoDenticion === 'mixta') &&
-          renderArchRow(
-            LOWER_RIGHT_CHILD,
-            LOWER_LEFT_CHILD,
-            true,
-            isEs ? 'Arcada Inferior Temporal (85–81 | 71–75)' : 'Lower Primary Arch (85–81 | 71–75)'
-          )}
-
-        {(tipoDenticion === 'adulto' || tipoDenticion === 'mixta') &&
-          renderArchRow(
-            LOWER_RIGHT_ADULT,
-            LOWER_LEFT_ADULT,
-            true,
-            isEs ? 'Arcada Inferior Permanente (48–41 | 31–38)' : 'Lower Permanent Arch (48–41 | 31–38)'
-          )}
-
-        {/* Quick Legend */}
-        <div className="pt-2 border-t border-white/10 flex flex-wrap items-center justify-center gap-3 text-[11px] text-slate-300">
-          <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-sm bg-[#EF4444]" /> Caries ({stats.caries})
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-sm bg-[#3B82F6]" /> {isEs ? 'Obturación' : 'Filling'} ({stats.obturaciones})
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-sm bg-[#A855F7]" /> Endodoncia ({stats.endodoncias})
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-sm bg-[#EAB308]" /> Corona ({stats.coronas})
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-sm bg-[#F43F5E]" /> {isEs ? 'Extracción' : 'Extraction'} ({stats.extracciones})
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-sm bg-[#64748B]" /> {isEs ? 'Ausente' : 'Missing'} ({stats.ausentes})
-          </span>
-        </div>
-      </div>
-
-      {/* Selected Tooth Inspector */}
-      {selectedTooth && (
-        <div className="p-4 rounded-2xl bg-card border border-cyanBrand/40 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <span className="px-2 py-0.5 rounded-md bg-cyanBrand/20 text-cyanBrand font-mono text-xs font-bold mr-2">
-                FDI {selectedTooth}
-              </span>
-              <span className="font-bold text-sm text-white">
-                {getToothAnatomicalName(selectedTooth, isEs)}
-              </span>
-            </div>
-            {!readOnly && hasAnyFinding(selectedData) && (
-              <button
-                type="button"
-                onClick={() => clearTooth(selectedTooth)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 text-xs font-bold cursor-pointer"
-              >
-                <Eraser className="w-3.5 h-3.5" />
-                {isEs ? 'Limpiar pieza' : 'Clear tooth'}
-              </button>
-            )}
-          </div>
-
-          <div className="flex flex-wrap gap-2 text-xs">
-            <span className="px-2.5 py-1 rounded-lg bg-obsidian border border-white/10 text-slate-200">
-              {isEs ? 'Estado pieza:' : 'Tooth state:'}{' '}
-              <strong className="text-cyanBrand">{selectedData?.estado || 'sano'}</strong>
-            </span>
-            {Object.entries(selectedData?.superficies || {})
-              .filter(([, cond]) => Boolean(cond))
-              .map(([surf, cond]) => (
-                <span
-                  key={surf}
-                  className="px-2.5 py-1 rounded-lg bg-obsidian border border-white/10 text-slate-200"
-                >
-                  {getSurfaceLabel(selectedTooth, surf as OdontogramaSurfaceKey, isEs)}:{' '}
-                  <strong className="text-white">{cond}</strong>
-                </span>
               ))}
-          </div>
-
-          {!readOnly ? (
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-300 mb-1">
-                {isEs ? `Nota clínica de pieza ${selectedTooth}` : `Clinical note for tooth ${selectedTooth}`}
-              </label>
-              <input
-                type="text"
-                value={selectedData?.nota || ''}
-                onChange={(e) => updateToothNote(selectedTooth, e.target.value)}
-                placeholder={isEs ? 'Ej. Caries profunda mesio-oclusal, sensibilidad al frío...' : 'e.g. Deep caries...'}
-                className="w-full px-3 py-2 rounded-xl bg-obsidian border border-white/15 focus:border-cyanBrand text-white text-xs sm:text-sm"
-              />
             </div>
-          ) : selectedData?.nota ? (
-            <p className="text-xs text-slate-300">{selectedData.nota}</p>
-          ) : null}
-        </div>
-      )}
 
-      {/* Findings Summary & General Notes */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="p-4 rounded-2xl bg-obsidian/80 border border-white/10 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-cyanBrand flex items-center gap-1.5">
-              <Info className="w-3.5 h-3.5" />
-              {isEs ? `Hallazgos registrados (${findingsList.length})` : `Recorded Findings (${findingsList.length})`}
-            </h4>
-            {onSelectTeethForTreatment && findingsList.length > 0 && (
-              <button
-                type="button"
-                onClick={() => onSelectTeethForTreatment(findingsList.map(([fdi]) => fdi))}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigoBrand/30 hover:bg-indigoBrand/50 text-indigo-100 text-[11px] font-bold cursor-pointer"
-              >
-                <Sparkles className="w-3 h-3" />
-                {isEs ? 'Pasar piezas a Tratamientos' : 'Send to Treatments'}
-              </button>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {!readOnly && dirty && (
+                <span className="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[11px] font-bold">
+                  {isEs ? 'Cambios sin guardar' : 'Unsaved changes'}
+                </span>
+              )}
+              {!readOnly && (
+                <>
+                  <button
+                    type="button"
+                    onClick={resetAll}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-slate-300 text-xs font-semibold cursor-pointer"
+                    title={isEs ? 'Limpiar todo el odontograma' : 'Reset odontogram'}
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>{isEs ? 'Reiniciar' : 'Reset'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={handleSave}
+                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-cyanBrand hover:bg-sky-300 disabled:opacity-60 text-obsidian text-xs font-extrabold cursor-pointer shadow-cyan-glow"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>
+                      {saving
+                        ? isEs
+                          ? 'Guardando...'
+                          : 'Saving...'
+                        : isEs
+                          ? 'Guardar Odontograma'
+                          : 'Save Odontogram'}
+                    </span>
+                  </button>
+                </>
+              )}
+            </div>
           </div>
-          {findingsList.length === 0 ? (
-            <p className="text-xs text-slate-400">
-              {isEs
-                ? 'Todas las piezas aparecen sanas. Selecciona una herramienta arriba y haz clic sobre las caras dentales para registrar hallazgos.'
-                : 'All teeth appear healthy. Select a tool above and click any tooth surface to record findings.'}
-            </p>
-          ) : (
-            <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
-              {findingsList.map(([fdi, piece]) => {
-                const surfList = Object.entries(piece.superficies || {})
-                  .filter(([, c]) => Boolean(c))
-                  .map(([s, c]) => `${getSurfaceLabel(fdi, s as OdontogramaSurfaceKey, isEs)}: ${c}`);
+
+          {/* Tool Palette (only when editable) */}
+          {!readOnly && (
+            <div className="p-3.5 rounded-2xl bg-obsidian/90 border border-white/10 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-cyanBrand">
+                  {isEs
+                    ? 'Herramienta activa — Haz clic en una cara o pieza para marcar'
+                    : 'Active Tool — Click any tooth surface or piece to mark'}
+                </p>
+                <span className="text-[11px] text-slate-400 hidden sm:inline">
+                  {isEs ? 'Notación internacional FDI' : 'FDI international notation'}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {TOOL_CONFIG.map((tool) => {
+                  const selected = activeTool === tool.id;
+                  return (
+                    <button
+                      key={tool.id}
+                      type="button"
+                      onClick={() => setActiveTool(tool.id)}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                        selected
+                          ? 'bg-white/15 border-cyanBrand text-white ring-1 ring-cyanBrand/60'
+                          : 'bg-card border-white/10 text-slate-300 hover:border-white/25'
+                      }`}
+                    >
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: tool.color }}
+                      />
+                      <span>{isEs ? tool.labelEs : tool.labelEn}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Odontogram Dental Chart */}
+          <div className="p-4 rounded-2xl bg-obsidian/95 border border-white/10 space-y-4">
+            {(tipoDenticion === 'adulto' || tipoDenticion === 'mixta') &&
+              renderArchRow(
+                UPPER_RIGHT_ADULT,
+                UPPER_LEFT_ADULT,
+                false,
+                isEs ? 'Arcada Superior Permanente (18–11 | 21–28)' : 'Upper Permanent Arch (18–11 | 21–28)',
+                {
+                  sourcePiezas: piezas,
+                  currentSelected: selectedTooth,
+                  onSelect: setSelectedTooth,
+                  onSurfaceClick: applySurfaceClick,
+                  activeFilter: findingFilter,
+                  isReadOnlyChart: readOnly,
+                }
+              )}
+
+            {(tipoDenticion === 'infantil' || tipoDenticion === 'mixta') &&
+              renderArchRow(
+                UPPER_RIGHT_CHILD,
+                UPPER_LEFT_CHILD,
+                false,
+                isEs ? 'Arcada Superior Temporal (55–51 | 61–65)' : 'Upper Primary Arch (55–51 | 61–65)',
+                {
+                  sourcePiezas: piezas,
+                  currentSelected: selectedTooth,
+                  onSelect: setSelectedTooth,
+                  onSurfaceClick: applySurfaceClick,
+                  activeFilter: findingFilter,
+                  isReadOnlyChart: readOnly,
+                }
+              )}
+
+            <div className="border-t border-dashed border-cyanBrand/30 my-1" />
+
+            {(tipoDenticion === 'infantil' || tipoDenticion === 'mixta') &&
+              renderArchRow(
+                LOWER_RIGHT_CHILD,
+                LOWER_LEFT_CHILD,
+                true,
+                isEs ? 'Arcada Inferior Temporal (85–81 | 71–75)' : 'Lower Primary Arch (85–81 | 71–75)',
+                {
+                  sourcePiezas: piezas,
+                  currentSelected: selectedTooth,
+                  onSelect: setSelectedTooth,
+                  onSurfaceClick: applySurfaceClick,
+                  activeFilter: findingFilter,
+                  isReadOnlyChart: readOnly,
+                }
+              )}
+
+            {(tipoDenticion === 'adulto' || tipoDenticion === 'mixta') &&
+              renderArchRow(
+                LOWER_RIGHT_ADULT,
+                LOWER_LEFT_ADULT,
+                true,
+                isEs ? 'Arcada Inferior Permanente (48–41 | 31–38)' : 'Lower Permanent Arch (48–41 | 31–38)',
+                {
+                  sourcePiezas: piezas,
+                  currentSelected: selectedTooth,
+                  onSelect: setSelectedTooth,
+                  onSurfaceClick: applySurfaceClick,
+                  activeFilter: findingFilter,
+                  isReadOnlyChart: readOnly,
+                }
+              )}
+
+            {/* Interactive Quick Legend (click to filter findings!) */}
+            <div className="pt-2 border-t border-white/10 flex flex-wrap items-center justify-center gap-2 text-[11px] text-slate-300">
+              {FINDING_FILTER_OPTIONS.filter((opt) => opt.id !== 'todos' && opt.id !== 'con_nota').map((opt) => {
+                const count = filterCounts[opt.id];
+                const isActive = findingFilter === opt.id;
                 return (
                   <button
-                    key={fdi}
+                    key={opt.id}
                     type="button"
-                    onClick={() => setSelectedTooth(fdi)}
-                    className="w-full text-left p-2 rounded-xl bg-card hover:bg-white/10 border border-white/5 text-xs flex flex-col gap-0.5 cursor-pointer"
+                    onClick={() => setFindingFilter((curr) => (curr === opt.id ? 'todos' : opt.id))}
+                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg border transition-all cursor-pointer ${
+                      isActive
+                        ? 'bg-cyanBrand/20 border-cyanBrand text-white font-bold'
+                        : 'border-transparent hover:border-white/20 hover:bg-white/5'
+                    }`}
+                    title={isEs ? `Filtrar por ${opt.labelEs}` : `Filter by ${opt.labelEn}`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono font-bold text-cyanBrand">
-                        Pieza {fdi} <span className="font-sans font-normal text-slate-300">— {getToothAnatomicalName(fdi, isEs)}</span>
-                      </span>
-                      {piece.estado && piece.estado !== 'normal' && (
-                        <span className="px-1.5 py-0.5 rounded bg-indigoBrand/30 text-indigo-200 text-[10px] font-bold uppercase">
-                          {piece.estado.replace('_', ' ')}
-                        </span>
-                      )}
-                    </div>
-                    {surfList.length > 0 && <p className="text-[11px] text-slate-300">{surfList.join(' · ')}</p>}
-                    {piece.nota && <p className="text-[11px] text-amber-200/90 italic">“{piece.nota}”</p>}
+                    <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: opt.color }} />
+                    <span>
+                      {isEs ? opt.labelEs : opt.labelEn} ({count})
+                    </span>
                   </button>
                 );
               })}
             </div>
-          )}
-        </div>
-
-        <div className="p-4 rounded-2xl bg-obsidian/80 border border-white/10 space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300">
-              {isEs ? 'Observaciones generales del odontograma' : 'General Odontogram Notes'}
-            </h4>
-            {odontograma?.actualizadoEn && (
-              <span className="inline-flex items-center gap-1 text-[10px] text-emerald-300">
-                <CheckCircle2 className="w-3 h-3" />
-                {new Date(odontograma.actualizadoEn).toLocaleDateString('es-MX')}
-              </span>
-            )}
           </div>
-          {readOnly ? (
-            <p className="text-xs text-slate-300 whitespace-pre-wrap">
-              {observaciones || (isEs ? 'Sin observaciones registradas.' : 'No general notes recorded.')}
-            </p>
+
+          {/* Selected Tooth Inspector */}
+          {selectedTooth && (
+            <div className="p-4 rounded-2xl bg-card border border-cyanBrand/40 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="px-2 py-0.5 rounded-md bg-cyanBrand/20 text-cyanBrand font-mono text-xs font-bold mr-2">
+                    FDI {selectedTooth}
+                  </span>
+                  <span className="font-bold text-sm text-white">
+                    {getToothAnatomicalName(selectedTooth, isEs)}
+                  </span>
+                </div>
+                {!readOnly && hasAnyFinding(selectedData) && (
+                  <button
+                    type="button"
+                    onClick={() => clearTooth(selectedTooth)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 text-xs font-bold cursor-pointer"
+                  >
+                    <Eraser className="w-3.5 h-3.5" />
+                    {isEs ? 'Limpiar pieza' : 'Clear tooth'}
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap gap-2 text-xs">
+                <span className="px-2.5 py-1 rounded-lg bg-obsidian border border-white/10 text-slate-200">
+                  {isEs ? 'Estado pieza:' : 'Tooth state:'}{' '}
+                  <strong className="text-cyanBrand">{selectedData?.estado || 'sano'}</strong>
+                </span>
+                {Object.entries(selectedData?.superficies || {})
+                  .filter(([, cond]) => Boolean(cond))
+                  .map(([surf, cond]) => (
+                    <span
+                      key={surf}
+                      className="px-2.5 py-1 rounded-lg bg-obsidian border border-white/10 text-slate-200"
+                    >
+                      {getSurfaceLabel(selectedTooth, surf as OdontogramaSurfaceKey, isEs)}:{' '}
+                      <strong className="text-white">{cond}</strong>
+                    </span>
+                  ))}
+              </div>
+
+              {!readOnly ? (
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                    {isEs ? `Nota clínica de pieza ${selectedTooth}` : `Clinical note for tooth ${selectedTooth}`}
+                  </label>
+                  <input
+                    type="text"
+                    value={selectedData?.nota || ''}
+                    onChange={(e) => updateToothNote(selectedTooth, e.target.value)}
+                    placeholder={isEs ? 'Ej. Caries profunda mesio-oclusal, sensibilidad al frío...' : 'e.g. Deep caries...'}
+                    className="w-full px-3 py-2 rounded-xl bg-obsidian border border-white/15 focus:border-cyanBrand text-white text-xs sm:text-sm"
+                  />
+                </div>
+              ) : selectedData?.nota ? (
+                <p className="text-xs text-slate-300">{selectedData.nota}</p>
+              ) : null}
+            </div>
+          )}
+
+          {/* Findings Summary (with Filter by Finding Type!) & General Notes */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="p-4 rounded-2xl bg-obsidian/80 border border-white/10 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-cyanBrand flex items-center gap-1.5">
+                  <Info className="w-3.5 h-3.5" />
+                  {findingFilter === 'todos'
+                    ? isEs
+                      ? `Hallazgos registrados (${findingsList.length})`
+                      : `Recorded Findings (${findingsList.length})`
+                    : isEs
+                      ? `Hallazgos registrados (${filteredFindingsList.length} de ${findingsList.length})`
+                      : `Recorded Findings (${filteredFindingsList.length} of ${findingsList.length})`}
+                </h4>
+                {onSelectTeethForTreatment && filteredFindingsList.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onSelectTeethForTreatment(filteredFindingsList.map(([fdi]) => fdi))}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigoBrand/30 hover:bg-indigoBrand/50 text-indigo-100 text-[11px] font-bold cursor-pointer"
+                  >
+                    <Sparkles className="w-3 h-3" />
+                    {isEs ? 'Pasar piezas a Tratamientos' : 'Send to Treatments'}
+                  </button>
+                )}
+              </div>
+
+              {/* Filter by Finding Type */}
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative flex-1 min-w-[200px]">
+                  <Filter className="w-3.5 h-3.5 text-cyanBrand absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <select
+                    value={findingFilter}
+                    onChange={(e) => setFindingFilter(e.target.value as FindingFilter)}
+                    aria-label={isEs ? 'Filtrar hallazgos por tipo' : 'Filter findings by type'}
+                    className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-card border border-white/15 focus:border-cyanBrand text-white text-xs font-semibold"
+                  >
+                    {FINDING_FILTER_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {isEs ? opt.labelEs : opt.labelEn} ({filterCounts[opt.id]})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {findingFilter !== 'todos' && (
+                  <button
+                    type="button"
+                    onClick={() => setFindingFilter('todos')}
+                    className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 text-xs font-semibold cursor-pointer"
+                  >
+                    {isEs ? 'Ver todos' : 'Show all'}
+                  </button>
+                )}
+              </div>
+
+              {findingsList.length === 0 ? (
+                <p className="text-xs text-slate-400">
+                  {isEs
+                    ? 'Todas las piezas aparecen sanas. Selecciona una herramienta arriba y haz clic sobre las caras dentales para registrar hallazgos.'
+                    : 'All teeth appear healthy. Select a tool above and click any tooth surface to record findings.'}
+                </p>
+              ) : filteredFindingsList.length === 0 ? (
+                <p className="text-xs text-slate-400 p-3 rounded-xl bg-card border border-white/5">
+                  {isEs
+                    ? `No hay piezas registradas con "${activeFilterOption?.labelEs || findingFilter}".`
+                    : `No teeth recorded with "${activeFilterOption?.labelEn || findingFilter}".`}
+                </p>
+              ) : (
+                <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+                  {filteredFindingsList.map(([fdi, piece]) => {
+                    const surfList = Object.entries(piece.superficies || {})
+                      .filter(([, c]) => Boolean(c))
+                      .map(([s, c]) => `${getSurfaceLabel(fdi, s as OdontogramaSurfaceKey, isEs)}: ${c}`);
+                    return (
+                      <button
+                        key={fdi}
+                        type="button"
+                        onClick={() => setSelectedTooth(fdi)}
+                        className={`w-full text-left p-2 rounded-xl border text-xs flex flex-col gap-0.5 cursor-pointer transition-colors ${
+                          selectedTooth === fdi
+                            ? 'bg-cyanBrand/15 border-cyanBrand/50'
+                            : 'bg-card hover:bg-white/10 border-white/5'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono font-bold text-cyanBrand">
+                            Pieza {fdi}{' '}
+                            <span className="font-sans font-normal text-slate-300">
+                              — {getToothAnatomicalName(fdi, isEs)}
+                            </span>
+                          </span>
+                          {piece.estado && piece.estado !== 'normal' && (
+                            <span className="px-1.5 py-0.5 rounded bg-indigoBrand/30 text-indigo-200 text-[10px] font-bold uppercase">
+                              {piece.estado.replace('_', ' ')}
+                            </span>
+                          )}
+                        </div>
+                        {surfList.length > 0 && <p className="text-[11px] text-slate-300">{surfList.join(' · ')}</p>}
+                        {piece.nota && <p className="text-[11px] text-amber-200/90 italic">“{piece.nota}”</p>}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="p-4 rounded-2xl bg-obsidian/80 border border-white/10 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                  {isEs ? 'Observaciones generales del odontograma' : 'General Odontogram Notes'}
+                </h4>
+                {odontograma?.actualizadoEn && (
+                  <span className="inline-flex items-center gap-1 text-[10px] text-emerald-300">
+                    <CheckCircle2 className="w-3 h-3" />
+                    {new Date(odontograma.actualizadoEn).toLocaleDateString('es-MX')}
+                  </span>
+                )}
+              </div>
+              {readOnly ? (
+                <p className="text-xs text-slate-300 whitespace-pre-wrap">
+                  {observaciones || (isEs ? 'Sin observaciones registradas.' : 'No general notes recorded.')}
+                </p>
+              ) : (
+                <textarea
+                  rows={5}
+                  value={observaciones}
+                  onChange={(e) => {
+                    setObservaciones(e.target.value);
+                    setDirty(true);
+                  }}
+                  placeholder={
+                    isEs
+                      ? 'Ej. Higiene oral regular, sarro supragingival en sector anteroinferior, oclusión clase I...'
+                      : 'e.g. Oral hygiene observations, occlusion class...'
+                  }
+                  className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 focus:border-cyanBrand text-white text-xs sm:text-sm"
+                />
+              )}
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* ================================================================= */}
+      {/* TAB 2: HISTORIAL DE ODONTOGRAMAS POR CONSULTA                     */}
+      {/* ================================================================= */}
+      {activeTab === 'historial' && (
+        <div className="space-y-4">
+          {historyList.length === 0 ? (
+            <div className="p-6 rounded-2xl bg-obsidian/80 border border-white/10 text-center space-y-2">
+              <History className="w-8 h-8 text-slate-500 mx-auto" />
+              <p className="text-sm font-bold text-white">
+                {isEs ? 'Aún no hay versiones guardadas por consulta' : 'No consultation snapshots yet'}
+              </p>
+              <p className="text-xs text-slate-400">
+                {isEs
+                  ? 'Cada vez que presiones "Guardar Odontograma" en una consulta se guardará automáticamente un registro histórico para consultar su evolución.'
+                  : 'Every time you click "Save Odontogram" during a visit, a snapshot is recorded automatically.'}
+              </p>
+            </div>
           ) : (
-            <textarea
-              rows={4}
-              value={observaciones}
-              onChange={(e) => {
-                setObservaciones(e.target.value);
-                setDirty(true);
-              }}
-              placeholder={
-                isEs
-                  ? 'Ej. Higiene oral regular, sarro supragingival en sector anteroinferior, oclusión clase I...'
-                  : 'e.g. Oral hygiene observations, occlusion class...'
-              }
-              className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 focus:border-cyanBrand text-white text-xs sm:text-sm"
-            />
+            <>
+              {/* Filters: Consulta Selector + Finding Type Filter */}
+              <div className="p-4 rounded-2xl bg-obsidian/85 border border-white/10 space-y-3">
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                  <div className="md:col-span-6">
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-cyanBrand mb-1">
+                      {isEs ? 'Filtrar por consulta / fecha guardada' : 'Select consultation / saved version'}
+                    </label>
+                    <select
+                      value={selectedHistory?.id || ''}
+                      onChange={(e) => {
+                        setSelectedHistoryId(e.target.value);
+                        setHistorySelectedTooth(null);
+                      }}
+                      className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 focus:border-cyanBrand text-white text-xs sm:text-sm font-semibold"
+                    >
+                      {historyList.map((item, idx) => (
+                        <option key={item.id} value={item.id}>
+                          {idx === 0 ? (isEs ? '★ Más reciente · ' : '★ Latest · ') : ''}
+                          {formatDateTime(item.fechaConsulta || item.creadoEn, isEs)} —{' '}
+                          {item.motivoConsulta || (isEs ? 'Actualización de odontograma' : 'Odontogram update')}
+                          {item.registradoPorNombre ? ` (${item.registradoPorNombre})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="md:col-span-4">
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-1">
+                      {isEs ? 'Filtrar hallazgos en esta versión' : 'Filter findings in this version'}
+                    </label>
+                    <select
+                      value={historyFindingFilter}
+                      onChange={(e) => setHistoryFindingFilter(e.target.value as FindingFilter)}
+                      className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 focus:border-cyanBrand text-white text-xs sm:text-sm font-semibold"
+                    >
+                      {FINDING_FILTER_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {isEs ? opt.labelEs : opt.labelEn} ({historyFilterCounts[opt.id]})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {!readOnly && selectedHistory && (
+                    <div className="md:col-span-2 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => loadHistoryIntoEditor(selectedHistory)}
+                        className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-indigoBrand/30 hover:bg-indigoBrand/50 border border-indigoBrand/50 text-indigo-100 text-xs font-bold cursor-pointer"
+                        title={isEs ? 'Cargar esta versión en el editor actual' : 'Load into editor'}
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>{isEs ? 'Cargar' : 'Load'}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Clickable Timeline Strip of Past Consultations */}
+                <div className="flex items-stretch gap-2 overflow-x-auto pb-1">
+                  {historyList.map((item, idx) => {
+                    const prev = idx + 1 < historyList.length ? historyList[idx + 1] : null;
+                    const diffCount = prev ? computeSnapshotDiff(item.piezas, prev.piezas, isEs).length : null;
+                    const totalTeeth = Object.values(sanitizePiezas(item.piezas)).length;
+                    const isSelected = selectedHistory?.id === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedHistoryId(item.id);
+                          setHistorySelectedTooth(null);
+                        }}
+                        className={`min-w-[220px] max-w-[260px] p-3 rounded-xl border text-left transition-all shrink-0 cursor-pointer space-y-1 ${
+                          isSelected
+                            ? 'bg-cyanBrand/15 border-cyanBrand shadow-cyan-glow'
+                            : 'bg-card border-white/10 hover:border-white/25'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="inline-flex items-center gap-1 font-mono text-[10px] font-bold text-cyanBrand">
+                            <Calendar className="w-3 h-3" />
+                            {formatDateTime(item.fechaConsulta || item.creadoEn, isEs)}
+                          </span>
+                          {idx === 0 && (
+                            <span className="px-1.5 py-0.5 rounded bg-cyanBrand text-obsidian text-[9px] font-extrabold uppercase">
+                              {isEs ? 'Actual' : 'Latest'}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs font-bold text-white truncate" title={item.motivoConsulta || ''}>
+                          {item.motivoConsulta || (isEs ? 'Actualización de odontograma' : 'Update')}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                          <span className="px-1.5 py-0.5 rounded bg-white/10 text-slate-300">
+                            {totalTeeth} {isEs ? 'piezas' : 'teeth'}
+                          </span>
+                          {diffCount === null ? (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-200 font-semibold">
+                              {isEs ? 'Versión inicial' : 'Initial'}
+                            </span>
+                          ) : diffCount === 0 ? (
+                            <span className="px-1.5 py-0.5 rounded bg-white/5 text-slate-400">
+                              {isEs ? 'Sin cambios' : 'No changes'}
+                            </span>
+                          ) : (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 font-bold">
+                              {diffCount} {diffCount === 1 ? (isEs ? 'cambio' : 'change') : isEs ? 'cambios' : 'changes'}
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {selectedHistory && (
+                <>
+                  {/* Selected Historical Chart */}
+                  <div className="p-4 rounded-2xl bg-obsidian/95 border border-white/10 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10">
+                      <div className="space-y-0.5">
+                        <p className="text-xs sm:text-sm font-bold text-white">
+                          {selectedHistory.motivoConsulta || (isEs ? 'Actualización de odontograma' : 'Odontogram update')}
+                        </p>
+                        <p className="text-[11px] text-slate-400">
+                          {formatDateTime(selectedHistory.fechaConsulta || selectedHistory.creadoEn, isEs)}
+                          {selectedHistory.registradoPorNombre ? ` · Dr(a). ${selectedHistory.registradoPorNombre}` : ''}
+                          {selectedHistory.consultaDiagnostico ? ` · Dx: ${selectedHistory.consultaDiagnostico}` : ''}
+                        </p>
+                      </div>
+                      {selectedHistoryDiffs.length > 0 && (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-400/40 text-amber-200 text-[11px] font-bold">
+                          <GitCompare className="w-3.5 h-3.5" />
+                          {isEs
+                            ? `Resaltado en ámbar: ${selectedHistoryDiffs.length} pieza(s) modificada(s) en esta consulta`
+                            : `Amber highlight: ${selectedHistoryDiffs.length} tooth/teeth modified in this visit`}
+                        </span>
+                      )}
+                    </div>
+
+                    {(selectedHistory.tipoDenticion === 'adulto' || selectedHistory.tipoDenticion === 'mixta') &&
+                      renderArchRow(
+                        UPPER_RIGHT_ADULT,
+                        UPPER_LEFT_ADULT,
+                        false,
+                        isEs ? 'Arcada Superior Permanente (18–11 | 21–28)' : 'Upper Permanent Arch (18–11 | 21–28)',
+                        {
+                          sourcePiezas: historyPiezas,
+                          currentSelected: historySelectedTooth,
+                          onSelect: setHistorySelectedTooth,
+                          activeFilter: historyFindingFilter,
+                          isReadOnlyChart: true,
+                          changedSet: changedTeethSet,
+                        }
+                      )}
+
+                    {(selectedHistory.tipoDenticion === 'infantil' || selectedHistory.tipoDenticion === 'mixta') &&
+                      renderArchRow(
+                        UPPER_RIGHT_CHILD,
+                        UPPER_LEFT_CHILD,
+                        false,
+                        isEs ? 'Arcada Superior Temporal (55–51 | 61–65)' : 'Upper Primary Arch (55–51 | 61–65)',
+                        {
+                          sourcePiezas: historyPiezas,
+                          currentSelected: historySelectedTooth,
+                          onSelect: setHistorySelectedTooth,
+                          activeFilter: historyFindingFilter,
+                          isReadOnlyChart: true,
+                          changedSet: changedTeethSet,
+                        }
+                      )}
+
+                    <div className="border-t border-dashed border-cyanBrand/30 my-1" />
+
+                    {(selectedHistory.tipoDenticion === 'infantil' || selectedHistory.tipoDenticion === 'mixta') &&
+                      renderArchRow(
+                        LOWER_RIGHT_CHILD,
+                        LOWER_LEFT_CHILD,
+                        true,
+                        isEs ? 'Arcada Inferior Temporal (85–81 | 71–75)' : 'Lower Primary Arch (85–81 | 71–75)',
+                        {
+                          sourcePiezas: historyPiezas,
+                          currentSelected: historySelectedTooth,
+                          onSelect: setHistorySelectedTooth,
+                          activeFilter: historyFindingFilter,
+                          isReadOnlyChart: true,
+                          changedSet: changedTeethSet,
+                        }
+                      )}
+
+                    {(selectedHistory.tipoDenticion === 'adulto' || selectedHistory.tipoDenticion === 'mixta') &&
+                      renderArchRow(
+                        LOWER_RIGHT_ADULT,
+                        LOWER_LEFT_ADULT,
+                        true,
+                        isEs ? 'Arcada Inferior Permanente (48–41 | 31–38)' : 'Lower Permanent Arch (48–41 | 31–38)',
+                        {
+                          sourcePiezas: historyPiezas,
+                          currentSelected: historySelectedTooth,
+                          onSelect: setHistorySelectedTooth,
+                          activeFilter: historyFindingFilter,
+                          isReadOnlyChart: true,
+                          changedSet: changedTeethSet,
+                        }
+                      )}
+                  </div>
+
+                  {/* Diff Panel + Filtered Findings of Selected Historical Snapshot */}
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    {/* Changes vs Previous Consultation */}
+                    <div className="p-4 rounded-2xl bg-obsidian/80 border border-white/10 space-y-2.5">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+                        <GitCompare className="w-3.5 h-3.5" />
+                        {isEs ? 'Modificaciones en esta consulta' : 'Changes in this consultation'}
+                      </h4>
+                      {!previousHistory ? (
+                        <p className="text-xs text-slate-400">
+                          {isEs
+                            ? 'Esta es la primera versión registrada del odontograma del paciente (línea base).'
+                            : 'This is the initial baseline odontogram recorded for this patient.'}
+                        </p>
+                      ) : selectedHistoryDiffs.length === 0 ? (
+                        <p className="text-xs text-slate-400">
+                          {isEs
+                            ? 'No hubo cambios en las piezas dentales respecto a la consulta anterior.'
+                            : 'No tooth changes compared to the previous visit.'}
+                        </p>
+                      ) : (
+                        <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+                          {selectedHistoryDiffs.map((diff) => (
+                            <button
+                              key={diff.fdi}
+                              type="button"
+                              onClick={() => setHistorySelectedTooth(diff.fdi)}
+                              className="w-full text-left p-2.5 rounded-xl bg-card hover:bg-white/10 border border-amber-400/25 text-xs space-y-1 cursor-pointer"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-mono font-bold text-amber-300">
+                                  Pieza {diff.fdi} — {getToothAnatomicalName(diff.fdi, isEs)}
+                                </span>
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                    diff.kind === 'added'
+                                      ? 'bg-emerald-500/20 text-emerald-200'
+                                      : diff.kind === 'removed'
+                                        ? 'bg-cyanBrand/20 text-cyanBrand'
+                                        : 'bg-amber-500/20 text-amber-200'
+                                  }`}
+                                >
+                                  {diff.kind === 'added'
+                                    ? isEs
+                                      ? 'Nuevo hallazgo'
+                                      : 'Added'
+                                    : diff.kind === 'removed'
+                                      ? isEs
+                                        ? 'Resuelto / Sano'
+                                        : 'Cleared'
+                                      : isEs
+                                        ? 'Modificado'
+                                        : 'Modified'}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-slate-400">
+                                <strong>{isEs ? 'Antes:' : 'Before:'}</strong> {diff.before}
+                              </p>
+                              <p className="text-[11px] text-white">
+                                <strong>{isEs ? 'Después:' : 'After:'}</strong> {diff.after}
+                              </p>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Findings in this historical consultation */}
+                    <div className="p-4 rounded-2xl bg-obsidian/80 border border-white/10 space-y-2.5">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-cyanBrand flex items-center gap-1.5">
+                        <Info className="w-3.5 h-3.5" />
+                        {historyFindingFilter === 'todos'
+                          ? isEs
+                            ? `Hallazgos en esta consulta (${historyFindingsList.length})`
+                            : `Findings in this visit (${historyFindingsList.length})`
+                          : isEs
+                            ? `Hallazgos (${filteredHistoryFindings.length} de ${historyFindingsList.length}) · ${activeHistoryFilterOption?.labelEs}`
+                            : `Findings (${filteredHistoryFindings.length} of ${historyFindingsList.length})`}
+                      </h4>
+                      {filteredHistoryFindings.length === 0 ? (
+                        <p className="text-xs text-slate-400">
+                          {isEs ? 'Sin hallazgos que coincidan con el filtro.' : 'No matching findings.'}
+                        </p>
+                      ) : (
+                        <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+                          {filteredHistoryFindings.map(([fdi, piece]) => {
+                            const surfList = Object.entries(piece.superficies || {})
+                              .filter(([, c]) => Boolean(c))
+                              .map(([s, c]) => `${getSurfaceLabel(fdi, s as OdontogramaSurfaceKey, isEs)}: ${c}`);
+                            return (
+                              <button
+                                key={fdi}
+                                type="button"
+                                onClick={() => setHistorySelectedTooth(fdi)}
+                                className={`w-full text-left p-2 rounded-xl border text-xs flex flex-col gap-0.5 cursor-pointer ${
+                                  historySelectedTooth === fdi
+                                    ? 'bg-cyanBrand/15 border-cyanBrand/50'
+                                    : 'bg-card hover:bg-white/10 border-white/5'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-mono font-bold text-cyanBrand">
+                                    Pieza {fdi}{' '}
+                                    <span className="font-sans font-normal text-slate-300">
+                                      — {getToothAnatomicalName(fdi, isEs)}
+                                    </span>
+                                  </span>
+                                  {piece.estado && piece.estado !== 'normal' && (
+                                    <span className="px-1.5 py-0.5 rounded bg-indigoBrand/30 text-indigo-200 text-[10px] font-bold uppercase">
+                                      {piece.estado.replace('_', ' ')}
+                                    </span>
+                                  )}
+                                </div>
+                                {surfList.length > 0 && <p className="text-[11px] text-slate-300">{surfList.join(' · ')}</p>}
+                                {piece.nota && <p className="text-[11px] text-amber-200/90 italic">“{piece.nota}”</p>}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                      {selectedHistory.observaciones && (
+                        <p className="text-[11px] text-slate-300 pt-2 border-t border-white/10">
+                          <strong>{isEs ? 'Observaciones:' : 'Notes:'}</strong> {selectedHistory.observaciones}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
+            </>
           )}
         </div>
-      </div>
+      )}
     </div>
   );
 }

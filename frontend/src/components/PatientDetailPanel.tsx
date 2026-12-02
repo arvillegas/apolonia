@@ -11,11 +11,14 @@ import type { Lang } from '../i18n/translations';
 import type {
   CatalogoAntecedentePatologico,
   CatalogoAseguradora,
+  CatalogoClasificacionMedicamento,
   CatalogoConsultorio,
   CatalogoMedicamento,
+  CatalogoProcedimiento,
   CatalogoRecomendacionPostop,
   CatalogoTipoArchivo,
   CatalogoTratamiento,
+  ConfiguracionClinica,
   ExpedienteCompleto,
   Personal,
   UserProfile,
@@ -35,6 +38,9 @@ interface Props {
   recomendacionesPostop: CatalogoRecomendacionPostop[];
   aseguradoras: CatalogoAseguradora[];
   antecedentesPatologicos: CatalogoAntecedentePatologico[];
+  clasificacionMedicamentos: CatalogoClasificacionMedicamento[];
+  procedimientos: CatalogoProcedimiento[];
+  configClinica?: ConfiguracionClinica | null;
   currentUser: UserProfile;
   lang: Lang;
   onRefresh: () => Promise<void>;
@@ -51,6 +57,9 @@ export function PatientDetailPanel({
   recomendacionesPostop,
   aseguradoras,
   antecedentesPatologicos,
+  clasificacionMedicamentos,
+  procedimientos,
+  configClinica,
   currentUser,
   lang,
   onRefresh,
@@ -58,15 +67,16 @@ export function PatientDetailPanel({
 }: Props) {
   const isEs = lang === 'es';
   const { paciente, historialClinico, alergias, consultas } = expediente;
+  const defaultConsultStartStep = consultas.length === 0 ? 2 : 1;
 
   // Default to "preregistro" (Section 1: Datos del Paciente)
   const [mode, setMode] = useState<PatientMode>('preregistro');
-  const [consultStartStep, setConsultStartStep] = useState<number>(1);
+  const [consultStartStep, setConsultStartStep] = useState<number>(defaultConsultStartStep);
 
   // Reset to Datos del Paciente whenever a different patient is selected
   useEffect(() => {
     setMode('preregistro');
-    setConsultStartStep(1);
+    setConsultStartStep(consultas.length === 0 ? 2 : 1);
   }, [paciente.id]);
 
   // Lock background page scroll while Fullscreen Consultation Mode is open
@@ -79,8 +89,8 @@ export function PatientDetailPanel({
     };
   }, [mode]);
 
-  function openConsultation(stepNum = 1) {
-    setConsultStartStep(stepNum);
+  function openConsultation(stepNum?: number) {
+    setConsultStartStep(stepNum ?? (consultas.length === 0 ? 2 : 1));
     setMode('consulta');
   }
 
@@ -227,14 +237,16 @@ export function PatientDetailPanel({
               {isEs ? 'Datos del Paciente' : 'Patient Data'}
             </p>
             <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">
-              {isEs ? 'Datos personales, contacto, anamnesis inicial y citas' : 'Demographics, intake & appointments'}
+              {isEs
+                ? 'Datos personales, contacto, anamnesis inicial, hábitos y signos vitales'
+                : 'Demographics, intake, habits & vital signs'}
             </p>
           </div>
         </button>
 
         <button
           type="button"
-          onClick={() => openConsultation(1)}
+          onClick={() => openConsultation()}
           className={`p-4 rounded-2xl border text-left transition-all cursor-pointer flex items-start gap-3 ${
             mode === 'consulta'
               ? 'bg-gradient-to-br from-indigoBrand/40 to-cyanBrand/25 border-cyanBrand shadow-cyan-glow'
@@ -260,8 +272,8 @@ export function PatientDetailPanel({
             </p>
             <p className="text-[11px] text-slate-300 mt-0.5 leading-snug">
               {isEs
-                ? 'Pantalla completa guiada: Historial, Fotos, Notas, Odontograma, Tratamientos, Recetas, Resumen y Pago'
-                : 'Fullscreen guided flow: History, Photos, Notes, Odontogram, Treatments, Rx, Summary & Checkout'}
+                ? 'Pantalla completa guiada: Historial, Fotos, Odontograma, Tratamientos, Recetas, Notas, Resumen y Pago'
+                : 'Fullscreen guided flow: History, Photos, Odontogram, Treatments, Rx, Notes, Summary & Checkout'}
             </p>
           </div>
         </button>
@@ -271,14 +283,14 @@ export function PatientDetailPanel({
       <PreRegistroSection
         expediente={expediente}
         personal={personal}
-        consultorios={consultorios}
         aseguradoras={aseguradoras}
         antecedentesPatologicos={antecedentesPatologicos}
+        clasificacionMedicamentos={clasificacionMedicamentos}
         currentUser={currentUser}
         lang={lang}
         onRefresh={onRefresh}
         onToast={onToast}
-        onStartConsultation={() => openConsultation(1)}
+        onStartConsultation={() => openConsultation()}
       />
 
       {/* Section 2: Fullscreen Consultation Overlay (covers 100% viewport, blocks background editing) */}
@@ -379,6 +391,8 @@ export function PatientDetailPanel({
                   tiposArchivo={tiposArchivo}
                   recomendacionesPostop={recomendacionesPostop}
                   antecedentesPatologicos={antecedentesPatologicos}
+                  procedimientos={procedimientos}
+                  configClinica={configClinica}
                   currentUser={currentUser}
                   lang={lang}
                   initialStep={consultStartStep}

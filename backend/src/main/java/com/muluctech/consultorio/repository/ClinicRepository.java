@@ -53,22 +53,66 @@ public class ClinicRepository {
     public List<PersonalDto> listarPersonalActivo() {
         return jdbc.sql("""
                 SELECT id, nombre, apellidos, rol::TEXT AS rol, especialidad,
-                       cedula_profesional, telefono, email
+                       cedula_profesional, institucion_educativa, profesion,
+                       fecha_expedicion_cedula, telefono, email
                 FROM personal
                 WHERE activo = TRUE
                 ORDER BY rol, apellidos, nombre
                 """)
-                .query((rs, rowNum) -> new PersonalDto(
-                        rs.getObject("id", UUID.class),
-                        rs.getString("nombre"),
-                        rs.getString("apellidos"),
-                        rs.getString("rol"),
-                        rs.getString("especialidad"),
-                        rs.getString("cedula_profesional"),
-                        rs.getString("telefono"),
-                        rs.getString("email")
-                ))
+                .query((rs, rowNum) -> {
+                    Date fec = rs.getDate("fecha_expedicion_cedula");
+                    return new PersonalDto(
+                            rs.getObject("id", UUID.class),
+                            rs.getString("nombre"),
+                            rs.getString("apellidos"),
+                            rs.getString("rol"),
+                            rs.getString("especialidad"),
+                            rs.getString("cedula_profesional"),
+                            rs.getString("institucion_educativa"),
+                            rs.getString("profesion"),
+                            fec != null ? fec.toLocalDate() : null,
+                            rs.getString("telefono"),
+                            rs.getString("email")
+                    );
+                })
                 .list();
+    }
+
+    public ConfiguracionClinicaDto obtenerConfiguracionClinica() {
+        Boolean exists = jdbc.sql("SELECT to_regclass('public.configuracion_clinica') IS NOT NULL")
+                .query(Boolean.class)
+                .single();
+        if (!Boolean.TRUE.equals(exists)) {
+            return new ConfiguracionClinicaDto("Muluc Clinic EHR · Consultorio Dental", "", "");
+        }
+        return jdbc.sql("""
+                SELECT nombre_establecimiento, domicilio_completo, telefono_establecimiento
+                FROM configuracion_clinica
+                WHERE id = 1
+                """)
+                .query((rs, rowNum) -> new ConfiguracionClinicaDto(
+                        rs.getString("nombre_establecimiento"),
+                        rs.getString("domicilio_completo"),
+                        rs.getString("telefono_establecimiento")
+                ))
+                .optional()
+                .orElse(new ConfiguracionClinicaDto("Muluc Clinic EHR · Consultorio Dental", "", ""));
+    }
+
+    public ConfiguracionClinicaDto guardarConfiguracionClinica(ActualizarConfiguracionClinicaRequest req) {
+        jdbc.sql("""
+                INSERT INTO configuracion_clinica (id, nombre_establecimiento, domicilio_completo, telefono_establecimiento)
+                VALUES (1, :nombre, :domicilio, :telefono)
+                ON CONFLICT (id) DO UPDATE SET
+                    nombre_establecimiento = EXCLUDED.nombre_establecimiento,
+                    domicilio_completo = EXCLUDED.domicilio_completo,
+                    telefono_establecimiento = EXCLUDED.telefono_establecimiento
+                """)
+                .param("nombre", req.nombreEstablecimiento().trim())
+                .param("domicilio", blankToNull(req.domicilioCompleto()))
+                .param("telefono", blankToNull(req.telefonoEstablecimiento()))
+                .update();
+        return obtenerConfiguracionClinica();
     }
 
     public List<CatalogoTratamientoDto> listarCatalogoTratamientos() {
@@ -314,7 +358,12 @@ public class ClinicRepository {
                     es_diabetico, detalle_atencion_diabetes, en_atencion_cancer, detalle_atencion_cancer,
                     es_hipertenso, tiene_cardiopatia, tiene_problemas_coagulacion,
                     esta_embarazada, fuma, consume_alcohol, frecuencia_cepillado_diario,
-                    usa_hilo_dental, ultima_visita_dental, atencion_urgencia, sintoma_urgencia,
+                    usa_hilo_dental, ultima_visita_dental,
+                    primera_vez_odontologia,
+                    habitos_personales::TEXT AS habitos_personales_json,
+                    habitos_bucales::TEXT AS habitos_bucales_json,
+                    signos_vitales_iniciales::TEXT AS signos_vitales_iniciales_json,
+                    atencion_urgencia, sintoma_urgencia,
                     alerta_medica, observaciones_generales
                 FROM historiales_clinicos
                 WHERE paciente_id = :pacienteId
@@ -343,6 +392,10 @@ public class ClinicRepository {
                             rs.getObject("frecuencia_cepillado_diario", Integer.class),
                             rs.getBoolean("usa_hilo_dental"),
                             ultimaVisita != null ? ultimaVisita.toLocalDate() : null,
+                            rs.getBoolean("primera_vez_odontologia"),
+                            parseJsonMap(rs.getString("habitos_personales_json")),
+                            parseJsonMap(rs.getString("habitos_bucales_json")),
+                            parseJsonMap(rs.getString("signos_vitales_iniciales_json")),
                             rs.getBoolean("atencion_urgencia"),
                             rs.getString("sintoma_urgencia"),
                             rs.getString("alerta_medica"),
@@ -354,6 +407,7 @@ public class ClinicRepository {
 
     public void guardarHistorialClinico(UUID pacienteId, ActualizarHistorialRequest req) {
         String sintoma = req.atencionUrgencia() ? blankToNull(req.sintomaUrgencia()) : null;
+        String antOdont = req.primeraVezOdontologia() ? null : blankToNull(req.antecedentesOdontologicos());
         jdbc.sql("""
                 INSERT INTO historiales_clinicos (
                     paciente_id, motivo_consulta_inicial, antecedentes_medicos,
@@ -361,7 +415,9 @@ public class ClinicRepository {
                     es_diabetico, detalle_atencion_diabetes, en_atencion_cancer, detalle_atencion_cancer,
                     es_hipertenso, tiene_cardiopatia, tiene_problemas_coagulacion,
                     esta_embarazada, fuma, consume_alcohol, frecuencia_cepillado_diario,
-                    usa_hilo_dental, ultima_visita_dental, atencion_urgencia, sintoma_urgencia,
+                    usa_hilo_dental, ultima_visita_dental,
+                    primera_vez_odontologia, habitos_personales, habitos_bucales, signos_vitales_iniciales,
+                    atencion_urgencia, sintoma_urgencia,
                     alerta_medica, observaciones_generales, actualizado_por
                 )
                 VALUES (
@@ -370,7 +426,12 @@ public class ClinicRepository {
                     :esDiabetico, :detalleAtencionDiabetes, :enAtencionCancer, :detalleAtencionCancer,
                     :esHipertenso, :tieneCardiopatia, :tieneProblemasCoagulacion,
                     :estaEmbarazada, :fuma, :consumeAlcohol, :frecuenciaCepilladoDiario,
-                    :usaHiloDental, :ultimaVisitaDental, :atencionUrgencia, :sintomaUrgencia,
+                    :usaHiloDental, :ultimaVisitaDental,
+                    :primeraVezOdontologia,
+                    CAST(:habitosPersonales AS JSONB),
+                    CAST(:habitosBucales AS JSONB),
+                    CAST(:signosVitalesIniciales AS JSONB),
+                    :atencionUrgencia, :sintomaUrgencia,
                     :alertaMedica, :observacionesGenerales, :actualizadoPor
                 )
                 ON CONFLICT (paciente_id) DO UPDATE SET
@@ -392,6 +453,10 @@ public class ClinicRepository {
                     frecuencia_cepillado_diario = EXCLUDED.frecuencia_cepillado_diario,
                     usa_hilo_dental = EXCLUDED.usa_hilo_dental,
                     ultima_visita_dental = EXCLUDED.ultima_visita_dental,
+                    primera_vez_odontologia = EXCLUDED.primera_vez_odontologia,
+                    habitos_personales = EXCLUDED.habitos_personales,
+                    habitos_bucales = EXCLUDED.habitos_bucales,
+                    signos_vitales_iniciales = EXCLUDED.signos_vitales_iniciales,
                     atencion_urgencia = EXCLUDED.atencion_urgencia,
                     sintoma_urgencia = EXCLUDED.sintoma_urgencia,
                     alerta_medica = EXCLUDED.alerta_medica,
@@ -402,7 +467,7 @@ public class ClinicRepository {
                 .param("motivoConsultaInicial", blankToNull(req.motivoConsultaInicial()))
                 .param("antecedentesMedicos", blankToNull(req.antecedentesMedicos()))
                 .param("antecedentesFamiliares", blankToNull(req.antecedentesFamiliares()))
-                .param("antecedentesOdontologicos", blankToNull(req.antecedentesOdontologicos()))
+                .param("antecedentesOdontologicos", antOdont)
                 .param("medicamentosActuales", blankToNull(req.medicamentosActuales()))
                 .param("esDiabetico", req.esDiabetico())
                 .param("detalleAtencionDiabetes", blankToNull(req.detalleAtencionDiabetes()))
@@ -417,6 +482,10 @@ public class ClinicRepository {
                 .param("frecuenciaCepilladoDiario", req.frecuenciaCepilladoDiario())
                 .param("usaHiloDental", req.usaHiloDental())
                 .param("ultimaVisitaDental", req.ultimaVisitaDental())
+                .param("primeraVezOdontologia", req.primeraVezOdontologia())
+                .param("habitosPersonales", toJsonOrNull(req.habitosPersonales()))
+                .param("habitosBucales", toJsonOrNull(req.habitosBucales()))
+                .param("signosVitalesIniciales", toJsonOrNull(req.signosVitalesIniciales()))
                 .param("atencionUrgencia", req.atencionUrgencia())
                 .param("sintomaUrgencia", sintoma)
                 .param("alertaMedica", blankToNull(req.alertaMedica()))
@@ -960,7 +1029,21 @@ public class ClinicRepository {
                 SELECT
                     r.id, r.folio, r.paciente_id, r.consulta_id, r.odontologo_id,
                     o.nombre || ' ' || o.apellidos AS odontologo_nombre,
-                    o.cedula_profesional, r.fecha_emision, r.diagnostico_resumen,
+                    o.cedula_profesional,
+                    COALESCE(r.doctor_institucion_educativa, o.institucion_educativa) AS doctor_institucion_educativa,
+                    COALESCE(r.doctor_profesion, o.profesion, o.especialidad) AS doctor_profesion,
+                    COALESCE(r.doctor_fecha_expedicion_cedula, o.fecha_expedicion_cedula) AS doctor_fecha_expedicion_cedula,
+                    r.domicilio_establecimiento,
+                    r.doctor_firma,
+                    r.paciente_edad,
+                    r.paciente_peso,
+                    r.fecha_emision, r.diagnostico_resumen,
+                    r.instrucciones_administracion,
+                    r.advertencias_relevantes,
+                    r.indicaciones_alimentos,
+                    r.indicaciones_adicionales,
+                    r.recomendacion_postoperatoria,
+                    r.recomendacion_general,
                     r.indicaciones_generales, r.vigencia_dias
                 FROM recetas_medicas r
                 JOIN personal o ON o.id = r.odontologo_id
@@ -970,6 +1053,8 @@ public class ClinicRepository {
                 .param("pacienteId", pacienteId)
                 .query((rs, rowNum) -> {
                     UUID recetaId = rs.getObject("id", UUID.class);
+                    Date fecCedula = rs.getDate("doctor_fecha_expedicion_cedula");
+                    Integer pacEdad = rs.getObject("paciente_edad") != null ? rs.getInt("paciente_edad") : null;
                     return new RecetaMedicaDto(
                             recetaId,
                             rs.getString("folio"),
@@ -978,8 +1063,21 @@ public class ClinicRepository {
                             rs.getObject("odontologo_id", UUID.class),
                             rs.getString("odontologo_nombre"),
                             rs.getString("cedula_profesional"),
+                            rs.getString("doctor_institucion_educativa"),
+                            rs.getString("doctor_profesion"),
+                            fecCedula != null ? fecCedula.toLocalDate() : null,
+                            rs.getString("domicilio_establecimiento"),
+                            rs.getString("doctor_firma"),
+                            pacEdad,
+                            rs.getString("paciente_peso"),
                             rs.getObject("fecha_emision", OffsetDateTime.class),
                             rs.getString("diagnostico_resumen"),
+                            rs.getString("instrucciones_administracion"),
+                            rs.getString("advertencias_relevantes"),
+                            rs.getString("indicaciones_alimentos"),
+                            rs.getString("indicaciones_adicionales"),
+                            rs.getString("recomendacion_postoperatoria"),
+                            rs.getString("recomendacion_general"),
                             rs.getString("indicaciones_generales"),
                             rs.getInt("vigencia_dias"),
                             medsByReceta.getOrDefault(recetaId, List.of())
@@ -989,14 +1087,32 @@ public class ClinicRepository {
     }
 
     public UUID insertarReceta(String folio, UUID pacienteId, CrearRecetaRequest req) {
+        String indicacionesLegacy = blankToNull(req.indicacionesGenerales());
+        if (indicacionesLegacy == null) {
+            indicacionesLegacy = blankToNull(req.recomendacionGeneral());
+        }
         return jdbc.sql("""
                 INSERT INTO recetas_medicas (
                     folio, paciente_id, consulta_id, odontologo_id,
-                    diagnostico_resumen, indicaciones_generales, vigencia_dias
+                    doctor_institucion_educativa, doctor_profesion, doctor_fecha_expedicion_cedula,
+                    domicilio_establecimiento, doctor_firma,
+                    paciente_edad, paciente_peso,
+                    diagnostico_resumen,
+                    instrucciones_administracion, advertencias_relevantes,
+                    indicaciones_alimentos, indicaciones_adicionales,
+                    recomendacion_postoperatoria, recomendacion_general,
+                    indicaciones_generales, vigencia_dias
                 )
                 VALUES (
                     :folio, :pacienteId, :consultaId, :odontologoId,
-                    :diagnosticoResumen, :indicacionesGenerales, :vigenciaDias
+                    :doctorInstitucionEducativa, :doctorProfesion, :doctorFechaExpedicionCedula,
+                    :domicilioEstablecimiento, :doctorFirma,
+                    :pacienteEdad, :pacientePeso,
+                    :diagnosticoResumen,
+                    :instruccionesAdministracion, :advertenciasRelevantes,
+                    :indicacionesAlimentos, :indicacionesAdicionales,
+                    :recomendacionPostoperatoria, :recomendacionGeneral,
+                    :indicacionesGenerales, :vigenciaDias
                 )
                 RETURNING id
                 """)
@@ -1004,14 +1120,28 @@ public class ClinicRepository {
                 .param("pacienteId", pacienteId)
                 .param("consultaId", req.consultaId())
                 .param("odontologoId", req.odontologoId())
+                .param("doctorInstitucionEducativa", blankToNull(req.doctorInstitucionEducativa()))
+                .param("doctorProfesion", blankToNull(req.doctorProfesion()))
+                .param("doctorFechaExpedicionCedula", req.doctorFechaExpedicionCedula())
+                .param("domicilioEstablecimiento", blankToNull(req.domicilioEstablecimiento()))
+                .param("doctorFirma", blankToNull(req.doctorFirma()))
+                .param("pacienteEdad", req.pacienteEdad())
+                .param("pacientePeso", blankToNull(req.pacientePeso()))
                 .param("diagnosticoResumen", blankToNull(req.diagnosticoResumen()))
-                .param("indicacionesGenerales", blankToNull(req.indicacionesGenerales()))
+                .param("instruccionesAdministracion", blankToNull(req.instruccionesAdministracion()))
+                .param("advertenciasRelevantes", blankToNull(req.advertenciasRelevantes()))
+                .param("indicacionesAlimentos", blankToNull(req.indicacionesAlimentos()))
+                .param("indicacionesAdicionales", blankToNull(req.indicacionesAdicionales()))
+                .param("recomendacionPostoperatoria", blankToNull(req.recomendacionPostoperatoria()))
+                .param("recomendacionGeneral", blankToNull(req.recomendacionGeneral()))
+                .param("indicacionesGenerales", indicacionesLegacy)
                 .param("vigenciaDias", req.vigenciaDias() != null ? req.vigenciaDias() : 7)
                 .query(UUID.class)
                 .single();
     }
 
     public void insertarRecetaMedicamento(UUID recetaId, RecetaMedicamentoInput med, int orden) {
+        String dosisFinal = (med.dosis() == null || med.dosis().isBlank()) ? "Según indicación" : med.dosis().trim();
         jdbc.sql("""
                 INSERT INTO receta_medicamentos (
                     receta_id, medicamento, presentacion, dosis, frecuencia,
@@ -1025,7 +1155,7 @@ public class ClinicRepository {
                 .param("recetaId", recetaId)
                 .param("medicamento", med.medicamento().trim())
                 .param("presentacion", blankToNull(med.presentacion()))
-                .param("dosis", med.dosis().trim())
+                .param("dosis", dosisFinal)
                 .param("frecuencia", med.frecuencia().trim())
                 .param("duracion", med.duracion().trim())
                 .param("viaAdministracion", (med.viaAdministracion() == null || med.viaAdministracion().isBlank()) ? "Oral" : med.viaAdministracion().trim())
@@ -1201,6 +1331,193 @@ public class ClinicRepository {
                 .param("observaciones", blankToNull(req.observaciones()))
                 .param("actualizadoPor", req.actualizadoPor())
                 .update();
+
+        // Guardar también versión histórica por consulta / cita (si la tabla existe)
+        if (!tablaOdontogramaHistorialExiste()) {
+            return;
+        }
+        String motivo = blankToNull(req.motivoConsulta());
+        if (motivo == null && req.consultaId() != null) {
+            motivo = jdbc.sql("SELECT motivo_consulta FROM consultas_evolucion WHERE id = :cid")
+                    .param("cid", req.consultaId())
+                    .query(String.class)
+                    .optional()
+                    .orElse(null);
+        }
+        if (motivo == null && req.citaId() != null) {
+            motivo = jdbc.sql("SELECT motivo FROM citas WHERE id = :cid")
+                    .param("cid", req.citaId())
+                    .query(String.class)
+                    .optional()
+                    .orElse(null);
+        }
+
+        UUID existingSnapshotId = null;
+        if (req.consultaId() != null) {
+            existingSnapshotId = jdbc.sql("""
+                    SELECT id FROM odontograma_historial
+                    WHERE paciente_id = :pacienteId AND consulta_id = :consultaId
+                    ORDER BY creado_en DESC LIMIT 1
+                    """)
+                    .param("pacienteId", pacienteId)
+                    .param("consultaId", req.consultaId())
+                    .query(UUID.class)
+                    .optional()
+                    .orElse(null);
+        } else if (req.citaId() != null) {
+            existingSnapshotId = jdbc.sql("""
+                    SELECT id FROM odontograma_historial
+                    WHERE paciente_id = :pacienteId AND cita_id = :citaId AND consulta_id IS NULL
+                    ORDER BY creado_en DESC LIMIT 1
+                    """)
+                    .param("pacienteId", pacienteId)
+                    .param("citaId", req.citaId())
+                    .query(UUID.class)
+                    .optional()
+                    .orElse(null);
+        }
+
+        if (existingSnapshotId != null) {
+            jdbc.sql("""
+                    UPDATE odontograma_historial
+                    SET tipo_denticion = :tipoDenticion,
+                        piezas = CAST(:piezas AS JSONB),
+                        observaciones = :observaciones,
+                        motivo_consulta = COALESCE(:motivoConsulta, motivo_consulta),
+                        registrado_por = COALESCE(:registradoPor, registrado_por),
+                        creado_en = NOW()
+                    WHERE id = :id
+                    """)
+                    .param("id", existingSnapshotId)
+                    .param("tipoDenticion", tipo)
+                    .param("piezas", piezasJson)
+                    .param("observaciones", blankToNull(req.observaciones()))
+                    .param("motivoConsulta", motivo)
+                    .param("registradoPor", req.actualizadoPor())
+                    .update();
+        } else {
+            jdbc.sql("""
+                    INSERT INTO odontograma_historial (
+                        paciente_id, consulta_id, cita_id, motivo_consulta,
+                        tipo_denticion, piezas, observaciones, registrado_por
+                    )
+                    VALUES (
+                        :pacienteId, :consultaId, :citaId, :motivoConsulta,
+                        :tipoDenticion, CAST(:piezas AS JSONB), :observaciones, :registradoPor
+                    )
+                    """)
+                    .param("pacienteId", pacienteId)
+                    .param("consultaId", req.consultaId())
+                    .param("citaId", req.citaId())
+                    .param("motivoConsulta", motivo)
+                    .param("tipoDenticion", tipo)
+                    .param("piezas", piezasJson)
+                    .param("observaciones", blankToNull(req.observaciones()))
+                    .param("registradoPor", req.actualizadoPor())
+                    .update();
+        }
+    }
+
+    private boolean tablaOdontogramaHistorialExiste() {
+        Boolean exists = jdbc.sql("SELECT to_regclass('public.odontograma_historial') IS NOT NULL")
+                .query(Boolean.class)
+                .single();
+        return Boolean.TRUE.equals(exists);
+    }
+
+    public List<OdontogramaHistorialDto> listarHistorialOdontograma(UUID pacienteId) {
+        if (!tablaOdontogramaHistorialExiste()) {
+            return List.of();
+        }
+        return jdbc.sql("""
+                SELECT
+                    oh.id,
+                    oh.paciente_id,
+                    oh.consulta_id,
+                    oh.cita_id,
+                    COALESCE(oh.motivo_consulta, ce.motivo_consulta, ci.motivo, 'Actualización de odontograma') AS motivo_consulta,
+                    ce.diagnostico AS consulta_diagnostico,
+                    COALESCE(ce.fecha_consulta, oh.creado_en) AS fecha_consulta,
+                    oh.tipo_denticion,
+                    oh.piezas::TEXT AS piezas_json,
+                    oh.observaciones,
+                    oh.registrado_por,
+                    CASE
+                        WHEN p.id IS NOT NULL THEN p.nombre || ' ' || p.apellidos
+                        ELSE NULL
+                    END AS registrado_por_nombre,
+                    oh.creado_en
+                FROM odontograma_historial oh
+                LEFT JOIN consultas_evolucion ce ON ce.id = oh.consulta_id
+                LEFT JOIN citas ci ON ci.id = oh.cita_id
+                LEFT JOIN personal p ON p.id = oh.registrado_por
+                WHERE oh.paciente_id = :pacienteId
+                ORDER BY COALESCE(ce.fecha_consulta, oh.creado_en) DESC, oh.creado_en DESC
+                """)
+                .param("pacienteId", pacienteId)
+                .query((rs, rowNum) -> {
+                    Map<String, Object> piezas = parseJsonMap(rs.getString("piezas_json"));
+                    return new OdontogramaHistorialDto(
+                            rs.getObject("id", UUID.class),
+                            rs.getObject("paciente_id", UUID.class),
+                            rs.getObject("consulta_id", UUID.class),
+                            rs.getObject("cita_id", UUID.class),
+                            rs.getString("motivo_consulta"),
+                            rs.getString("consulta_diagnostico"),
+                            rs.getObject("fecha_consulta", OffsetDateTime.class),
+                            rs.getString("tipo_denticion"),
+                            piezas != null ? piezas : Map.of(),
+                            rs.getString("observaciones"),
+                            rs.getObject("registrado_por", UUID.class),
+                            rs.getString("registrado_por_nombre"),
+                            rs.getObject("creado_en", OffsetDateTime.class)
+                    );
+                })
+                .list();
+    }
+
+    public void vincularOdontogramaAConsulta(UUID pacienteId, UUID consultaId, UUID citaId, String motivoConsulta) {
+        if (!tablaOdontogramaHistorialExiste()) {
+            return;
+        }
+        UUID targetId = null;
+        if (citaId != null) {
+            targetId = jdbc.sql("""
+                    SELECT id FROM odontograma_historial
+                    WHERE paciente_id = :pacienteId AND cita_id = :citaId AND consulta_id IS NULL
+                    ORDER BY creado_en DESC LIMIT 1
+                    """)
+                    .param("pacienteId", pacienteId)
+                    .param("citaId", citaId)
+                    .query(UUID.class)
+                    .optional()
+                    .orElse(null);
+        }
+        if (targetId == null) {
+            targetId = jdbc.sql("""
+                    SELECT id FROM odontograma_historial
+                    WHERE paciente_id = :pacienteId
+                      AND consulta_id IS NULL
+                      AND creado_en >= NOW() - INTERVAL '12 hours'
+                    ORDER BY creado_en DESC LIMIT 1
+                    """)
+                    .param("pacienteId", pacienteId)
+                    .query(UUID.class)
+                    .optional()
+                    .orElse(null);
+        }
+        if (targetId != null) {
+            jdbc.sql("""
+                    UPDATE odontograma_historial
+                    SET consulta_id = :consultaId,
+                        motivo_consulta = COALESCE(:motivoConsulta, motivo_consulta)
+                    WHERE id = :id
+                    """)
+                    .param("id", targetId)
+                    .param("consultaId", consultaId)
+                    .param("motivoConsulta", blankToNull(motivoConsulta))
+                    .update();
+        }
     }
 
     // -------------------------------------------------------------------------
