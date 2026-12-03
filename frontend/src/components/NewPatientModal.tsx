@@ -5,6 +5,7 @@ import { translations } from '../i18n/translations';
 import type { CatalogoAntecedentePatologico, CatalogoAseguradora } from '../types/clinic';
 import { AntecedentesPatologicosSelector } from './AntecedentesPatologicosSelector';
 import { AseguradoraCombobox } from './AseguradoraCombobox';
+import { RequiredMark } from './RequiredMark';
 
 interface Props {
   open: boolean;
@@ -141,7 +142,8 @@ export function NewPatientModal({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                {isEs ? 'Nombre(s) *' : 'First Name *'}
+                {isEs ? 'Nombre(s)' : 'First Name'}
+                <RequiredMark />
               </label>
               <input
                 type="text"
@@ -154,7 +156,8 @@ export function NewPatientModal({
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                {isEs ? 'Apellidos *' : 'Last Name *'}
+                {isEs ? 'Apellidos' : 'Last Name'}
+                <RequiredMark />
               </label>
               <input
                 type="text"
@@ -170,7 +173,8 @@ export function NewPatientModal({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                {isEs ? 'Fecha de Nacimiento *' : 'Date of Birth *'}
+                {isEs ? 'Fecha de Nacimiento' : 'Date of Birth'}
+                <RequiredMark />
               </label>
               <input
                 type="date"
@@ -216,7 +220,8 @@ export function NewPatientModal({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                {isEs ? 'Teléfono *' : 'Phone *'}
+                {isEs ? 'Teléfono' : 'Phone'}
+                <RequiredMark />
               </label>
               <input
                 type="tel"
@@ -319,7 +324,8 @@ export function NewPatientModal({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                 <div>
                   <label className="block text-xs font-semibold text-amber-200 mb-1">
-                    {isEs ? 'Síntoma *' : 'Symptom *'}
+                    {isEs ? 'Síntoma' : 'Symptom'}
+                    <RequiredMark />
                   </label>
                   <select
                     value={sintomaUrgencia}
@@ -380,6 +386,7 @@ export function NewPatientModal({
               <div>
                 <label className="block text-[11px] font-semibold text-rose-200 mb-1">
                   {isEs ? 'Especificar otra alerta médica' : 'Specify other medical alert'}
+                  <RequiredMark />
                 </label>
                 <input
                   type="text"

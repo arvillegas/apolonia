@@ -304,6 +304,7 @@ CREATE TABLE catalogo_tratamientos (
     codigo                  VARCHAR(30) NOT NULL UNIQUE,
     nombre                  VARCHAR(150) NOT NULL,
     categoria               VARCHAR(80) NOT NULL,
+    herramienta_activa      VARCHAR(40),
     descripcion             TEXT,
     precio_base             NUMERIC(12, 2) NOT NULL,
     duracion_estimada_min   INTEGER NOT NULL DEFAULT 30,
@@ -779,6 +780,18 @@ CREATE TABLE configuracion_clinica (
 
 COMMENT ON TABLE configuracion_clinica IS 'Datos generales y domicilio completo del establecimiento para auto-llenado de recetas médicas.';
 
+-- 4.29 Catálogo configurable de CIE-10 (Resumen para Odontólogos)
+CREATE TABLE catalogo_cie10 (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    codigo          VARCHAR(20) NOT NULL UNIQUE,
+    nombre          TEXT NOT NULL,
+    activo          BOOLEAN NOT NULL DEFAULT TRUE,
+    creado_en       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    actualizado_en  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+COMMENT ON TABLE catalogo_cie10 IS 'Catálogo CIE-10 (Resumen para Odontólogos) para búsqueda por clave o descripción en consultas clínicas.';
+
 -- -----------------------------------------------------------------------------
 -- 5. TRIGGERS PARA ACTUALIZAR actualizado_en
 -- -----------------------------------------------------------------------------
@@ -856,6 +869,10 @@ CREATE TRIGGER trg_config_agenda_publica_actualizado
 
 CREATE TRIGGER trg_odontogramas_actualizado
     BEFORE UPDATE ON odontogramas
+    FOR EACH ROW EXECUTE FUNCTION fn_actualizar_timestamp();
+
+CREATE TRIGGER trg_catalogo_cie10_actualizado
+    BEFORE UPDATE ON catalogo_cie10
     FOR EACH ROW EXECUTE FUNCTION fn_actualizar_timestamp();
 
 CREATE TRIGGER trg_catalogo_postop_actualizado
@@ -970,6 +987,9 @@ CREATE INDEX idx_odontograma_hist_paciente_fecha
 
 CREATE INDEX idx_odontograma_hist_consulta
     ON odontograma_historial (consulta_id);
+
+CREATE INDEX idx_catalogo_cie10_codigo
+    ON catalogo_cie10 (codigo);
 
 -- -----------------------------------------------------------------------------
 -- 7. VISTAS DE CONSULTA FRECUENTE

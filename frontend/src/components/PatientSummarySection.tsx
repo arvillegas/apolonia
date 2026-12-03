@@ -11,17 +11,19 @@ import {
   Stethoscope,
 } from 'lucide-react';
 import type { Lang } from '../i18n/translations';
-import type { CatalogoTipoArchivo, ExpedienteCompleto, RecetaMedica } from '../types/clinic';
+import type { CatalogoCie10, CatalogoTipoArchivo, ExpedienteCompleto, RecetaMedica } from '../types/clinic';
 import { ClinicalImageGallery } from './ClinicalImageGallery';
 import { OdontogramaEditor } from './OdontogramaEditor';
 
 interface Props {
   expediente: ExpedienteCompleto;
   tiposArchivo: CatalogoTipoArchivo[];
+  cie10?: CatalogoCie10[];
   lang: Lang;
   onToast: (msg: string, isError?: boolean) => void;
   onStartConsultation: (initialStep?: number) => void;
   onGoToPreRegistro: () => void;
+  onGoToPagos?: () => void;
 }
 
 const currency = (n: number) =>
@@ -147,12 +149,23 @@ export function printReceta(rx: RecetaMedica, pacienteNombre: string, expediente
 export function PatientSummarySection({
   expediente,
   tiposArchivo,
+  cie10 = [],
   lang,
   onToast,
   onStartConsultation,
   onGoToPreRegistro,
+  onGoToPagos,
 }: Props) {
   const isEs = lang === 'es';
+  const resolveCie10Label = (code?: string | null) => {
+    if (!code) return '';
+    const key = code.trim().toUpperCase();
+    const noDot = key.replace(/\./g, '');
+    const match = cie10.find(
+      (item) => item.codigo.toUpperCase() === key || item.codigo.toUpperCase().replace(/\./g, '') === noDot
+    );
+    return match ? `${code} — ${match.nombre}` : code;
+  };
   const {
     paciente,
     historialClinico,
@@ -337,8 +350,11 @@ export function PatientSummarySection({
                       {c.odontologoNombre}
                     </span>
                     {c.codigoCie10 && (
-                      <span className="px-2 py-0.5 rounded bg-indigoBrand/30 text-indigo-200 font-mono text-[10px]">
-                        CIE-10: {c.codigoCie10}
+                      <span
+                        title={resolveCie10Label(c.codigoCie10)}
+                        className="px-2 py-0.5 rounded bg-indigoBrand/30 text-indigo-200 font-mono text-[10px] max-w-full truncate"
+                      >
+                        CIE-10: {resolveCie10Label(c.codigoCie10)}
                       </span>
                     )}
                     {c.piezasDentales && (
@@ -444,13 +460,15 @@ export function PatientSummarySection({
               <CreditCard className="w-4 h-4" />
               {isEs ? `Pagos y Presupuestos (${pagos.length})` : `Payments & Budgets (${pagos.length})`}
             </h3>
-            <button
-              type="button"
-              onClick={() => onStartConsultation(8)}
-              className="text-xs font-semibold text-emerald-300 hover:underline cursor-pointer"
-            >
-              {isEs ? '+ Registrar pago' : '+ Record payment'}
-            </button>
+            {onGoToPagos && (
+              <button
+                type="button"
+                onClick={onGoToPagos}
+                className="text-xs font-semibold text-emerald-300 hover:underline cursor-pointer"
+              >
+                {isEs ? 'Ir a Pagos →' : 'Go to Payments →'}
+              </button>
+            )}
           </div>
 
           {presupuestos.length > 0 && (

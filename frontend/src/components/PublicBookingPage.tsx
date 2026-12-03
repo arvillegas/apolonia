@@ -14,6 +14,7 @@ import {
   User,
 } from 'lucide-react';
 import { api } from '../services/api';
+import { RequiredMark } from './RequiredMark';
 import type { Lang } from '../i18n/translations';
 import type {
   CitaPublicaConfirmada,
@@ -541,7 +542,8 @@ export function PublicBookingPage({ lang, onToggleLang, onGoToLogin }: Props) {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                        {isEs ? 'Nombre(s) *' : 'First Name *'}
+                        {isEs ? 'Nombre(s)' : 'First Name'}
+                        <RequiredMark />
                       </label>
                       <input
                         type="text"
@@ -554,7 +556,8 @@ export function PublicBookingPage({ lang, onToggleLang, onGoToLogin }: Props) {
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                        {isEs ? 'Apellidos *' : 'Last Name *'}
+                        {isEs ? 'Apellidos' : 'Last Name'}
+                        <RequiredMark />
                       </label>
                       <input
                         type="text"
@@ -570,7 +573,8 @@ export function PublicBookingPage({ lang, onToggleLang, onGoToLogin }: Props) {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                        {isEs ? 'Teléfono / WhatsApp *' : 'Phone / WhatsApp *'}
+                        {isEs ? 'Teléfono / WhatsApp' : 'Phone / WhatsApp'}
+                        <RequiredMark />
                       </label>
                       <input
                         type="tel"
@@ -598,7 +602,8 @@ export function PublicBookingPage({ lang, onToggleLang, onGoToLogin }: Props) {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                        {isEs ? 'Fecha de nacimiento *' : 'Date of Birth *'}
+                        {isEs ? 'Fecha de nacimiento' : 'Date of Birth'}
+                        <RequiredMark />
                       </label>
                       <input
                         type="date"
@@ -610,7 +615,8 @@ export function PublicBookingPage({ lang, onToggleLang, onGoToLogin }: Props) {
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                        {isEs ? 'Motivo de la consulta *' : 'Reason for visit *'}
+                        {isEs ? 'Motivo de la consulta' : 'Reason for visit'}
+                        <RequiredMark />
                       </label>
                       <select
                         value={motivo}

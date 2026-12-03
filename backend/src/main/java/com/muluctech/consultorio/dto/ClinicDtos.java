@@ -56,6 +56,7 @@ public final class ClinicDtos {
             String codigo,
             String nombre,
             String categoria,
+            String herramientaActiva,
             String descripcion,
             BigDecimal precioBase,
             int duracionEstimadaMin

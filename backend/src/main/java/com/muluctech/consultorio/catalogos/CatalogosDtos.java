@@ -17,6 +17,7 @@ public final class CatalogosDtos {
             String codigo,
             String nombre,
             String categoria,
+            String herramientaActiva,
             String descripcion,
             BigDecimal precioBase,
             int duracionEstimadaMin,
@@ -27,6 +28,7 @@ public final class CatalogosDtos {
             @NotBlank @Size(max = 30) String codigo,
             @NotBlank @Size(max = 150) String nombre,
             @NotBlank @Size(max = 80) String categoria,
+            @NotBlank(message = "Selecciona la herramienta activa del odontograma") @Size(max = 40) String herramientaActiva,
             String descripcion,
             @NotNull @DecimalMin("0.00") BigDecimal precioBase,
             @Min(5) int duracionEstimadaMin
@@ -171,5 +173,18 @@ public final class CatalogosDtos {
             @NotBlank @Size(max = 30) String codigo,
             @NotBlank @Size(max = 120) String nombre,
             String descripcion
+    ) {}
+
+    // 10. Catálogo CIE-10 (Resumen para Odontólogos)
+    public record Cie10CatalogoDto(
+            UUID id,
+            String codigo,
+            String nombre,
+            boolean activo
+    ) {}
+
+    public record Cie10CatalogoRequest(
+            @NotBlank @Size(max = 20) String codigo,
+            @NotBlank @Size(max = 500) String nombre
     ) {}
 }

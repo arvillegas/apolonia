@@ -257,4 +257,30 @@ public class CatalogosController {
                                            @RequestBody EstadoCatalogoRequest req) {
         repo.cambiarEstadoProcedimiento(id, req.activo());
     }
+
+    // 10. Catálogo CIE-10 (Resumen para Odontólogos)
+    @GetMapping("/cie10")
+    public List<Cie10CatalogoDto> listarCie10(
+            @RequestParam(defaultValue = "false") boolean incluirInactivos) {
+        return repo.listarCie10(incluirInactivos);
+    }
+
+    @PostMapping("/cie10")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Cie10CatalogoDto crearCie10(@Valid @RequestBody Cie10CatalogoRequest req) {
+        return repo.crearCie10(req);
+    }
+
+    @PutMapping("/cie10/{id}")
+    public Cie10CatalogoDto actualizarCie10(@PathVariable UUID id,
+                                            @Valid @RequestBody Cie10CatalogoRequest req) {
+        return repo.actualizarCie10(id, req);
+    }
+
+    @PatchMapping("/cie10/{id}/estado")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void cambiarEstadoCie10(@PathVariable UUID id,
+                                   @RequestBody EstadoCatalogoRequest req) {
+        repo.cambiarEstadoCie10(id, req.activo());
+    }
 }

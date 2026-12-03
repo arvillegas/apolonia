@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { CalendarClock, Copy, ExternalLink, Save } from 'lucide-react';
 import { api } from '../services/api';
+import { RequiredMark } from './RequiredMark';
 import type { Lang } from '../i18n/translations';
 import type { AgendaPublicaConfig, CatalogoConsultorio, DiaHorario } from '../types/clinic';
 
@@ -227,7 +228,10 @@ export function PublicBookingConfigSection({ consultorios, lang, onToast }: Prop
               </select>
             </div>
             <div className="sm:col-span-2">
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">Mensaje de bienvenida al paciente</label>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Mensaje de bienvenida al paciente
+                <RequiredMark />
+              </label>
               <input
                 type="text"
                 required

@@ -4,6 +4,7 @@ import type {
   AuthSession,
   CatalogoAntecedentePatologico,
   CatalogoAseguradora,
+  CatalogoCie10,
   CatalogoClasificacionMedicamento,
   CatalogoConsultorio,
   CatalogoMedicamento,
@@ -320,6 +321,24 @@ export const api = {
     }),
   cambiarEstadoProcedimiento: (id: string, activo: boolean) =>
     request<void>(`/catalogos/procedimientos/${id}/estado`, {
+      method: 'PATCH',
+      body: JSON.stringify({ activo }),
+    }),
+
+  getCatalogoCie10: (incluirInactivos = false) =>
+    request<CatalogoCie10[]>(`/catalogos/cie10?incluirInactivos=${incluirInactivos}`),
+  crearCie10: (payload: Record<string, unknown>) =>
+    request<CatalogoCie10>('/catalogos/cie10', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  actualizarCie10: (id: string, payload: Record<string, unknown>) =>
+    request<CatalogoCie10>(`/catalogos/cie10/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  cambiarEstadoCie10: (id: string, activo: boolean) =>
+    request<void>(`/catalogos/cie10/${id}/estado`, {
       method: 'PATCH',
       body: JSON.stringify({ activo }),
     }),

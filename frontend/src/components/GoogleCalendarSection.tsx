@@ -11,6 +11,7 @@ import {
   Unlink,
 } from 'lucide-react';
 import { api } from '../services/api';
+import { RequiredMark } from './RequiredMark';
 import type { Lang } from '../i18n/translations';
 import type { GoogleCalendarConfig, GoogleCalendarItem } from '../types/clinic';
 
@@ -290,7 +291,10 @@ export function GoogleCalendarSection({ lang, onToast }: Props) {
           {/* Credentials */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">Google Client ID *</label>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Google Client ID
+                <RequiredMark />
+              </label>
               <input
                 type="text"
                 value={googleClientId}
@@ -301,7 +305,7 @@ export function GoogleCalendarSection({ lang, onToast }: Props) {
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Google Client Secret {config?.clientSecretConfigurado ? '(ya configurado)' : '*'}
+                Google Client Secret {config?.clientSecretConfigurado ? '(ya configurado)' : <RequiredMark />}
               </label>
               <input
                 type="password"

@@ -3,6 +3,7 @@ import { AlertTriangle, Calendar, Eye, EyeOff, Globe, Lock, ShieldCheck, User } 
 import { api } from '../services/api';
 import type { Lang } from '../i18n/translations';
 import type { AuthSession } from '../types/clinic';
+import { RequiredMark } from './RequiredMark';
 
 interface Props {
   lang: Lang;
@@ -142,6 +143,7 @@ export function LoginPage({ lang, onToggleLang, onLoginSuccess, onOpenPublicBook
                   className="block text-xs font-semibold text-slate-300 mb-1.5"
                 >
                   {isEs ? 'Usuario o Correo Electrónico' : 'Username or Email'}
+                  <RequiredMark />
                 </label>
                 <div className="relative">
                   <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -161,6 +163,7 @@ export function LoginPage({ lang, onToggleLang, onLoginSuccess, onOpenPublicBook
               <div>
                 <label htmlFor="loginPassword" className="block text-xs font-semibold text-slate-300 mb-1.5">
                   {isEs ? 'Contraseña' : 'Password'}
+                  <RequiredMark />
                 </label>
                 <div className="relative">
                   <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />

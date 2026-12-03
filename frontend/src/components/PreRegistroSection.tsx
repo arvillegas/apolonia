@@ -16,6 +16,7 @@ import {
   Users,
 } from 'lucide-react';
 import { api } from '../services/api';
+import { RequiredMark } from './RequiredMark';
 import type { Lang } from '../i18n/translations';
 import type {
   CatalogoAntecedentePatologico,
@@ -453,7 +454,10 @@ export function PreRegistroSection({
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
-            <label className="block text-[11px] text-slate-400 mb-1">{isEs ? 'Nombre(s) *' : 'First Name *'}</label>
+            <label className="block text-[11px] text-slate-400 mb-1">
+              {isEs ? 'Nombre(s)' : 'First Name'}
+              <RequiredMark />
+            </label>
             <input
               type="text"
               required
@@ -463,7 +467,10 @@ export function PreRegistroSection({
             />
           </div>
           <div>
-            <label className="block text-[11px] text-slate-400 mb-1">{isEs ? 'Apellidos *' : 'Last Name *'}</label>
+            <label className="block text-[11px] text-slate-400 mb-1">
+              {isEs ? 'Apellidos' : 'Last Name'}
+              <RequiredMark />
+            </label>
             <input
               type="text"
               required
@@ -473,7 +480,10 @@ export function PreRegistroSection({
             />
           </div>
           <div>
-            <label className="block text-[11px] text-slate-400 mb-1">{isEs ? 'Fecha de Nacimiento *' : 'DOB *'}</label>
+            <label className="block text-[11px] text-slate-400 mb-1">
+              {isEs ? 'Fecha de Nacimiento' : 'DOB'}
+              <RequiredMark />
+            </label>
             <input
               type="date"
               required
@@ -536,7 +546,10 @@ export function PreRegistroSection({
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
-            <label className="block text-[11px] text-slate-400 mb-1">{isEs ? 'Teléfono principal *' : 'Primary Phone *'}</label>
+            <label className="block text-[11px] text-slate-400 mb-1">
+              {isEs ? 'Teléfono principal' : 'Primary Phone'}
+              <RequiredMark />
+            </label>
             <input
               type="tel"
               required

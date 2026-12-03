@@ -84,6 +84,7 @@ export interface CatalogoTratamiento {
   codigo: string;
   nombre: string;
   categoria: string;
+  herramientaActiva?: string | null;
   descripcion?: string | null;
   precioBase: number;
   duracionEstimadaMin: number;
@@ -161,6 +162,13 @@ export interface CatalogoProcedimiento {
   codigo: string;
   nombre: string;
   descripcion?: string | null;
+  activo: boolean;
+}
+
+export interface CatalogoCie10 {
+  id: string;
+  codigo: string;
+  nombre: string;
   activo: boolean;
 }
 

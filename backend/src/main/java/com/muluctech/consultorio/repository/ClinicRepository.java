@@ -117,7 +117,7 @@ public class ClinicRepository {
 
     public List<CatalogoTratamientoDto> listarCatalogoTratamientos() {
         return jdbc.sql("""
-                SELECT id, codigo, nombre, categoria, descripcion, precio_base, duracion_estimada_min
+                SELECT id, codigo, nombre, categoria, herramienta_activa, descripcion, precio_base, duracion_estimada_min
                 FROM catalogo_tratamientos
                 WHERE activo = TRUE
                 ORDER BY categoria, nombre
@@ -127,6 +127,7 @@ public class ClinicRepository {
                         rs.getString("codigo"),
                         rs.getString("nombre"),
                         rs.getString("categoria"),
+                        rs.getString("herramienta_activa"),
                         rs.getString("descripcion"),
                         rs.getBigDecimal("precio_base"),
                         rs.getInt("duracion_estimada_min")

@@ -11,6 +11,7 @@ import type { Lang } from '../i18n/translations';
 import type {
   CatalogoAntecedentePatologico,
   CatalogoAseguradora,
+  CatalogoCie10,
   CatalogoClasificacionMedicamento,
   CatalogoConsultorio,
   CatalogoMedicamento,
@@ -40,10 +41,12 @@ interface Props {
   antecedentesPatologicos: CatalogoAntecedentePatologico[];
   clasificacionMedicamentos: CatalogoClasificacionMedicamento[];
   procedimientos: CatalogoProcedimiento[];
+  cie10: CatalogoCie10[];
   configClinica?: ConfiguracionClinica | null;
   currentUser: UserProfile;
   lang: Lang;
   onRefresh: () => Promise<void>;
+  onGoToPagos?: () => void;
   onToast: (msg: string, isError?: boolean) => void;
 }
 
@@ -59,10 +62,12 @@ export function PatientDetailPanel({
   antecedentesPatologicos,
   clasificacionMedicamentos,
   procedimientos,
+  cie10,
   configClinica,
   currentUser,
   lang,
   onRefresh,
+  onGoToPagos,
   onToast,
 }: Props) {
   const isEs = lang === 'es';
@@ -392,6 +397,7 @@ export function PatientDetailPanel({
                   recomendacionesPostop={recomendacionesPostop}
                   antecedentesPatologicos={antecedentesPatologicos}
                   procedimientos={procedimientos}
+                  cie10={cie10}
                   configClinica={configClinica}
                   currentUser={currentUser}
                   lang={lang}
@@ -400,6 +406,14 @@ export function PatientDetailPanel({
                   onToast={onToast}
                   onFinishToSummary={() => setMode('preregistro')}
                   onGoToPreRegistro={() => setMode('preregistro')}
+                  onGoToPagos={
+                    onGoToPagos
+                      ? () => {
+                          setMode('preregistro');
+                          onGoToPagos();
+                        }
+                      : undefined
+                  }
                 />
               </div>
             </div>

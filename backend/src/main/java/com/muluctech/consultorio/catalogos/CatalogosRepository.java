@@ -22,7 +22,7 @@ public class CatalogosRepository {
     // -------------------------------------------------------------------------
     public List<TratamientoCatalogoDto> listarTratamientos(boolean incluirInactivos) {
         String sql = """
-                SELECT id, codigo, nombre, categoria, descripcion, precio_base, duracion_estimada_min, activo
+                SELECT id, codigo, nombre, categoria, herramienta_activa, descripcion, precio_base, duracion_estimada_min, activo
                 FROM catalogo_tratamientos
                 """ + (incluirInactivos ? "" : " WHERE activo = TRUE ") + """
                 ORDER BY activo DESC, categoria, nombre
@@ -33,6 +33,7 @@ public class CatalogosRepository {
                         rs.getString("codigo"),
                         rs.getString("nombre"),
                         rs.getString("categoria"),
+                        rs.getString("herramienta_activa"),
                         rs.getString("descripcion"),
                         rs.getBigDecimal("precio_base"),
                         rs.getInt("duracion_estimada_min"),
@@ -43,13 +44,14 @@ public class CatalogosRepository {
 
     public TratamientoCatalogoDto crearTratamiento(TratamientoRequest req) {
         UUID id = jdbc.sql("""
-                INSERT INTO catalogo_tratamientos (codigo, nombre, categoria, descripcion, precio_base, duracion_estimada_min)
-                VALUES (:codigo, :nombre, :categoria, :descripcion, :precioBase, :duracion)
+                INSERT INTO catalogo_tratamientos (codigo, nombre, categoria, herramienta_activa, descripcion, precio_base, duracion_estimada_min)
+                VALUES (:codigo, :nombre, :categoria, :herramientaActiva, :descripcion, :precioBase, :duracion)
                 RETURNING id
                 """)
                 .param("codigo", req.codigo().trim().toUpperCase())
                 .param("nombre", req.nombre().trim())
                 .param("categoria", req.categoria().trim())
+                .param("herramientaActiva", blankToNull(req.herramientaActiva()))
                 .param("descripcion", blankToNull(req.descripcion()))
                 .param("precioBase", req.precioBase())
                 .param("duracion", req.duracionEstimadaMin())
@@ -64,6 +66,7 @@ public class CatalogosRepository {
                 SET codigo = :codigo,
                     nombre = :nombre,
                     categoria = :categoria,
+                    herramienta_activa = :herramientaActiva,
                     descripcion = :descripcion,
                     precio_base = :precioBase,
                     duracion_estimada_min = :duracion
@@ -73,6 +76,7 @@ public class CatalogosRepository {
                 .param("codigo", req.codigo().trim().toUpperCase())
                 .param("nombre", req.nombre().trim())
                 .param("categoria", req.categoria().trim())
+                .param("herramientaActiva", blankToNull(req.herramientaActiva()))
                 .param("descripcion", blankToNull(req.descripcion()))
                 .param("precioBase", req.precioBase())
                 .param("duracion", req.duracionEstimadaMin())
@@ -89,7 +93,7 @@ public class CatalogosRepository {
 
     private TratamientoCatalogoDto obtenerTratamiento(UUID id) {
         return jdbc.sql("""
-                SELECT id, codigo, nombre, categoria, descripcion, precio_base, duracion_estimada_min, activo
+                SELECT id, codigo, nombre, categoria, herramienta_activa, descripcion, precio_base, duracion_estimada_min, activo
                 FROM catalogo_tratamientos WHERE id = :id
                 """)
                 .param("id", id)
@@ -98,6 +102,7 @@ public class CatalogosRepository {
                         rs.getString("codigo"),
                         rs.getString("nombre"),
                         rs.getString("categoria"),
+                        rs.getString("herramienta_activa"),
                         rs.getString("descripcion"),
                         rs.getBigDecimal("precio_base"),
                         rs.getInt("duracion_estimada_min"),
@@ -777,6 +782,79 @@ public class CatalogosRepository {
                         rs.getString("codigo"),
                         rs.getString("nombre"),
                         rs.getString("descripcion"),
+                        rs.getBoolean("activo")
+                ))
+                .single();
+    }
+
+    // -------------------------------------------------------------------------
+    // 10. CATÁLOGO CIE-10 (RESUMEN PARA ODONTÓLOGOS)
+    // -------------------------------------------------------------------------
+    public List<Cie10CatalogoDto> listarCie10(boolean incluirInactivos) {
+        String sql = """
+                SELECT id, codigo, nombre, activo
+                FROM catalogo_cie10
+                """ + (incluirInactivos ? "" : " WHERE activo = TRUE ") + """
+                ORDER BY activo DESC, codigo ASC
+                """;
+        try {
+            return jdbc.sql(sql)
+                    .query((rs, rowNum) -> new Cie10CatalogoDto(
+                            rs.getObject("id", UUID.class),
+                            rs.getString("codigo"),
+                            rs.getString("nombre"),
+                            rs.getBoolean("activo")
+                    ))
+                    .list();
+        } catch (Exception ignored) {
+            return List.of();
+        }
+    }
+
+    public Cie10CatalogoDto crearCie10(Cie10CatalogoRequest req) {
+        UUID id = jdbc.sql("""
+                INSERT INTO catalogo_cie10 (codigo, nombre)
+                VALUES (:codigo, :nombre)
+                RETURNING id
+                """)
+                .param("codigo", req.codigo().trim().toUpperCase())
+                .param("nombre", req.nombre().trim())
+                .query(UUID.class)
+                .single();
+        return obtenerCie10(id);
+    }
+
+    public Cie10CatalogoDto actualizarCie10(UUID id, Cie10CatalogoRequest req) {
+        int rows = jdbc.sql("""
+                UPDATE catalogo_cie10
+                SET codigo = :codigo,
+                    nombre = :nombre
+                WHERE id = :id
+                """)
+                .param("id", id)
+                .param("codigo", req.codigo().trim().toUpperCase())
+                .param("nombre", req.nombre().trim())
+                .update();
+        if (rows == 0) throw new NoSuchElementException("Código CIE-10 no encontrado");
+        return obtenerCie10(id);
+    }
+
+    public void cambiarEstadoCie10(UUID id, boolean activo) {
+        int rows = jdbc.sql("UPDATE catalogo_cie10 SET activo = :activo WHERE id = :id")
+                .param("id", id).param("activo", activo).update();
+        if (rows == 0) throw new NoSuchElementException("Código CIE-10 no encontrado");
+    }
+
+    private Cie10CatalogoDto obtenerCie10(UUID id) {
+        return jdbc.sql("""
+                SELECT id, codigo, nombre, activo
+                FROM catalogo_cie10 WHERE id = :id
+                """)
+                .param("id", id)
+                .query((rs, rowNum) -> new Cie10CatalogoDto(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("codigo"),
+                        rs.getString("nombre"),
                         rs.getBoolean("activo")
                 ))
                 .single();

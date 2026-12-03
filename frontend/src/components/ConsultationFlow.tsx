@@ -8,7 +8,6 @@ import {
   Check,
   CheckCircle2,
   ClipboardList,
-  CreditCard,
   Edit3,
   FileSpreadsheet,
   FileText,
@@ -29,6 +28,7 @@ import { api } from '../services/api';
 import type { Lang } from '../i18n/translations';
 import type {
   CatalogoAntecedentePatologico,
+  CatalogoCie10,
   CatalogoConsultorio,
   CatalogoMedicamento,
   CatalogoProcedimiento,
@@ -42,7 +42,9 @@ import type {
   Personal,
   UserProfile,
 } from '../types/clinic';
+import { Cie10Combobox } from './Cie10Combobox';
 import { ClinicalImageGallery } from './ClinicalImageGallery';
+import { RequiredMark } from './RequiredMark';
 import { OdontogramaEditor } from './OdontogramaEditor';
 import { PatientSummarySection, printReceta } from './PatientSummarySection';
 
@@ -56,6 +58,7 @@ interface Props {
   recomendacionesPostop: CatalogoRecomendacionPostop[];
   antecedentesPatologicos: CatalogoAntecedentePatologico[];
   procedimientos: CatalogoProcedimiento[];
+  cie10: CatalogoCie10[];
   configClinica?: ConfiguracionClinica | null;
   currentUser: UserProfile;
   lang: Lang;
@@ -64,6 +67,7 @@ interface Props {
   onToast: (msg: string, isError?: boolean) => void;
   onFinishToSummary: () => void;
   onGoToPreRegistro: () => void;
+  onGoToPagos?: () => void;
 }
 
 const currency = (n: number) =>
@@ -91,7 +95,7 @@ const STEPS = [
   { num: 5, key: 'rx', labelEs: 'Generar Recetas', labelEn: 'Prescriptions', icon: Pill },
   { num: 6, key: 'notes', labelEs: 'Notas de Consulta', labelEn: 'Clinical Notes', icon: FileText },
   { num: 7, key: 'summary', labelEs: 'Resumen Paciente', labelEn: 'Patient Summary', icon: FileSpreadsheet },
-  { num: 8, key: 'checkout', labelEs: 'Finalizar y Pagar', labelEn: 'Finish & Pay', icon: CreditCard },
+  { num: 8, key: 'finish', labelEs: 'Finalizar', labelEn: 'Finish', icon: CheckCircle2 },
 ] as const;
 
 const DEFAULT_PROCEDIMIENTOS: CatalogoProcedimiento[] = [
@@ -103,6 +107,19 @@ const DEFAULT_PROCEDIMIENTOS: CatalogoProcedimiento[] = [
   { id: 'f-oper', codigo: 'PROC-OPER', nombre: 'Operatoria', descripcion: null, activo: true },
 ];
 
+const ODONTOGRAMA_TOOL_META: Record<string, { labelEs: string; labelEn: string; color: string }> = {
+  caries: { labelEs: 'Caries', labelEn: 'Caries', color: '#EF4444' },
+  obturacion: { labelEs: 'Obturación / Resina', labelEn: 'Filling / Resin', color: '#3B82F6' },
+  sellante: { labelEs: 'Sellante', labelEn: 'Sealant', color: '#06B6D4' },
+  fractura: { labelEs: 'Fractura', labelEn: 'Fracture', color: '#F59E0B' },
+  corona: { labelEs: 'Corona', labelEn: 'Crown', color: '#EAB308' },
+  endodoncia: { labelEs: 'Endodoncia', labelEn: 'Root Canal', color: '#A855F7' },
+  extraccion_indicada: { labelEs: 'Extracción ind.', labelEn: 'Extraction', color: '#F43F5E' },
+  ausente: { labelEs: 'Ausente', labelEn: 'Missing', color: '#64748B' },
+  implante: { labelEs: 'Implante', labelEn: 'Implant', color: '#10B981' },
+  protesis: { labelEs: 'Prótesis', labelEn: 'Prosthesis', color: '#6366F1' },
+};
+
 export function ConsultationFlow({
   expediente,
   personal,
@@ -112,6 +129,7 @@ export function ConsultationFlow({
   tiposArchivo,
   recomendacionesPostop,
   procedimientos,
+  cie10,
   configClinica,
   currentUser,
   lang,
@@ -120,6 +138,7 @@ export function ConsultationFlow({
   onToast,
   onFinishToSummary,
   onGoToPreRegistro,
+  onGoToPagos,
 }: Props) {
   const isEs = lang === 'es';
   const {
@@ -128,8 +147,6 @@ export function ConsultationFlow({
     citas,
     consultas,
     planesTratamiento,
-    presupuestos,
-    pagos,
     recetas,
     archivos,
     odontograma,
@@ -146,6 +163,22 @@ export function ConsultationFlow({
   const loggedInDoctorId = currentUser.personalId || defaultOdontologoId;
   const loggedInDoctorLabel = `Dr(a). ${currentUser.nombre} ${currentUser.apellidos}`;
   const procedimientoOptions = procedimientos.length > 0 ? procedimientos : DEFAULT_PROCEDIMIENTOS;
+
+  const cie10NameByCode = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of cie10) {
+      map.set(item.codigo.toUpperCase(), item.nombre);
+      map.set(item.codigo.toUpperCase().replace(/\./g, ''), item.nombre);
+    }
+    return map;
+  }, [cie10]);
+
+  const resolveCie10Label = (code?: string | null) => {
+    if (!code) return '';
+    const key = code.trim().toUpperCase();
+    const desc = cie10NameByCode.get(key) || cie10NameByCode.get(key.replace(/\./g, ''));
+    return desc ? `${code} — ${desc}` : code;
+  };
 
   const isNewPatient = consultas.length === 0;
   const resolvedInitialStep = initialStep ?? (isNewPatient ? 2 : 1);
@@ -164,7 +197,6 @@ export function ConsultationFlow({
     odontogramSaved: false,
     treatmentUpdated: false,
     rxIssued: false,
-    paymentRecorded: false,
   });
   const [suggestedTeeth, setSuggestedTeeth] = useState<string[]>([]);
 
@@ -180,7 +212,6 @@ export function ConsultationFlow({
       odontogramSaved: false,
       treatmentUpdated: false,
       rxIssued: false,
-      paymentRecorded: false,
     });
     setActiveCitaId(activeAppointments[0]?.id || '');
     setFileConsultaId('');
@@ -209,7 +240,9 @@ export function ConsultationFlow({
   const [noteSaturacionOxigeno, setNoteSaturacionOxigeno] = useState('');
   const [noteIndicaciones, setNoteIndicaciones] = useState('');
 
-  // --- Step 5: Treatment Plans ---
+  // --- Step 4: Treatment Plans & Odontogram-linked treatments ---
+  const [selectedFindingTreats, setSelectedFindingTreats] = useState<Record<string, boolean>>({});
+  const [savingOdontoPlan, setSavingOdontoPlan] = useState(false);
   const [planNombre, setPlanNombre] = useState('');
   const [planOdonId, setPlanOdonId] = useState(defaultOdontologoId);
   const [planTratId, setPlanTratId] = useState(catalogo[0]?.id || '');
@@ -288,13 +321,7 @@ export function ConsultationFlow({
     setRxDiagnostico(consultas[0]?.diagnostico || '');
   }, [paciente.id]);
 
-  // --- Step 7: Checkout / Payment + Follow-up Appointment ---
-  const [pagoPresupuestoId, setPagoPresupuestoId] = useState(presupuestos[0]?.presupuestoId || '');
-  const [pagoMonto, setPagoMonto] = useState('');
-  const [pagoMetodo, setPagoMetodo] = useState('tarjeta_debito');
-  const [pagoConcepto, setPagoConcepto] = useState(isEs ? 'Pago de consulta dental' : 'Dental visit payment');
-  const [pagoReferencia, setPagoReferencia] = useState('');
-
+  // --- Step 8: Finalizar + Follow-up Appointment ---
   const [showFollowUp, setShowFollowUp] = useState(false);
   const [nextApptInicio, setNextApptInicio] = useState('');
   const [nextApptDuracion, setNextApptDuracion] = useState(45);
@@ -302,18 +329,80 @@ export function ConsultationFlow({
   const [nextApptSala, setNextApptSala] = useState(consultorios[0]?.nombre || 'Sillón 1');
   const [finishing, setFinishing] = useState(false);
 
-  // Sync default budget when presupuestos refreshes
-  useEffect(() => {
-    if (!pagoPresupuestoId && presupuestos.length > 0) {
-      setPagoPresupuestoId(presupuestos[0].presupuestoId);
-    }
-  }, [presupuestos, pagoPresupuestoId]);
-
   const odontogramTeeth = useMemo(() => {
     const keys = odontograma?.piezas ? Object.keys(odontograma.piezas) : [];
     const merged = Array.from(new Set([...suggestedTeeth, ...keys]));
     return merged.sort((a, b) => Number(a) - Number(b));
   }, [odontograma, suggestedTeeth]);
+
+  const odontogramFindingGroups = useMemo(() => {
+    const piezasMap = odontograma?.piezas || {};
+    const sortedFdis = Object.keys(piezasMap).sort((a, b) => Number(a) - Number(b));
+    const groups: Array<{
+      groupKey: string;
+      fdi: string;
+      tool: string;
+      toolLabel: string;
+      toolColor: string;
+      tratamientos: CatalogoTratamiento[];
+    }> = [];
+
+    for (const fdi of sortedFdis) {
+      const piece = piezasMap[fdi];
+      if (!piece) continue;
+      const toolsSet = new Set<string>();
+      if (piece.estado && piece.estado !== 'normal') {
+        toolsSet.add(piece.estado);
+      }
+      if (piece.superficies) {
+        for (const cond of Object.values(piece.superficies)) {
+          if (cond) toolsSet.add(cond);
+        }
+      }
+      for (const tool of toolsSet) {
+        const meta = ODONTOGRAMA_TOOL_META[tool] || { labelEs: tool, labelEn: tool, color: '#06B6D4' };
+        const matched = catalogo.filter(
+          (t) => t.activo !== false && (t.herramientaActiva || '').toLowerCase() === tool.toLowerCase()
+        );
+        groups.push({
+          groupKey: `${fdi}:${tool}`,
+          fdi,
+          tool,
+          toolLabel: isEs ? meta.labelEs : meta.labelEn,
+          toolColor: meta.color,
+          tratamientos: matched,
+        });
+      }
+    }
+    return groups;
+  }, [odontograma, catalogo, isEs]);
+
+  const selectedSuggestedItems = useMemo(() => {
+    const list: Array<{
+      key: string;
+      fdi: string;
+      toolLabel: string;
+      tratamiento: CatalogoTratamiento;
+    }> = [];
+    for (const g of odontogramFindingGroups) {
+      for (const t of g.tratamientos) {
+        const key = `${g.fdi}:${g.tool}:${t.id}`;
+        if (selectedFindingTreats[key]) {
+          list.push({ key, fdi: g.fdi, toolLabel: g.toolLabel, tratamiento: t });
+        }
+      }
+    }
+    return list;
+  }, [odontogramFindingGroups, selectedFindingTreats]);
+
+  const selectedSuggestedTotal = useMemo(
+    () => selectedSuggestedItems.reduce((acc, item) => acc + (item.tratamiento.precioBase || 0), 0),
+    [selectedSuggestedItems]
+  );
+
+  useEffect(() => {
+    setSelectedFindingTreats({});
+  }, [paciente.id]);
 
   // --- Handlers ---
   async function handleMarkCitaInProgress(citaId: string) {
@@ -439,6 +528,46 @@ export function ConsultationFlow({
   async function handleOdontogramSaved(_saved: Odontograma) {
     setSessionDone((s) => ({ ...s, odontogramSaved: true }));
     await onRefresh();
+  }
+
+  async function handleSaveSelectedOdontoPlan() {
+    if (selectedSuggestedItems.length === 0) {
+      onToast(isEs ? 'Selecciona al menos un tratamiento con checkbox.' : 'Select at least one treatment.', true);
+      return;
+    }
+    setSavingOdontoPlan(true);
+    try {
+      const uniquePieces = Array.from(new Set(selectedSuggestedItems.map((i) => i.fdi))).join(', ');
+      await api.crearPlan(paciente.id, {
+        odontologoId: loggedInDoctorId,
+        nombre: isEs
+          ? `Tratamientos por hallazgos del odontograma (Piezas ${uniquePieces})`
+          : `Odontogram findings plan (Teeth ${uniquePieces})`,
+        generarPresupuesto: true,
+        descuentoAdicional: 0,
+        condicionesPago: 'Pago por sesión o en exhibiciones.',
+        items: selectedSuggestedItems.map((i) => ({
+          tratamientoId: i.tratamiento.id,
+          piezaDental: i.fdi,
+          descripcionPersonalizada: `${i.toolLabel} · ${i.tratamiento.categoria}`,
+          cantidad: 1,
+          precioUnitario: i.tratamiento.precioBase,
+          descuentoPorcentaje: 0,
+        })),
+      });
+      setSelectedFindingTreats({});
+      setSessionDone((s) => ({ ...s, treatmentUpdated: true }));
+      await onRefresh();
+      onToast(
+        isEs
+          ? `Plan creado con ${selectedSuggestedItems.length} tratamiento(s) por ${currency(selectedSuggestedTotal)}.`
+          : `Plan created with ${selectedSuggestedItems.length} treatment(s).`
+      );
+    } catch (err) {
+      onToast((err as Error).message, true);
+    } finally {
+      setSavingOdontoPlan(false);
+    }
   }
 
   function addDraftTreatmentItem() {
@@ -581,29 +710,6 @@ export function ConsultationFlow({
     }
   }
 
-  async function handleAddPayment(e: FormEvent) {
-    e.preventDefault();
-    try {
-      await api.registrarPago({
-        pacienteId: paciente.id,
-        presupuestoId: pagoPresupuestoId || null,
-        citaId: activeCitaId || null,
-        monto: parseFloat(pagoMonto),
-        metodoPago: pagoMetodo,
-        referenciaTransaccion: pagoReferencia || null,
-        concepto: pagoConcepto || 'Pago de consulta dental',
-        registradoPor: currentUser.personalId || null,
-      });
-      setPagoMonto('');
-      setPagoReferencia('');
-      setSessionDone((s) => ({ ...s, paymentRecorded: true }));
-      await onRefresh();
-      onToast(isEs ? 'Pago registrado y saldo actualizado.' : 'Payment recorded.');
-    } catch (err) {
-      onToast((err as Error).message, true);
-    }
-  }
-
   async function handleScheduleFollowUp(e: FormEvent) {
     e.preventDefault();
     try {
@@ -658,7 +764,6 @@ export function ConsultationFlow({
     if (num === 5) return sessionDone.rxIssued;
     if (num === 6) return sessionDone.noteCreated;
     if (num === 7) return step > 7;
-    if (num === 8) return sessionDone.paymentRecorded;
     return false;
   }
 
@@ -848,8 +953,11 @@ export function ConsultationFlow({
                         {entry.odontologoNombre}
                       </span>
                       {entry.codigoCie10 && (
-                        <span className="px-2 py-0.5 rounded-md text-[11px] font-mono bg-indigoBrand/30 text-indigo-200">
-                          CIE-10: {entry.codigoCie10}
+                        <span
+                          title={resolveCie10Label(entry.codigoCie10)}
+                          className="px-2 py-0.5 rounded-md text-[11px] font-mono bg-indigoBrand/30 text-indigo-200 max-w-full truncate"
+                        >
+                          CIE-10: {resolveCie10Label(entry.codigoCie10)}
                         </span>
                       )}
                       {entry.piezasDentales && (
@@ -943,43 +1051,64 @@ export function ConsultationFlow({
                 {isEs ? 'Agregar Foto, Radiografía o Estudio' : 'Upload Photo, X-Ray or PDF'}
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                <select
-                  value={fileTipo}
-                  onChange={(e) => setFileTipo(e.target.value)}
-                  className="px-2.5 py-2 rounded-lg bg-obsidian border border-white/15 text-white text-xs"
-                >
-                  {tiposArchivo.length > 0 ? (
-                    tiposArchivo.map((ta) => (
-                      <option key={ta.id} value={ta.codigo}>
-                        {ta.nombre}
-                      </option>
-                    ))
-                  ) : (
-                    <option value="fotografia_intraoral">Fotografía intraoral</option>
-                  )}
-                </select>
-                <input
-                  type="text"
-                  required
-                  value={fileTitulo}
-                  onChange={(e) => setFileTitulo(e.target.value)}
-                  placeholder={isEs ? 'Título (ej. Foto oclusal inicial) *' : 'Title *'}
-                  className="px-2.5 py-2 rounded-lg bg-obsidian border border-white/15 text-white text-xs"
-                />
-                <input
-                  type="text"
-                  value={filePiezas}
-                  onChange={(e) => setFilePiezas(e.target.value)}
-                  placeholder={isEs ? 'Piezas FDI (opcional)' : 'Teeth FDI'}
-                  className="px-2.5 py-2 rounded-lg bg-obsidian border border-white/15 text-white text-xs"
-                />
-                <input
-                  type="text"
-                  value={fileDesc}
-                  onChange={(e) => setFileDesc(e.target.value)}
-                  placeholder={isEs ? 'Observación breve' : 'Short note'}
-                  className="px-2.5 py-2 rounded-lg bg-obsidian border border-white/15 text-white text-xs"
-                />
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">
+                    {isEs ? 'Tipo de estudio' : 'Study type'}
+                  </label>
+                  <select
+                    value={fileTipo}
+                    onChange={(e) => setFileTipo(e.target.value)}
+                    className="w-full px-2.5 py-2 rounded-lg bg-obsidian border border-white/15 text-white text-xs"
+                  >
+                    {tiposArchivo.length > 0 ? (
+                      tiposArchivo.map((ta) => (
+                        <option key={ta.id} value={ta.codigo}>
+                          {ta.nombre}
+                        </option>
+                      ))
+                    ) : (
+                      <option value="fotografia_intraoral">Fotografía intraoral</option>
+                    )}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">
+                    {isEs ? 'Título' : 'Title'}
+                    <RequiredMark />
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={fileTitulo}
+                    onChange={(e) => setFileTitulo(e.target.value)}
+                    placeholder={isEs ? 'Ej. Foto oclusal inicial' : 'e.g. Initial occlusal photo'}
+                    className="w-full px-2.5 py-2 rounded-lg bg-obsidian border border-white/15 text-white text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">
+                    {isEs ? 'Piezas FDI (opcional)' : 'Teeth FDI (optional)'}
+                  </label>
+                  <input
+                    type="text"
+                    value={filePiezas}
+                    onChange={(e) => setFilePiezas(e.target.value)}
+                    placeholder={isEs ? 'Ej. 16, 36' : 'e.g. 16, 36'}
+                    className="w-full px-2.5 py-2 rounded-lg bg-obsidian border border-white/15 text-white text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">
+                    {isEs ? 'Observación breve' : 'Short note'}
+                  </label>
+                  <input
+                    type="text"
+                    value={fileDesc}
+                    onChange={(e) => setFileDesc(e.target.value)}
+                    placeholder={isEs ? 'Observación breve' : 'Short note'}
+                    className="w-full px-2.5 py-2 rounded-lg bg-obsidian border border-white/15 text-white text-xs"
+                  />
+                </div>
               </div>
               <div className="flex flex-col sm:flex-row items-center gap-2.5">
                 {consultas.length > 0 && (
@@ -1065,23 +1194,34 @@ export function ConsultationFlow({
                 )}
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div
-                  className="px-3 py-2.5 rounded-xl bg-card/70 border border-white/10 text-slate-200 text-xs sm:text-sm flex items-center justify-between gap-2 select-none"
-                  title={isEs ? 'Odontólogo asignado automáticamente (solo lectura)' : 'Logged-in doctor (read-only)'}
-                >
-                  <span className="truncate font-semibold">
-                    {editingNoteId ? noteOdonLabel : loggedInDoctorLabel}
-                  </span>
-                  <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">
+                    {isEs ? 'Odontólogo' : 'Doctor'}
+                  </label>
+                  <div
+                    className="px-3 py-2.5 rounded-xl bg-card/70 border border-white/10 text-slate-200 text-xs sm:text-sm flex items-center justify-between gap-2 select-none"
+                    title={isEs ? 'Odontólogo asignado automáticamente (solo lectura)' : 'Logged-in doctor (read-only)'}
+                  >
+                    <span className="truncate font-semibold">
+                      {editingNoteId ? noteOdonLabel : loggedInDoctorLabel}
+                    </span>
+                    <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  </div>
                 </div>
-                <input
-                  type="text"
-                  required
-                  value={noteDiagnostico}
-                  onChange={(e) => setNoteDiagnostico(e.target.value)}
-                  placeholder={isEs ? 'Diagnóstico clínico *' : 'Clinical diagnosis *'}
-                  className="sm:col-span-2 px-3.5 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                />
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] text-slate-400 mb-1">
+                    {isEs ? 'Diagnóstico clínico' : 'Clinical diagnosis'}
+                    <RequiredMark />
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={noteDiagnostico}
+                    onChange={(e) => setNoteDiagnostico(e.target.value)}
+                    placeholder={isEs ? 'Ej. Caries dentinaria en pieza 16' : 'e.g. Dentin caries tooth 16'}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                  />
+                </div>
               </div>
 
               {/* Vital Signs Editable per Visit */}
@@ -1144,41 +1284,56 @@ export function ConsultationFlow({
                 className="w-full px-3.5 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
               />
 
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                <select
-                  required
-                  value={noteProcedimiento}
-                  onChange={(e) => setNoteProcedimiento(e.target.value)}
-                  aria-label={isEs ? 'Procedimiento realizado' : 'Procedure performed'}
-                  className="sm:col-span-2 px-3.5 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm font-semibold"
-                >
-                  <option value="">
-                    {isEs ? 'Seleccionar procedimiento realizado *' : 'Select procedure performed *'}
-                  </option>
-                  {procedimientoOptions.map((proc) => (
-                    <option key={proc.id} value={proc.nombre}>
-                      {proc.nombre}
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                <div className="sm:col-span-4">
+                  <label className="block text-[11px] text-slate-400 mb-1">
+                    {isEs ? 'Procedimiento realizado' : 'Procedure performed'}
+                    <RequiredMark />
+                  </label>
+                  <select
+                    required
+                    value={noteProcedimiento}
+                    onChange={(e) => setNoteProcedimiento(e.target.value)}
+                    aria-label={isEs ? 'Procedimiento realizado' : 'Procedure performed'}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm font-semibold"
+                  >
+                    <option value="">
+                      {isEs ? 'Seleccionar procedimiento realizado' : 'Select procedure performed'}
                     </option>
-                  ))}
-                  {noteProcedimiento &&
-                    !procedimientoOptions.some(
-                      (p) => p.nombre.toLowerCase() === noteProcedimiento.toLowerCase()
-                    ) && <option value={noteProcedimiento}>{noteProcedimiento}</option>}
-                </select>
-                <input
-                  type="text"
-                  value={notePiezas}
-                  onChange={(e) => setNotePiezas(e.target.value)}
-                  placeholder={isEs ? 'Piezas FDI (ej. 16, 36)' : 'FDI Teeth'}
-                  className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                />
-                <input
-                  type="text"
-                  value={noteCie10}
-                  onChange={(e) => setNoteCie10(e.target.value)}
-                  placeholder="CIE-10 (ej. K02.1)"
-                  className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                />
+                    {procedimientoOptions.map((proc) => (
+                      <option key={proc.id} value={proc.nombre}>
+                        {proc.nombre}
+                      </option>
+                    ))}
+                    {noteProcedimiento &&
+                      !procedimientoOptions.some(
+                        (p) => p.nombre.toLowerCase() === noteProcedimiento.toLowerCase()
+                      ) && <option value={noteProcedimiento}>{noteProcedimiento}</option>}
+                  </select>
+                </div>
+                <div className="sm:col-span-3">
+                  <label className="block text-[11px] text-slate-400 mb-1">
+                    {isEs ? 'Piezas FDI' : 'FDI Teeth'}
+                  </label>
+                  <input
+                    type="text"
+                    value={notePiezas}
+                    onChange={(e) => setNotePiezas(e.target.value)}
+                    placeholder={isEs ? 'Ej. 16, 36' : 'e.g. 16, 36'}
+                    className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                  />
+                </div>
+                <div className="sm:col-span-5">
+                  <label className="block text-[11px] text-slate-400 mb-1">
+                    {isEs ? 'CIE-10 (Buscar por clave o nombre)' : 'ICD-10 (Search by code or name)'}
+                  </label>
+                  <Cie10Combobox
+                    catalogo={cie10}
+                    value={noteCie10}
+                    onChange={setNoteCie10}
+                    lang={lang}
+                  />
+                </div>
               </div>
 
               <input
@@ -1338,9 +1493,225 @@ export function ConsultationFlow({
             </h3>
             <p className="text-xs text-slate-400">
               {isEs
-                ? 'Marca los procedimientos realizados hoy o crea un nuevo plan de tratamiento con presupuesto automático.'
-                : 'Check off procedures completed today or create a new treatment plan with automatic budget.'}
+                ? 'Selecciona los tratamientos ligados a los hallazgos del odontograma para calcular el costo total y generar el plan, o registra procedimientos adicionales.'
+                : 'Select treatments linked to odontogram findings to compute total cost and create a plan, or add manual procedures.'}
             </p>
+          </div>
+
+          {/* Tratamientos ligados a los hallazgos del Odontograma */}
+          <div className="p-4 sm:p-5 rounded-2xl bg-obsidian/90 border border-cyanBrand/35 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-cyanBrand flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4" />
+                  {isEs
+                    ? `Tratamientos según Hallazgos del Odontograma (${odontogramFindingGroups.length})`
+                    : `Treatments Linked to Odontogram Findings (${odontogramFindingGroups.length})`}
+                </h4>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  {isEs
+                    ? 'Marca la casilla de cada tratamiento que se desea realizar para sumarlo al costo total.'
+                    : 'Check each treatment to perform to include it in the total cost.'}
+                </p>
+              </div>
+              {odontogramFindingGroups.some((g) => g.tratamientos.length > 0) && (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const all: Record<string, boolean> = {};
+                      for (const g of odontogramFindingGroups) {
+                        for (const t of g.tratamientos) {
+                          all[`${g.fdi}:${g.tool}:${t.id}`] = true;
+                        }
+                      }
+                      setSelectedFindingTreats(all);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 text-[11px] font-bold cursor-pointer"
+                  >
+                    {isEs ? 'Seleccionar todos' : 'Select all'}
+                  </button>
+                  {selectedSuggestedItems.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedFindingTreats({})}
+                      className="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-200 text-[11px] font-bold cursor-pointer"
+                    >
+                      {isEs ? 'Limpiar' : 'Clear'}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {odontogramFindingGroups.length === 0 ? (
+              <div className="p-4 rounded-xl bg-card border border-white/10 flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs text-slate-400">
+                  {isEs
+                    ? 'No hay hallazgos marcados en el odontograma todavía. Marca las piezas en el Paso 3 para ver los tratamientos sugeridos aquí.'
+                    : 'No findings recorded in the odontogram yet. Mark teeth in Step 3 to see linked treatments.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setStep(3)}
+                  className="px-3 py-1.5 rounded-xl bg-cyanBrand/20 hover:bg-cyanBrand/35 border border-cyanBrand/40 text-cyanBrand text-xs font-bold cursor-pointer"
+                >
+                  {isEs ? 'Ir a Paso 3 · Odontograma' : 'Go to Step 3 · Odontogram'}
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {odontogramFindingGroups.map((group) => (
+                  <div
+                    key={group.groupKey}
+                    className="p-3.5 rounded-xl bg-card border border-white/10 space-y-2.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="px-2 py-0.5 rounded-md bg-cyanBrand/20 text-cyanBrand font-mono text-xs font-bold">
+                          Pieza {group.fdi}
+                        </span>
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-obsidian border border-white/15 text-white text-xs font-bold">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: group.toolColor }}
+                          />
+                          {group.toolLabel}
+                        </span>
+                      </div>
+                      <span className="text-[11px] text-slate-400">
+                        {group.tratamientos.length}{' '}
+                        {group.tratamientos.length === 1
+                          ? isEs
+                            ? 'tratamiento disponible'
+                            : 'treatment available'
+                          : isEs
+                            ? 'tratamientos disponibles'
+                            : 'treatments available'}
+                      </span>
+                    </div>
+
+                    {group.tratamientos.length === 0 ? (
+                      <p className="text-xs text-slate-400 italic">
+                        {isEs
+                          ? `No hay tratamientos ligados a la herramienta "${group.toolLabel}". Puedes vincularlos en Catálogos → Tratamientos.`
+                          : `No treatments linked to "${group.toolLabel}". Link them in Catalogs → Treatments.`}
+                      </p>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left border-collapse text-xs">
+                          <thead>
+                            <tr className="text-[10px] uppercase tracking-wider text-slate-400 border-b border-white/10">
+                              <th className="py-1.5 pr-3 w-20">{isEs ? 'Realizar' : 'Perform'}</th>
+                              <th className="py-1.5 pr-3">{isEs ? 'Nombre del Tratamiento' : 'Treatment Name'}</th>
+                              <th className="py-1.5 pr-3">{isEs ? 'Procedimiento' : 'Procedure'}</th>
+                              <th className="py-1.5 text-right">{isEs ? 'Costo' : 'Cost'}</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-white/5">
+                            {group.tratamientos.map((t) => {
+                              const rowKey = `${group.fdi}:${group.tool}:${t.id}`;
+                              const checked = Boolean(selectedFindingTreats[rowKey]);
+                              return (
+                                <tr
+                                  key={rowKey}
+                                  onClick={() =>
+                                    setSelectedFindingTreats((prev) => ({
+                                      ...prev,
+                                      [rowKey]: !prev[rowKey],
+                                    }))
+                                  }
+                                  className={`cursor-pointer transition-colors ${
+                                    checked ? 'bg-cyanBrand/10' : 'hover:bg-white/5'
+                                  }`}
+                                >
+                                  <td className="py-2.5 pr-3">
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onClick={(e) => e.stopPropagation()}
+                                      onChange={(e) => {
+                                        setSelectedFindingTreats((prev) => ({
+                                          ...prev,
+                                          [rowKey]: e.target.checked,
+                                        }));
+                                      }}
+                                      aria-label={`Seleccionar ${t.nombre} para pieza ${group.fdi}`}
+                                      className="accent-cyanBrand w-4 h-4 cursor-pointer"
+                                    />
+                                  </td>
+                                  <td className="py-2.5 pr-3">
+                                    <p className="font-bold text-white">{t.nombre}</p>
+                                    {t.descripcion && (
+                                      <p className="text-[11px] text-slate-400 line-clamp-1">{t.descripcion}</p>
+                                    )}
+                                  </td>
+                                  <td className="py-2.5 pr-3">
+                                    <span className="px-2 py-0.5 rounded-md bg-indigoBrand/30 text-indigo-200 text-[11px] font-bold">
+                                      {t.categoria}
+                                    </span>
+                                  </td>
+                                  <td className="py-2.5 text-right font-mono font-bold text-emerald-300 whitespace-nowrap">
+                                    {currency(t.precioBase)}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                ))}
+
+                {/* Costo Total Footer */}
+                <div className="p-4 rounded-xl bg-gradient-to-r from-indigoBrand/20 via-card to-cyanBrand/15 border border-cyanBrand/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
+                      {isEs ? 'Resumen de tratamientos seleccionados' : 'Selected treatments summary'}
+                    </p>
+                    <p className="text-xs text-slate-400">
+                      {selectedSuggestedItems.length}{' '}
+                      {selectedSuggestedItems.length === 1
+                        ? isEs
+                          ? 'tratamiento marcado para realizar'
+                          : 'treatment checked'
+                        : isEs
+                          ? 'tratamientos marcados para realizar'
+                          : 'treatments checked'}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-4">
+                    <div className="text-right">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-cyanBrand">
+                        {isEs ? 'Costo Total' : 'Total Cost'}
+                      </p>
+                      <p className="font-display font-extrabold text-2xl text-emerald-300 font-mono">
+                        {currency(selectedSuggestedTotal)}
+                      </p>
+                    </div>
+
+                    {canEditClinical && selectedSuggestedItems.length > 0 && (
+                      <button
+                        type="button"
+                        disabled={savingOdontoPlan}
+                        onClick={handleSaveSelectedOdontoPlan}
+                        className="px-4 py-2.5 rounded-xl bg-cyanBrand hover:bg-sky-300 disabled:opacity-60 text-obsidian font-extrabold text-xs cursor-pointer shadow-cyan-glow"
+                      >
+                        {savingOdontoPlan
+                          ? isEs
+                            ? 'Guardando...'
+                            : 'Saving...'
+                          : isEs
+                            ? 'Guardar Plan y Presupuesto'
+                            : 'Save Plan & Budget'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Existing Plans */}
@@ -1416,25 +1787,36 @@ export function ConsultationFlow({
               )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <input
-                  type="text"
-                  required
-                  value={planNombre}
-                  onChange={(e) => setPlanNombre(e.target.value)}
-                  placeholder={isEs ? 'Nombre del plan (ej. Rehabilitación pieza 16) *' : 'Plan name *'}
-                  className="px-3.5 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                />
-                <select
-                  value={planOdonId || defaultOdontologoId}
-                  onChange={(e) => setPlanOdonId(e.target.value)}
-                  className="px-3.5 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                >
-                  {odontologos.map((o) => (
-                    <option key={o.id} value={o.id}>
-                      Dr(a). {o.nombre} {o.apellidos}
-                    </option>
-                  ))}
-                </select>
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">
+                    {isEs ? 'Nombre del plan' : 'Plan name'}
+                    <RequiredMark />
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={planNombre}
+                    onChange={(e) => setPlanNombre(e.target.value)}
+                    placeholder={isEs ? 'Ej. Rehabilitación pieza 16' : 'e.g. Rehabilitation tooth 16'}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">
+                    {isEs ? 'Odontólogo responsable' : 'Responsible doctor'}
+                  </label>
+                  <select
+                    value={planOdonId || defaultOdontologoId}
+                    onChange={(e) => setPlanOdonId(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                  >
+                    {odontologos.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        Dr(a). {o.nombre} {o.apellidos}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
@@ -1737,7 +2119,8 @@ export function ConsultationFlow({
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 items-end">
                   <div>
                     <label className="block text-[11px] text-slate-400 mb-1">
-                      {isEs ? 'Denominación Genérica *' : 'Generic Name *'}
+                      {isEs ? 'Denominación Genérica' : 'Generic Name'}
+                      <RequiredMark />
                     </label>
                     <input
                       type="text"
@@ -1761,7 +2144,8 @@ export function ConsultationFlow({
                   </div>
                   <div>
                     <label className="block text-[11px] text-slate-400 mb-1">
-                      {isEs ? 'Frecuencia *' : 'Frequency *'}
+                      {isEs ? 'Frecuencia' : 'Frequency'}
+                      <RequiredMark />
                     </label>
                     <input
                       type="text"
@@ -1773,7 +2157,8 @@ export function ConsultationFlow({
                   </div>
                   <div>
                     <label className="block text-[11px] text-slate-400 mb-1">
-                      {isEs ? 'Duración *' : 'Duration *'}
+                      {isEs ? 'Duración' : 'Duration'}
+                      <RequiredMark />
                     </label>
                     <input
                       type="text"
@@ -2074,35 +2459,37 @@ export function ConsultationFlow({
             </h3>
             <p className="text-xs text-slate-400">
               {isEs
-                ? 'Revisa el expediente consolidado (historial clínico, odontograma, consultas, tratamientos, pagos y recetas) antes de pasar a caja.'
-                : 'Review the consolidated clinical record (history, odontogram, consultations, treatments, payments, and prescriptions) before checkout.'}
+                ? 'Revisa el expediente consolidado (historial clínico, odontograma, consultas, tratamientos, pagos y recetas) antes de finalizar.'
+                : 'Review the consolidated clinical record (history, odontogram, consultations, treatments, payments, and prescriptions) before finishing.'}
             </p>
           </div>
 
           <PatientSummarySection
             expediente={expediente}
             tiposArchivo={tiposArchivo}
+            cie10={cie10}
             lang={lang}
             onToast={onToast}
             onStartConsultation={(targetStep) => setStep(targetStep || 1)}
             onGoToPreRegistro={onGoToPreRegistro}
+            onGoToPagos={onGoToPagos}
           />
         </div>
       )}
 
       {/* ===================================================================== */}
-      {/* PASO 8: FINALIZAR CONSULTA Y PASAR A PAGAR                            */}
+      {/* PASO 8: FINALIZAR CONSULTA                                            */}
       {/* ===================================================================== */}
       {step === 8 && (
         <div className="space-y-5">
           <div>
             <h3 className="font-display font-bold text-lg text-white">
-              {isEs ? 'Paso 8 · Finalizar Consulta y Pasar a Pagar' : 'Step 8 · Finish Consultation & Checkout'}
+              {isEs ? 'Paso 8 · Finalizar' : 'Step 8 · Finish'}
             </h3>
             <p className="text-xs text-slate-400">
               {isEs
-                ? 'Verifica lo realizado en consulta, registra el cobro o abono y agenda la próxima cita de control si es necesario.'
-                : 'Review session actions, record payment, and schedule a follow-up visit if needed.'}
+                ? 'Verifica lo realizado en consulta, agenda la próxima cita de seguimiento si es necesario y finaliza la atención.'
+                : 'Review session actions, schedule a follow-up appointment if needed, and finish the consultation.'}
             </p>
           </div>
 
@@ -2130,113 +2517,6 @@ export function ConsultationFlow({
             ))}
           </div>
 
-          {/* Active Budgets & Quick Pay */}
-          {presupuestos.length > 0 && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {presupuestos.map((pr) => (
-                <div key={pr.presupuestoId} className="p-4 rounded-2xl bg-obsidian/90 border border-white/10 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs font-bold text-cyanBrand">{pr.presupuestoFolio}</span>
-                    {pr.saldoPendiente > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPagoPresupuestoId(pr.presupuestoId);
-                          setPagoMonto(String(pr.saldoPendiente));
-                          setPagoConcepto(`Pago ${pr.planNombre}`);
-                        }}
-                        className="px-2 py-0.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-200 text-[11px] font-bold cursor-pointer"
-                      >
-                        {isEs ? 'Cobrar saldo exacto' : 'Pay exact balance'}
-                      </button>
-                    )}
-                  </div>
-                  <p className="font-bold text-sm text-white">{pr.planNombre}</p>
-                  <div className="grid grid-cols-3 gap-2 text-xs">
-                    <div>
-                      <span className="text-slate-400 block text-[10px]">Total</span>
-                      <span className="font-bold text-white">{currency(pr.totalPresupuestado)}</span>
-                    </div>
-                    <div>
-                      <span className="text-slate-400 block text-[10px]">{isEs ? 'Pagado' : 'Paid'}</span>
-                      <span className="font-bold text-emerald-300">{currency(pr.totalPagado)}</span>
-                    </div>
-                    <div>
-                      <span className="text-slate-400 block text-[10px]">{isEs ? 'Saldo' : 'Balance'}</span>
-                      <span className="font-bold text-amber-300">{currency(pr.saldoPendiente)}</span>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Payment Form */}
-          <form onSubmit={handleAddPayment} className="p-5 rounded-2xl bg-obsidian/90 border border-emerald-400/35 space-y-3">
-            <p className="text-xs font-bold uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
-              <CreditCard className="w-4 h-4" />
-              {isEs ? 'Caja · Registrar Pago o Abono de Consulta' : 'Checkout · Record Payment'}
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-              <select
-                value={pagoPresupuestoId}
-                onChange={(e) => setPagoPresupuestoId(e.target.value)}
-                className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs"
-              >
-                <option value="">{isEs ? 'Consulta general (sin presupuesto)' : 'General visit'}</option>
-                {presupuestos.map((pr) => (
-                  <option key={pr.presupuestoId} value={pr.presupuestoId}>
-                    {pr.presupuestoFolio} (Saldo {currency(pr.saldoPendiente)})
-                  </option>
-                ))}
-              </select>
-              <input
-                type="number"
-                step="0.01"
-                min="1"
-                required
-                value={pagoMonto}
-                onChange={(e) => setPagoMonto(e.target.value)}
-                placeholder={isEs ? 'Monto MXN *' : 'Amount *'}
-                className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs"
-              />
-              <select
-                value={pagoMetodo}
-                onChange={(e) => setPagoMetodo(e.target.value)}
-                className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs"
-              >
-                <option value="efectivo">{isEs ? 'Efectivo' : 'Cash'}</option>
-                <option value="tarjeta_debito">{isEs ? 'Tarjeta débito' : 'Debit card'}</option>
-                <option value="tarjeta_credito">{isEs ? 'Tarjeta crédito' : 'Credit card'}</option>
-                <option value="transferencia">{isEs ? 'Transferencia SPEI' : 'Bank transfer'}</option>
-                <option value="seguro">{isEs ? 'Seguro dental' : 'Insurance'}</option>
-              </select>
-              <input
-                type="text"
-                value={pagoReferencia}
-                onChange={(e) => setPagoReferencia(e.target.value)}
-                placeholder={isEs ? 'Referencia / Terminal' : 'Reference'}
-                className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs"
-              />
-            </div>
-            <div className="flex flex-col sm:flex-row gap-3">
-              <input
-                type="text"
-                required
-                value={pagoConcepto}
-                onChange={(e) => setPagoConcepto(e.target.value)}
-                placeholder={isEs ? 'Concepto del pago *' : 'Payment description *'}
-                className="flex-1 px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs"
-              />
-              <button
-                type="submit"
-                className="px-5 py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-obsidian font-extrabold text-xs cursor-pointer"
-              >
-                {isEs ? 'Registrar Pago' : 'Record Payment'}
-              </button>
-            </div>
-          </form>
-
           {/* Optional Follow-up Appointment */}
           <div className="p-4 rounded-2xl bg-obsidian/80 border border-white/10 space-y-3">
             <button
@@ -2252,50 +2532,72 @@ export function ConsultationFlow({
             </button>
 
             {showFollowUp && (
-              <form onSubmit={handleScheduleFollowUp} className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 pt-1">
-                <input
-                  type="datetime-local"
-                  required
-                  value={nextApptInicio}
-                  onChange={(e) => setNextApptInicio(e.target.value)}
-                  className="px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs"
-                />
-                <input
-                  type="text"
-                  required
-                  value={nextApptMotivo}
-                  onChange={(e) => setNextApptMotivo(e.target.value)}
-                  placeholder={isEs ? 'Motivo próxima cita *' : 'Reason *'}
-                  className="px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs"
-                />
-                <select
-                  value={nextApptSala}
-                  onChange={(e) => setNextApptSala(e.target.value)}
-                  className="px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs"
-                >
-                  {consultorios.length > 0 ? (
-                    consultorios.map((c) => (
-                      <option key={c.id} value={c.nombre}>
-                        {c.nombre}
-                      </option>
-                    ))
-                  ) : (
-                    <option value="Sillón 1">Sillón 1</option>
-                  )}
-                </select>
-                <div className="flex gap-1.5">
+              <form onSubmit={handleScheduleFollowUp} className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 pt-1 items-end">
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">
+                    {isEs ? 'Fecha y hora' : 'Date & time'}
+                    <RequiredMark />
+                  </label>
+                  <input
+                    type="datetime-local"
+                    required
+                    value={nextApptInicio}
+                    onChange={(e) => setNextApptInicio(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">
+                    {isEs ? 'Motivo próxima cita' : 'Reason'}
+                    <RequiredMark />
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={nextApptMotivo}
+                    onChange={(e) => setNextApptMotivo(e.target.value)}
+                    placeholder={isEs ? 'Ej. Control postoperatorio' : 'e.g. Post-op checkup'}
+                    className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">
+                    {isEs ? 'Consultorio' : 'Room'}
+                  </label>
                   <select
-                    value={nextApptDuracion}
-                    onChange={(e) => setNextApptDuracion(Number(e.target.value))}
-                    className="px-2 py-2 rounded-xl bg-card border border-white/15 text-white text-xs"
+                    value={nextApptSala}
+                    onChange={(e) => setNextApptSala(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs"
                   >
-                    <option value={30}>30m</option>
-                    <option value={45}>45m</option>
-                    <option value={60}>60m</option>
+                    {consultorios.length > 0 ? (
+                      consultorios.map((c) => (
+                        <option key={c.id} value={c.nombre}>
+                          {c.nombre}
+                        </option>
+                      ))
+                    ) : (
+                      <option value="Sillón 1">Sillón 1</option>
+                    )}
                   </select>
+                </div>
+                <div className="flex gap-1.5 items-end">
+                  <div className="shrink-0">
+                    <label className="block text-[11px] text-slate-400 mb-1">
+                      {isEs ? 'Duración' : 'Duration'}
+                    </label>
+                    <select
+                      value={nextApptDuracion}
+                      onChange={(e) => setNextApptDuracion(Number(e.target.value))}
+                      className="px-2 py-2 rounded-xl bg-card border border-white/15 text-white text-xs"
+                    >
+                      <option value={30}>30m</option>
+                      <option value={45}>45m</option>
+                      <option value={60}>60m</option>
+                    </select>
+                  </div>
                   <button
                     type="submit"
-                    className="flex-1 px-3 py-2 rounded-xl bg-indigoBrand hover:bg-indigo-500 text-white font-bold text-xs cursor-pointer"
+                    className="flex-1 px-3 py-2 rounded-xl bg-indigoBrand hover:bg-indigo-500 text-white font-bold text-xs cursor-pointer h-[34px]"
                   >
                     {isEs ? 'Agendar' : 'Book'}
                   </button>
@@ -2303,27 +2605,6 @@ export function ConsultationFlow({
               </form>
             )}
           </div>
-
-          {/* Recorded Payments Preview */}
-          {pagos.length > 0 && (
-            <div className="space-y-1.5">
-              <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                {isEs ? 'Últimos pagos registrados' : 'Recent payments'}
-              </p>
-              {pagos.slice(0, 4).map((pg) => (
-                <div
-                  key={pg.id}
-                  className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-obsidian/70 border border-white/10 text-xs"
-                >
-                  <span>
-                    <strong className="font-mono text-cyanBrand mr-2">{pg.folioRecibo}</strong>
-                    {pg.concepto} <span className="text-slate-400">({pg.metodoPago})</span>
-                  </span>
-                  <span className="font-mono font-bold text-emerald-300">{currency(pg.monto)}</span>
-                </div>
-              ))}
-            </div>
-          )}
 
           {/* Finalize Consultation CTA */}
           <div className="pt-2 flex justify-end">
@@ -2375,7 +2656,7 @@ export function ConsultationFlow({
           </button>
         ) : (
           <span className="text-xs text-emerald-300 font-semibold">
-            {isEs ? 'Último paso · Registra pago y finaliza arriba' : 'Final step · Record payment and finish above'}
+            {isEs ? 'Último paso · Finaliza la consulta arriba' : 'Final step · Finish consultation above'}
           </span>
         )}
       </div>

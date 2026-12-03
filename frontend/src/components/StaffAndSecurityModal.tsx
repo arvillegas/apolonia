@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Building2, Edit3, History, KeyRound, LockOpen, Save, UserPlus, Users, X } from 'lucide-react';
 import { api } from '../services/api';
+import { RequiredMark } from './RequiredMark';
 import type { Lang } from '../i18n/translations';
 import type { AuditLog, StaffUserAdmin, UserProfile } from '../types/clinic';
 
@@ -386,7 +387,10 @@ export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[11px] text-slate-400 mb-1">Nombre(s) *</label>
+                    <label className="block text-[11px] text-slate-400 mb-1">
+                      Nombre(s)
+                      <RequiredMark />
+                    </label>
                     <input
                       type="text"
                       required
@@ -396,7 +400,10 @@ export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] text-slate-400 mb-1">Apellidos *</label>
+                    <label className="block text-[11px] text-slate-400 mb-1">
+                      Apellidos
+                      <RequiredMark />
+                    </label>
                     <input
                       type="text"
                       required
@@ -409,7 +416,10 @@ export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="block text-[11px] text-slate-400 mb-1">Rol *</label>
+                    <label className="block text-[11px] text-slate-400 mb-1">
+                      Rol
+                      <RequiredMark />
+                    </label>
                     <select
                       value={editForm.rol}
                       disabled={editingStaff.usuarioId === user.usuarioId}
@@ -477,7 +487,10 @@ export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="block text-[11px] text-slate-400 mb-1">Usuario de acceso *</label>
+                    <label className="block text-[11px] text-slate-400 mb-1">
+                      Usuario de acceso
+                      <RequiredMark />
+                    </label>
                     <input
                       type="text"
                       required
@@ -488,7 +501,10 @@ export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] text-slate-400 mb-1">Correo electrónico *</label>
+                    <label className="block text-[11px] text-slate-400 mb-1">
+                      Correo electrónico
+                      <RequiredMark />
+                    </label>
                     <input
                       type="email"
                       required
@@ -636,7 +652,8 @@ export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated
           <form onSubmit={handleChangePassword} className="space-y-4">
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                {isEs ? 'Contraseña actual *' : 'Current password *'}
+                {isEs ? 'Contraseña actual' : 'Current password'}
+                <RequiredMark />
               </label>
               <input
                 type="password"
@@ -648,7 +665,8 @@ export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                {isEs ? 'Nueva contraseña (mínimo 8 caracteres) *' : 'New password (min 8 chars) *'}
+                {isEs ? 'Nueva contraseña (mínimo 8 caracteres)' : 'New password (min 8 chars)'}
+                <RequiredMark />
               </label>
               <input
                 type="password"
@@ -675,66 +693,97 @@ export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated
         {tab === 'new_staff' && isAdmin && (
           <form onSubmit={handleCreateStaff} className="space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <input
-                type="text"
-                required
-                value={nombre}
-                onChange={(e) => setNombre(e.target.value)}
-                placeholder="Nombre(s) *"
-                className="px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
-              />
-              <input
-                type="text"
-                required
-                value={apellidos}
-                onChange={(e) => setApellidos(e.target.value)}
-                placeholder="Apellidos *"
-                className="px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
-              />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <select
-                value={rol}
-                onChange={(e) => setRol(e.target.value)}
-                className="px-3 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
-              >
-                <option value="odontologo">Odontólogo</option>
-                <option value="especialista">Especialista</option>
-                <option value="asistente">Asistente</option>
-                <option value="recepcionista">Recepcionista</option>
-                <option value="administrador">Administrador</option>
-              </select>
-              <input
-                type="text"
-                value={especialidad}
-                onChange={(e) => setEspecialidad(e.target.value)}
-                placeholder="Especialidad (ej. Ortodoncia)"
-                className="px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
-              />
-              <input
-                type="text"
-                value={cedula}
-                onChange={(e) => setCedula(e.target.value)}
-                placeholder="Cédula profesional"
-                className="px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
-              />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <input
-                type="text"
-                value={institucionEducativa}
-                onChange={(e) => setInstitucionEducativa(e.target.value)}
-                placeholder="Institución Educativa (ej. UNAM)"
-                className="px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
-              />
-              <input
-                type="text"
-                value={profesion}
-                onChange={(e) => setProfesion(e.target.value)}
-                placeholder="Profesión (ej. Cirujano Dentista)"
-                className="px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
-              />
               <div>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  Nombre(s)
+                  <RequiredMark />
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={nombre}
+                  onChange={(e) => setNombre(e.target.value)}
+                  placeholder="Ej. Carlos"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  Apellidos
+                  <RequiredMark />
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={apellidos}
+                  onChange={(e) => setApellidos(e.target.value)}
+                  placeholder="Ej. López Martínez"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  Rol
+                  <RequiredMark />
+                </label>
+                <select
+                  value={rol}
+                  onChange={(e) => setRol(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
+                >
+                  <option value="odontologo">Odontólogo</option>
+                  <option value="especialista">Especialista</option>
+                  <option value="asistente">Asistente</option>
+                  <option value="recepcionista">Recepcionista</option>
+                  <option value="administrador">Administrador</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">Especialidad</label>
+                <input
+                  type="text"
+                  value={especialidad}
+                  onChange={(e) => setEspecialidad(e.target.value)}
+                  placeholder="Ej. Ortodoncia"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">Cédula profesional</label>
+                <input
+                  type="text"
+                  value={cedula}
+                  onChange={(e) => setCedula(e.target.value)}
+                  placeholder="Cédula profesional"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">Institución Educativa</label>
+                <input
+                  type="text"
+                  value={institucionEducativa}
+                  onChange={(e) => setInstitucionEducativa(e.target.value)}
+                  placeholder="Ej. UNAM"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">Profesión</label>
+                <input
+                  type="text"
+                  value={profesion}
+                  onChange={(e) => setProfesion(e.target.value)}
+                  placeholder="Ej. Cirujano Dentista"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">Fecha expedición cédula</label>
                 <input
                   type="date"
                   value={fechaExpedicionCedula}
@@ -745,41 +794,62 @@ export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="Correo electrónico *"
-                className="px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
-              />
-              <input
-                type="tel"
-                value={telefono}
-                onChange={(e) => setTelefono(e.target.value)}
-                placeholder="Teléfono"
-                className="px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
-              />
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  Correo electrónico
+                  <RequiredMark />
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="correo@consultorio.com"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">Teléfono</label>
+                <input
+                  type="tel"
+                  value={telefono}
+                  onChange={(e) => setTelefono(e.target.value)}
+                  placeholder="Teléfono"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
+                />
+              </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <input
-                type="text"
-                required
-                minLength={3}
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="Usuario de acceso (ej. dr.lopez) *"
-                className="px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
-              />
-              <input
-                type="password"
-                required
-                minLength={8}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Contraseña inicial (mín. 8 chars) *"
-                className="px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
-              />
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  Usuario de acceso
+                  <RequiredMark />
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={3}
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="Ej. dr.lopez"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  Contraseña inicial (mín. 8 chars)
+                  <RequiredMark />
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Mínimo 8 caracteres"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
+                />
+              </div>
             </div>
             <div className="flex justify-end pt-2">
               <button
@@ -803,7 +873,8 @@ export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                {isEs ? 'Nombre del Establecimiento *' : 'Clinic / Establishment Name *'}
+                {isEs ? 'Nombre del Establecimiento' : 'Clinic / Establishment Name'}
+                <RequiredMark />
               </label>
               <input
                 type="text"
@@ -816,7 +887,8 @@ export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                {isEs ? 'Domicilio Completo del Establecimiento *' : 'Full Clinic Address *'}
+                {isEs ? 'Domicilio Completo del Establecimiento' : 'Full Clinic Address'}
+                <RequiredMark />
               </label>
               <textarea
                 rows={3}

@@ -5,6 +5,7 @@ import {
   Calendar,
   CalendarClock,
   CheckCircle2,
+  CreditCard,
   Database,
   Globe,
   Home,
@@ -25,6 +26,7 @@ import type {
   AuthSession,
   CatalogoAntecedentePatologico,
   CatalogoAseguradora,
+  CatalogoCie10,
   CatalogoClasificacionMedicamento,
   CatalogoConsultorio,
   CatalogoMedicamento,
@@ -45,6 +47,7 @@ import { GoogleCalendarSection } from './components/GoogleCalendarSection';
 import { HomeDashboardSection } from './components/HomeDashboardSection';
 import { LoginPage } from './components/LoginPage';
 import { NewPatientModal } from './components/NewPatientModal';
+import { PagosSection } from './components/PagosSection';
 import { PatientDetailPanel } from './components/PatientDetailPanel';
 import { PatientSearchBar } from './components/PatientSearchBar';
 import { PublicBookingConfigSection } from './components/PublicBookingConfigSection';
@@ -52,7 +55,7 @@ import { PublicBookingPage } from './components/PublicBookingPage';
 import { StaffAndSecurityModal } from './components/StaffAndSecurityModal';
 import { WhatsappSection } from './components/WhatsappSection';
 
-type ActiveSection = 'inicio' | 'expedientes' | 'catalogos' | 'google_calendar' | 'whatsapp' | 'portal_citas';
+type ActiveSection = 'inicio' | 'expedientes' | 'pagos' | 'catalogos' | 'google_calendar' | 'whatsapp' | 'portal_citas';
 type ThemeMode = 'dark' | 'light';
 
 const THEME_STORAGE_KEY = 'muluc_ehr_theme';
@@ -97,6 +100,7 @@ export default function App() {
   const [antecedentesPatologicos, setAntecedentesPatologicos] = useState<CatalogoAntecedentePatologico[]>([]);
   const [clasificacionMedicamentos, setClasificacionMedicamentos] = useState<CatalogoClasificacionMedicamento[]>([]);
   const [procedimientos, setProcedimientos] = useState<CatalogoProcedimiento[]>([]);
+  const [cie10, setCie10] = useState<CatalogoCie10[]>([]);
   const [configClinica, setConfigClinica] = useState<ConfiguracionClinica | null>(null);
   const [patients, setPatients] = useState<PacienteResumen[]>([]);
   const [search, setSearch] = useState('');
@@ -189,6 +193,7 @@ export default function App() {
           antecedentesPatologicosData,
           clasificacionMedicamentosData,
           procedimientosData,
+          cie10Data,
           configClinicaData,
           patientsData,
         ] = await Promise.all([
@@ -204,6 +209,7 @@ export default function App() {
           api.getCatalogoAntecedentesPatologicos(false),
           api.getCatalogoClasificacionMedicamentos(false),
           api.getCatalogoProcedimientos(false),
+          api.getCatalogoCie10(false).catch(() => []),
           api.getConfiguracionClinica().catch(() => null),
           api.buscarPacientes(query),
         ]);
@@ -219,6 +225,7 @@ export default function App() {
         setAntecedentesPatologicos(antecedentesPatologicosData);
         setClasificacionMedicamentos(clasificacionMedicamentosData);
         setProcedimientos(procedimientosData);
+        setCie10(cie10Data);
         setConfigClinica(configClinicaData);
         setPatients(patientsData);
       } catch (err) {
@@ -434,6 +441,18 @@ export default function App() {
               </button>
               <button
                 type="button"
+                onClick={() => setActiveSection('pagos')}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  activeSection === 'pagos'
+                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/50'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                <CreditCard className="w-3.5 h-3.5" />
+                <span>{lang === 'es' ? 'Pagos' : 'Payments'}</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setActiveSection('catalogos')}
                 className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                   activeSection === 'catalogos'
@@ -619,6 +638,18 @@ export default function App() {
             </button>
             <button
               type="button"
+              onClick={() => setActiveSection('pagos')}
+              className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border shrink-0 cursor-pointer ${
+                activeSection === 'pagos'
+                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/50'
+                  : 'bg-card text-slate-300 border-white/10'
+              }`}
+            >
+              <CreditCard className="w-3.5 h-3.5" />
+              <span>{lang === 'es' ? 'Pagos' : 'Payments'}</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveSection('catalogos')}
               className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border shrink-0 cursor-pointer ${
                 activeSection === 'catalogos'
@@ -666,7 +697,17 @@ export default function App() {
             </div>
           )}
 
-          {activeSection === 'catalogos' ? (
+          {activeSection === 'pagos' ? (
+            <PagosSection
+              patients={patients}
+              initialPatientId={selectedId}
+              currentUser={currentUser}
+              lang={lang}
+              onPaymentRecorded={handleRefreshAll}
+              onOpenPatientRecord={handleSelectPatient}
+              onToast={showToast}
+            />
+          ) : activeSection === 'catalogos' ? (
             <CatalogosSection
               currentUser={currentUser}
               lang={lang}
@@ -740,10 +781,12 @@ export default function App() {
                     antecedentesPatologicos={antecedentesPatologicos}
                     clasificacionMedicamentos={clasificacionMedicamentos}
                     procedimientos={procedimientos}
+                    cie10={cie10}
                     configClinica={configClinica}
                     currentUser={currentUser}
                     lang={lang}
                     onRefresh={handleRefreshAll}
+                    onGoToPagos={() => setActiveSection('pagos')}
                     onToast={showToast}
                   />
                 ) : (

@@ -10,6 +10,7 @@ import {
   Send,
 } from 'lucide-react';
 import { api } from '../services/api';
+import { RequiredMark } from './RequiredMark';
 import type { Lang } from '../i18n/translations';
 import type { WhatsappConfig, WhatsappLog } from '../types/clinic';
 
@@ -235,7 +236,10 @@ export function WhatsappSection({ lang, onToast }: Props) {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">Phone Number ID (Meta) *</label>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  Phone Number ID (Meta)
+                  <RequiredMark />
+                </label>
                 <input
                   type="text"
                   value={phoneNumberId}
@@ -246,7 +250,7 @@ export function WhatsappSection({ lang, onToast }: Props) {
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  Access Token {config?.accessTokenConfigurado ? '(ya configurado)' : '*'}
+                  Access Token {config?.accessTokenConfigurado ? '(ya configurado)' : <RequiredMark />}
                 </label>
                 <input
                   type="password"
@@ -264,7 +268,10 @@ export function WhatsappSection({ lang, onToast }: Props) {
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">Nombre de Plantilla</label>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  Nombre de Plantilla
+                  <RequiredMark />
+                </label>
                 <input
                   type="text"
                   required
@@ -275,7 +282,10 @@ export function WhatsappSection({ lang, onToast }: Props) {
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">Idioma Plantilla</label>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  Idioma Plantilla
+                  <RequiredMark />
+                </label>
                 <input
                   type="text"
                   required
@@ -286,7 +296,10 @@ export function WhatsappSection({ lang, onToast }: Props) {
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">Versión Graph API</label>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  Versión Graph API
+                  <RequiredMark />
+                </label>
                 <input
                   type="text"
                   required
@@ -300,7 +313,10 @@ export function WhatsappSection({ lang, onToast }: Props) {
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">Anticipación (horas antes)</label>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  Anticipación (horas antes)
+                  <RequiredMark />
+                </label>
                 <input
                   type="number"
                   min={1}
@@ -312,7 +328,10 @@ export function WhatsappSection({ lang, onToast }: Props) {
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">Lada / País por defecto</label>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  Lada / País por defecto
+                  <RequiredMark />
+                </label>
                 <input
                   type="text"
                   required
@@ -385,6 +404,10 @@ export function WhatsappSection({ lang, onToast }: Props) {
             <h3 className="font-display font-bold text-sm uppercase tracking-wider text-emerald-300">
               Enviar WhatsApp de Prueba
             </h3>
+            <label className="block text-xs font-semibold text-slate-300">
+              Teléfono destinatario
+              <RequiredMark />
+            </label>
             <div className="flex flex-col sm:flex-row gap-3">
               <input
                 type="tel"

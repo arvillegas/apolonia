@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   Activity,
+  BookOpenCheck,
   Building2,
   ClipboardList,
   Edit3,
@@ -15,10 +16,12 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../services/api';
+import { RequiredMark } from './RequiredMark';
 import type { Lang } from '../i18n/translations';
 import type {
   CatalogoAntecedentePatologico,
   CatalogoAseguradora,
+  CatalogoCie10,
   CatalogoClasificacionMedicamento,
   CatalogoConsultorio,
   CatalogoMedicamento,
@@ -38,7 +41,8 @@ type CatalogTab =
   | 'aseguradoras'
   | 'antecedentes_patologicos'
   | 'clasificacion_medicamentos'
-  | 'procedimientos';
+  | 'procedimientos'
+  | 'cie10';
 
 interface Props {
   currentUser: UserProfile;
@@ -49,6 +53,28 @@ interface Props {
 
 const currency = (n: number) =>
   new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(n || 0);
+
+const ODONTOGRAMA_HERRAMIENTAS = [
+  { id: 'caries', labelEs: 'Caries', labelEn: 'Caries', color: '#EF4444' },
+  { id: 'obturacion', labelEs: 'Obturación / Resina', labelEn: 'Filling / Resin', color: '#3B82F6' },
+  { id: 'sellante', labelEs: 'Sellante', labelEn: 'Sealant', color: '#06B6D4' },
+  { id: 'fractura', labelEs: 'Fractura', labelEn: 'Fracture', color: '#F59E0B' },
+  { id: 'corona', labelEs: 'Corona', labelEn: 'Crown', color: '#EAB308' },
+  { id: 'endodoncia', labelEs: 'Endodoncia', labelEn: 'Root Canal', color: '#A855F7' },
+  { id: 'extraccion_indicada', labelEs: 'Extracción ind.', labelEn: 'Extraction', color: '#F43F5E' },
+  { id: 'ausente', labelEs: 'Ausente', labelEn: 'Missing', color: '#64748B' },
+  { id: 'implante', labelEs: 'Implante', labelEn: 'Implant', color: '#10B981' },
+  { id: 'protesis', labelEs: 'Prótesis', labelEn: 'Prosthesis', color: '#6366F1' },
+] as const;
+
+const DEFAULT_PROCEDIMIENTO_NAMES = [
+  'Preventivo',
+  'Cirugía',
+  'Prótesis',
+  'Endodoncia',
+  'Periodoncia',
+  'Operatoria',
+];
 
 export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast }: Props) {
   const isEs = lang === 'es';
@@ -70,13 +96,15 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
   const [antecedentesPatologicos, setAntecedentesPatologicos] = useState<CatalogoAntecedentePatologico[]>([]);
   const [clasificacionMedicamentos, setClasificacionMedicamentos] = useState<CatalogoClasificacionMedicamento[]>([]);
   const [procedimientos, setProcedimientos] = useState<CatalogoProcedimiento[]>([]);
+  const [cie10List, setCie10List] = useState<CatalogoCie10[]>([]);
 
   // Form states — Tratamientos
   const [editTratId, setEditTratId] = useState<string | null>(null);
   const [tratForm, setTratForm] = useState({
     codigo: '',
     nombre: '',
-    categoria: 'Restauradora',
+    categoria: '',
+    herramientaActiva: '',
     descripcion: '',
     precioBase: '',
     duracionEstimadaMin: '45',
@@ -156,10 +184,17 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
     descripcion: '',
   });
 
+  // Form states — CIE-10
+  const [editCieId, setEditCieId] = useState<string | null>(null);
+  const [cieForm, setCieForm] = useState({
+    codigo: '',
+    nombre: '',
+  });
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [tr, co, me, ta, po, asg, pat, clm, prc] = await Promise.all([
+      const [tr, co, me, ta, po, asg, pat, clm, prc, cie] = await Promise.all([
         api.getCatalogoTratamientos(true),
         api.getCatalogoConsultorios(true),
         api.getCatalogoMedicamentos(true),
@@ -169,6 +204,7 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
         api.getCatalogoAntecedentesPatologicos(true),
         api.getCatalogoClasificacionMedicamentos(true),
         api.getCatalogoProcedimientos(true),
+        api.getCatalogoCie10(true),
       ]);
       setTratamientos(tr);
       setConsultorios(co);
@@ -179,6 +215,7 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
       setAntecedentesPatologicos(pat);
       setClasificacionMedicamentos(clm);
       setProcedimientos(prc);
+      setCie10List(cie);
     } catch (err) {
       onToast((err as Error).message, true);
     } finally {
@@ -202,7 +239,8 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
     setTratForm({
       codigo: '',
       nombre: '',
-      categoria: 'Restauradora',
+      categoria: '',
+      herramientaActiva: '',
       descripcion: '',
       precioBase: '',
       duracionEstimadaMin: '45',
@@ -211,11 +249,21 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
 
   async function submitTratamiento(e: FormEvent) {
     e.preventDefault();
+    if (!tratForm.herramientaActiva.trim()) {
+      onToast(
+        isEs
+          ? 'Selecciona la herramienta activa del odontograma.'
+          : 'Please select an active odontogram tool.',
+        true
+      );
+      return;
+    }
     try {
       const payload = {
         codigo: tratForm.codigo,
         nombre: tratForm.nombre,
         categoria: tratForm.categoria,
+        herramientaActiva: tratForm.herramientaActiva.trim(),
         descripcion: tratForm.descripcion || null,
         precioBase: parseFloat(tratForm.precioBase),
         duracionEstimadaMin: parseInt(tratForm.duracionEstimadaMin, 10) || 30,
@@ -478,14 +526,47 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
     }
   }
 
+  // --- Handlers: CIE-10 ---
+  function resetCieForm() {
+    setEditCieId(null);
+    setCieForm({ codigo: '', nombre: '' });
+  }
+
+  async function submitCie10(e: FormEvent) {
+    e.preventDefault();
+    try {
+      const payload = {
+        codigo: cieForm.codigo.toUpperCase().trim(),
+        nombre: cieForm.nombre.trim(),
+      };
+      if (editCieId) {
+        await api.actualizarCie10(editCieId, payload);
+        resetCieForm();
+        await syncAndNotify(isEs ? 'Código CIE-10 actualizado.' : 'ICD-10 code updated.');
+      } else {
+        await api.crearCie10(payload);
+        resetCieForm();
+        await syncAndNotify(isEs ? 'Código CIE-10 agregado al catálogo.' : 'ICD-10 code added.');
+      }
+    } catch (err) {
+      onToast((err as Error).message, true);
+    }
+  }
+
   const q = search.trim().toLowerCase();
+  const qNorm = q.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
   const filteredTrat = tratamientos.filter(
     (x) =>
       x.nombre.toLowerCase().includes(q) ||
       x.codigo.toLowerCase().includes(q) ||
-      x.categoria.toLowerCase().includes(q)
+      x.categoria.toLowerCase().includes(q) ||
+      (x.herramientaActiva || '').toLowerCase().includes(q)
   );
+  const activeProcedimientoNames =
+    procedimientos.filter((p) => p.activo).length > 0
+      ? procedimientos.filter((p) => p.activo).map((p) => p.nombre)
+      : DEFAULT_PROCEDIMIENTO_NAMES;
   const filteredCons = consultorios.filter(
     (x) =>
       x.nombre.toLowerCase().includes(q) ||
@@ -533,6 +614,16 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
       x.codigo.toLowerCase().includes(q) ||
       (x.descripcion || '').toLowerCase().includes(q)
   );
+  const filteredCie10 = cie10List.filter((x) => {
+    if (!qNorm) return true;
+    const codeNorm = x.codigo.toLowerCase().replace(/\./g, '');
+    const qNoDot = qNorm.replace(/\./g, '');
+    const nameNorm = x.nombre
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+    return x.codigo.toLowerCase().includes(qNorm) || codeNorm.includes(qNoDot) || nameNorm.includes(qNorm);
+  });
 
   return (
     <div className="space-y-6">
@@ -572,6 +663,7 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
               { key: 'antecedentes_patologicos', label: isEs ? 'Ant. Patológicos' : 'Pathological', icon: Activity, count: antecedentesPatologicos.length },
               { key: 'clasificacion_medicamentos', label: isEs ? 'Clasif. Medicamentos' : 'Med. Classes', icon: Tags, count: clasificacionMedicamentos.length },
               { key: 'procedimientos', label: isEs ? 'Procedimientos' : 'Procedures', icon: ListChecks, count: procedimientos.length },
+              { key: 'cie10', label: 'CIE-10', icon: BookOpenCheck, count: cie10List.length },
             ] as const
           ).map(({ key, label, icon: Icon, count }) => (
             <button
@@ -640,64 +732,148 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
                       )}
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-6 gap-3">
-                      <input
-                        type="text"
-                        required
-                        value={tratForm.codigo}
-                        onChange={(e) => setTratForm({ ...tratForm, codigo: e.target.value })}
-                        placeholder="Código (ej. ORTO-001) *"
-                        className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                      />
-                      <input
-                        type="text"
-                        required
-                        value={tratForm.nombre}
-                        onChange={(e) => setTratForm({ ...tratForm, nombre: e.target.value })}
-                        placeholder="Nombre del tratamiento *"
-                        className="sm:col-span-2 px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                      />
-                      <input
-                        type="text"
-                        required
-                        value={tratForm.categoria}
-                        onChange={(e) => setTratForm({ ...tratForm, categoria: e.target.value })}
-                        placeholder="Categoría *"
-                        className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                      />
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        required
-                        value={tratForm.precioBase}
-                        onChange={(e) => setTratForm({ ...tratForm, precioBase: e.target.value })}
-                        placeholder="Precio MXN *"
-                        className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                      />
-                      <input
-                        type="number"
-                        min="5"
-                        required
-                        value={tratForm.duracionEstimadaMin}
-                        onChange={(e) => setTratForm({ ...tratForm, duracionEstimadaMin: e.target.value })}
-                        placeholder="Minutos"
-                        className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                      />
+                      <div className="sm:col-span-2">
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          {isEs ? '1. Procedimiento' : '1. Procedure'}
+                          <RequiredMark />
+                        </label>
+                        <select
+                          required
+                          value={tratForm.categoria}
+                          onChange={(e) => setTratForm({ ...tratForm, categoria: e.target.value })}
+                          aria-label={isEs ? 'Procedimiento' : 'Procedure'}
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-cyanBrand/40 text-white text-xs sm:text-sm font-semibold"
+                        >
+                          <option value="">
+                            {isEs ? 'Seleccionar Procedimiento' : 'Select Procedure'}
+                          </option>
+                          {activeProcedimientoNames.map((procName) => (
+                            <option key={procName} value={procName}>
+                              {procName}
+                            </option>
+                          ))}
+                          {tratForm.categoria &&
+                            !activeProcedimientoNames.some(
+                              (p) => p.toLowerCase() === tratForm.categoria.toLowerCase()
+                            ) && <option value={tratForm.categoria}>{tratForm.categoria}</option>}
+                        </select>
+                      </div>
+
+                      <div className="sm:col-span-2">
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          {isEs ? '2. Nombre del tratamiento' : '2. Treatment name'}
+                          <RequiredMark />
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          disabled={!tratForm.categoria}
+                          value={tratForm.nombre}
+                          onChange={(e) => setTratForm({ ...tratForm, nombre: e.target.value })}
+                          placeholder={
+                            tratForm.categoria
+                              ? isEs
+                                ? 'Ej. Resina compuesta posterior'
+                                : 'e.g. Posterior composite resin'
+                              : isEs
+                                ? 'Selecciona un Procedimiento primero...'
+                                : 'Select a Procedure first...'
+                          }
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          {isEs ? 'Código' : 'Code'}
+                          <RequiredMark />
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={tratForm.codigo}
+                          onChange={(e) => setTratForm({ ...tratForm, codigo: e.target.value })}
+                          placeholder="Ej. OPER-004"
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          {isEs ? 'Precio MXN' : 'Price MXN'}
+                          <RequiredMark />
+                        </label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          required
+                          value={tratForm.precioBase}
+                          onChange={(e) => setTratForm({ ...tratForm, precioBase: e.target.value })}
+                          placeholder="0.00"
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
                     </div>
-                    <div className="flex flex-col sm:flex-row gap-3">
-                      <input
-                        type="text"
-                        value={tratForm.descripcion}
-                        onChange={(e) => setTratForm({ ...tratForm, descripcion: e.target.value })}
-                        placeholder={isEs ? 'Descripción clínica del procedimiento (opcional)' : 'Description'}
-                        className="flex-1 px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                      />
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                      <div className="sm:col-span-4">
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          {isEs ? 'Herramienta activa (Odontograma)' : 'Active Tool (Odontogram)'}
+                          <RequiredMark />
+                        </label>
+                        <select
+                          required
+                          value={tratForm.herramientaActiva}
+                          onChange={(e) => setTratForm({ ...tratForm, herramientaActiva: e.target.value })}
+                          aria-label={isEs ? 'Herramienta activa del odontograma' : 'Odontogram active tool'}
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-cyanBrand/40 text-white text-xs sm:text-sm font-semibold"
+                        >
+                          <option value="">
+                            {isEs ? 'Seleccionar herramienta activa' : 'Select active tool'}
+                          </option>
+                          {ODONTOGRAMA_HERRAMIENTAS.map((tool) => (
+                            <option key={tool.id} value={tool.id}>
+                              {isEs ? tool.labelEs : tool.labelEn}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="sm:col-span-2">
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          {isEs ? 'Minutos' : 'Minutes'}
+                          <RequiredMark />
+                        </label>
+                        <input
+                          type="number"
+                          min="5"
+                          required
+                          value={tratForm.duracionEstimadaMin}
+                          onChange={(e) => setTratForm({ ...tratForm, duracionEstimadaMin: e.target.value })}
+                          placeholder="45"
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-4">
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          {isEs ? 'Descripción clínica (opcional)' : 'Description (optional)'}
+                        </label>
+                        <input
+                          type="text"
+                          value={tratForm.descripcion}
+                          onChange={(e) => setTratForm({ ...tratForm, descripcion: e.target.value })}
+                          placeholder={isEs ? 'Descripción clínica del tratamiento' : 'Description'}
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
+
                       <button
                         type="submit"
-                        className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigoBrand to-cyanBrand text-white font-bold text-xs sm:text-sm cursor-pointer"
+                        className="sm:col-span-2 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigoBrand to-cyanBrand text-white font-bold text-xs sm:text-sm cursor-pointer"
                       >
                         <Plus className="w-4 h-4" />
-                        {editTratId ? (isEs ? 'Guardar cambios' : 'Save') : isEs ? 'Agregar' : 'Add'}
+                        {editTratId ? (isEs ? 'Guardar' : 'Save') : isEs ? 'Agregar' : 'Add'}
                       </button>
                     </div>
                   </form>
@@ -706,6 +882,7 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   {filteredTrat.map((item) => {
                     const active = item.activo !== false;
+                    const toolMeta = ODONTOGRAMA_HERRAMIENTAS.find((t) => t.id === item.herramientaActiva);
                     return (
                       <div
                         key={item.id}
@@ -717,8 +894,17 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-mono text-xs font-bold text-cyanBrand">{item.codigo}</span>
                             <span className="px-2 py-0.5 rounded-md bg-indigoBrand/30 text-indigo-200 text-[10px] font-bold">
-                              {item.categoria}
+                              {isEs ? 'Proc:' : 'Proc:'} {item.categoria}
                             </span>
+                            {toolMeta && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/10 border border-white/15 text-slate-200 text-[10px] font-bold">
+                                <span
+                                  className="w-2 h-2 rounded-full shrink-0"
+                                  style={{ backgroundColor: toolMeta.color }}
+                                />
+                                {isEs ? toolMeta.labelEs : toolMeta.labelEn}
+                              </span>
+                            )}
                             {!active && (
                               <span className="px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-200 text-[10px] font-bold">
                                 Inactivo
@@ -741,6 +927,7 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
                                   codigo: item.codigo,
                                   nombre: item.nombre,
                                   categoria: item.categoria,
+                                  herramientaActiva: item.herramientaActiva || '',
                                   descripcion: item.descripcion || '',
                                   precioBase: String(item.precioBase),
                                   duracionEstimadaMin: String(item.duracionEstimadaMin),
@@ -802,29 +989,44 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
                       )}
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <input
-                        type="text"
-                        required
-                        value={consForm.codigo}
-                        onChange={(e) => setConsForm({ ...consForm, codigo: e.target.value })}
-                        placeholder="Código (ej. CONS-05) *"
-                        className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                      />
-                      <input
-                        type="text"
-                        required
-                        value={consForm.nombre}
-                        onChange={(e) => setConsForm({ ...consForm, nombre: e.target.value })}
-                        placeholder="Nombre (ej. Sillón 4 - Pediatría) *"
-                        className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                      />
-                      <input
-                        type="text"
-                        value={consForm.ubicacion}
-                        onChange={(e) => setConsForm({ ...consForm, ubicacion: e.target.value })}
-                        placeholder="Ubicación (ej. Planta Alta)"
-                        className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                      />
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          Código
+                          <RequiredMark />
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={consForm.codigo}
+                          onChange={(e) => setConsForm({ ...consForm, codigo: e.target.value })}
+                          placeholder="Ej. CONS-05"
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          Nombre
+                          <RequiredMark />
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={consForm.nombre}
+                          onChange={(e) => setConsForm({ ...consForm, nombre: e.target.value })}
+                          placeholder="Ej. Sillón 4 - Pediatría"
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">Ubicación</label>
+                        <input
+                          type="text"
+                          value={consForm.ubicacion}
+                          onChange={(e) => setConsForm({ ...consForm, ubicacion: e.target.value })}
+                          placeholder="Ej. Planta Alta"
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
                     </div>
                     <div className="flex flex-col sm:flex-row gap-3">
                       <input
@@ -936,36 +1138,54 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
                       )}
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                      <input
-                        type="text"
-                        required
-                        value={medForm.codigo}
-                        onChange={(e) => setMedForm({ ...medForm, codigo: e.target.value })}
-                        placeholder="Código (ej. MED-007) *"
-                        className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                      />
-                      <input
-                        type="text"
-                        required
-                        value={medForm.nombre}
-                        onChange={(e) => setMedForm({ ...medForm, nombre: e.target.value })}
-                        placeholder="Nombre comercial / genérico *"
-                        className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                      />
-                      <input
-                        type="text"
-                        value={medForm.principioActivo}
-                        onChange={(e) => setMedForm({ ...medForm, principioActivo: e.target.value })}
-                        placeholder="Principio activo"
-                        className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                      />
-                      <input
-                        type="text"
-                        value={medForm.presentacion}
-                        onChange={(e) => setMedForm({ ...medForm, presentacion: e.target.value })}
-                        placeholder="Presentación (ej. Cápsulas 500mg)"
-                        className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                      />
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          Código
+                          <RequiredMark />
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={medForm.codigo}
+                          onChange={(e) => setMedForm({ ...medForm, codigo: e.target.value })}
+                          placeholder="Ej. MED-007"
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          Nombre comercial / genérico
+                          <RequiredMark />
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={medForm.nombre}
+                          onChange={(e) => setMedForm({ ...medForm, nombre: e.target.value })}
+                          placeholder="Ej. Amoxicilina 500mg"
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">Principio activo</label>
+                        <input
+                          type="text"
+                          value={medForm.principioActivo}
+                          onChange={(e) => setMedForm({ ...medForm, principioActivo: e.target.value })}
+                          placeholder="Principio activo"
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">Presentación</label>
+                        <input
+                          type="text"
+                          value={medForm.presentacion}
+                          onChange={(e) => setMedForm({ ...medForm, presentacion: e.target.value })}
+                          placeholder="Ej. Cápsulas 500mg"
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                       <input
@@ -1117,30 +1337,45 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
                       )}
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <input
-                        type="text"
-                        required
-                        pattern="[a-z0-9_\-]+"
-                        value={tipoForm.codigo}
-                        onChange={(e) => setTipoForm({ ...tipoForm, codigo: e.target.value })}
-                        placeholder="Código slug (ej. escaneo_3d) *"
-                        className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                      />
-                      <input
-                        type="text"
-                        required
-                        value={tipoForm.nombre}
-                        onChange={(e) => setTipoForm({ ...tipoForm, nombre: e.target.value })}
-                        placeholder="Nombre visible (ej. Escaneo Intraoral 3D) *"
-                        className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                      />
-                      <input
-                        type="text"
-                        value={tipoForm.extensionesPermitidas}
-                        onChange={(e) => setTipoForm({ ...tipoForm, extensionesPermitidas: e.target.value })}
-                        placeholder="Extensiones (ej. image/*,.pdf,.stl)"
-                        className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                      />
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          Código slug
+                          <RequiredMark />
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          pattern="[a-z0-9_\-]+"
+                          value={tipoForm.codigo}
+                          onChange={(e) => setTipoForm({ ...tipoForm, codigo: e.target.value })}
+                          placeholder="Ej. escaneo_3d"
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          Nombre visible
+                          <RequiredMark />
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={tipoForm.nombre}
+                          onChange={(e) => setTipoForm({ ...tipoForm, nombre: e.target.value })}
+                          placeholder="Ej. Escaneo Intraoral 3D"
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">Extensiones permitidas</label>
+                        <input
+                          type="text"
+                          value={tipoForm.extensionesPermitidas}
+                          onChange={(e) => setTipoForm({ ...tipoForm, extensionesPermitidas: e.target.value })}
+                          placeholder="Ej. image/*,.pdf,.stl"
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
                     </div>
                     <div className="flex flex-col sm:flex-row gap-3">
                       <input
@@ -1252,39 +1487,63 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
                       )}
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                      <input
-                        type="text"
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          Código
+                          <RequiredMark />
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={postopForm.codigo}
+                          onChange={(e) => setPostopForm({ ...postopForm, codigo: e.target.value })}
+                          placeholder="Ej. POST-CIR"
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          Título
+                          <RequiredMark />
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={postopForm.titulo}
+                          onChange={(e) => setPostopForm({ ...postopForm, titulo: e.target.value })}
+                          placeholder="Ej. Extracción / Cirugía Oral"
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          Categoría
+                          <RequiredMark />
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={postopForm.categoria}
+                          onChange={(e) => setPostopForm({ ...postopForm, categoria: e.target.value })}
+                          placeholder="Ej. Cirugía"
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-slate-400 mb-1">
+                        Contenido de recomendaciones postoperatorias
+                        <RequiredMark />
+                      </label>
+                      <textarea
+                        rows={3}
                         required
-                        value={postopForm.codigo}
-                        onChange={(e) => setPostopForm({ ...postopForm, codigo: e.target.value })}
-                        placeholder="Código (ej. POST-CIR) *"
-                        className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                      />
-                      <input
-                        type="text"
-                        required
-                        value={postopForm.titulo}
-                        onChange={(e) => setPostopForm({ ...postopForm, titulo: e.target.value })}
-                        placeholder="Título (ej. Extracción / Cirugía Oral) *"
-                        className="sm:col-span-2 px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                      />
-                      <input
-                        type="text"
-                        required
-                        value={postopForm.categoria}
-                        onChange={(e) => setPostopForm({ ...postopForm, categoria: e.target.value })}
-                        placeholder="Categoría (ej. Cirugía) *"
-                        className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        value={postopForm.contenido}
+                        onChange={(e) => setPostopForm({ ...postopForm, contenido: e.target.value })}
+                        placeholder="Texto completo de recomendaciones postoperatorias que se insertará en la receta médica"
+                        className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
                       />
                     </div>
-                    <textarea
-                      rows={3}
-                      required
-                      value={postopForm.contenido}
-                      onChange={(e) => setPostopForm({ ...postopForm, contenido: e.target.value })}
-                      placeholder="Texto completo de recomendaciones postoperatorias que se insertará en la receta médica *"
-                      className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                    />
                     <div className="flex justify-end">
                       <button
                         type="submit"
@@ -1390,29 +1649,44 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
                       )}
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                      <input
-                        type="text"
-                        required
-                        value={asegForm.codigo}
-                        onChange={(e) => setAsegForm({ ...asegForm, codigo: e.target.value })}
-                        placeholder="Código (ej. ASG-GNP) *"
-                        className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                      />
-                      <input
-                        type="text"
-                        required
-                        value={asegForm.nombre}
-                        onChange={(e) => setAsegForm({ ...asegForm, nombre: e.target.value })}
-                        placeholder="Nombre aseguradora (ej. GNP Seguros) *"
-                        className="sm:col-span-2 px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                      />
-                      <input
-                        type="text"
-                        value={asegForm.telefonoContacto}
-                        onChange={(e) => setAsegForm({ ...asegForm, telefonoContacto: e.target.value })}
-                        placeholder="Teléfono contacto (opcional)"
-                        className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                      />
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          Código
+                          <RequiredMark />
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={asegForm.codigo}
+                          onChange={(e) => setAsegForm({ ...asegForm, codigo: e.target.value })}
+                          placeholder="Ej. ASG-GNP"
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          Nombre aseguradora
+                          <RequiredMark />
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={asegForm.nombre}
+                          onChange={(e) => setAsegForm({ ...asegForm, nombre: e.target.value })}
+                          placeholder="Ej. GNP Seguros"
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">Teléfono contacto</label>
+                        <input
+                          type="text"
+                          value={asegForm.telefonoContacto}
+                          onChange={(e) => setAsegForm({ ...asegForm, telefonoContacto: e.target.value })}
+                          placeholder="Opcional"
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
                     </div>
                     <div className="flex flex-col sm:flex-row gap-3">
                       <input
@@ -1530,22 +1804,34 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
                       )}
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <input
-                        type="text"
-                        required
-                        value={patForm.codigo}
-                        onChange={(e) => setPatForm({ ...patForm, codigo: e.target.value })}
-                        placeholder="Código (ej. PAT-ASMA) *"
-                        className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                      />
-                      <input
-                        type="text"
-                        required
-                        value={patForm.nombre}
-                        onChange={(e) => setPatForm({ ...patForm, nombre: e.target.value })}
-                        placeholder="Nombre (ej. Asma, Tiroides, Artritis...) *"
-                        className="sm:col-span-2 px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                      />
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          Código
+                          <RequiredMark />
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={patForm.codigo}
+                          onChange={(e) => setPatForm({ ...patForm, codigo: e.target.value })}
+                          placeholder="Ej. PAT-ASMA"
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          Nombre
+                          <RequiredMark />
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={patForm.nombre}
+                          onChange={(e) => setPatForm({ ...patForm, nombre: e.target.value })}
+                          placeholder="Ej. Asma, Tiroides, Artritis..."
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
                     </div>
                     <div className="flex flex-col sm:flex-row gap-3">
                       <input
@@ -1659,22 +1945,34 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
                       )}
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <input
-                        type="text"
-                        required
-                        value={clasifMedForm.codigo}
-                        onChange={(e) => setClasifMedForm({ ...clasifMedForm, codigo: e.target.value })}
-                        placeholder="Código (ej. CLM-ANTICOAG) *"
-                        className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                      />
-                      <input
-                        type="text"
-                        required
-                        value={clasifMedForm.nombre}
-                        onChange={(e) => setClasifMedForm({ ...clasifMedForm, nombre: e.target.value })}
-                        placeholder="Clasificación (ej. Antibiótico, Anticoagulante...) *"
-                        className="sm:col-span-2 px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                      />
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          Código
+                          <RequiredMark />
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={clasifMedForm.codigo}
+                          onChange={(e) => setClasifMedForm({ ...clasifMedForm, codigo: e.target.value })}
+                          placeholder="Ej. CLM-ANTICOAG"
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          Clasificación
+                          <RequiredMark />
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={clasifMedForm.nombre}
+                          onChange={(e) => setClasifMedForm({ ...clasifMedForm, nombre: e.target.value })}
+                          placeholder="Ej. Antibiótico, Anticoagulante..."
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
                     </div>
                     <div className="flex flex-col sm:flex-row gap-3">
                       <input
@@ -1788,22 +2086,34 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
                       )}
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <input
-                        type="text"
-                        required
-                        value={procForm.codigo}
-                        onChange={(e) => setProcForm({ ...procForm, codigo: e.target.value })}
-                        placeholder="Código (ej. PROC-ORTO) *"
-                        className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                      />
-                      <input
-                        type="text"
-                        required
-                        value={procForm.nombre}
-                        onChange={(e) => setProcForm({ ...procForm, nombre: e.target.value })}
-                        placeholder="Nombre (ej. Preventivo, Cirugía, Ortodoncia...) *"
-                        className="sm:col-span-2 px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                      />
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          Código
+                          <RequiredMark />
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={procForm.codigo}
+                          onChange={(e) => setProcForm({ ...procForm, codigo: e.target.value })}
+                          placeholder="Ej. PROC-ORTO"
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          Nombre
+                          <RequiredMark />
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={procForm.nombre}
+                          onChange={(e) => setProcForm({ ...procForm, nombre: e.target.value })}
+                          placeholder="Ej. Preventivo, Cirugía, Ortodoncia..."
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
                     </div>
                     <div className="flex flex-col sm:flex-row gap-3">
                       <input
@@ -1887,6 +2197,158 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
                     </div>
                   ))}
                 </div>
+              </div>
+            )}
+
+            {/* ============================================================= */}
+            {/* TAB 10: CATÁLOGO CIE-10 (RESUMEN PARA ODONTÓLOGOS)            */}
+            {/* ============================================================= */}
+            {tab === 'cie10' && (
+              <div className="space-y-6">
+                {canEdit && (
+                  <form
+                    onSubmit={submitCie10}
+                    className="p-4 rounded-2xl bg-obsidian/90 border border-white/15 space-y-3"
+                  >
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-bold uppercase tracking-wider text-cyanBrand">
+                        {editCieId
+                          ? isEs
+                            ? 'Editar Código CIE-10'
+                            : 'Edit ICD-10 Code'
+                          : isEs
+                            ? '+ Agregar Código CIE-10 al Catálogo'
+                            : '+ Add ICD-10 Code to Catalog'}
+                      </p>
+                      {editCieId && (
+                        <button
+                          type="button"
+                          onClick={resetCieForm}
+                          className="text-xs text-slate-400 hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" /> {isEs ? 'Cancelar edición' : 'Cancel'}
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                      <div className="sm:col-span-3">
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          {isEs ? 'Clave CIE-10' : 'ICD-10 Code'}
+                          <RequiredMark />
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          maxLength={20}
+                          value={cieForm.codigo}
+                          onChange={(e) => setCieForm({ ...cieForm, codigo: e.target.value })}
+                          placeholder="Ej. K021"
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm font-mono uppercase"
+                        />
+                      </div>
+                      <div className="sm:col-span-7">
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          {isEs ? 'Descripción / Nombre del diagnóstico' : 'Diagnosis description'}
+                          <RequiredMark />
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          maxLength={500}
+                          value={cieForm.nombre}
+                          onChange={(e) => setCieForm({ ...cieForm, nombre: e.target.value })}
+                          placeholder="Ej. CARIES DE LA DENTINA"
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        className="sm:col-span-2 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigoBrand to-cyanBrand text-white font-bold text-xs sm:text-sm cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" />
+                        {editCieId ? (isEs ? 'Guardar' : 'Save') : isEs ? 'Agregar' : 'Add'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+                  <span>
+                    {isEs
+                      ? `Mostrando ${filteredCie10.length} de ${cie10List.length} códigos CIE-10 (usa el buscador superior para filtrar por clave o nombre).`
+                      : `Showing ${filteredCie10.length} of ${cie10List.length} ICD-10 codes (use the top search bar to filter by code or name).`}
+                  </span>
+                </div>
+
+                {filteredCie10.length === 0 ? (
+                  <p className="text-sm text-slate-400 text-center py-8">
+                    {isEs ? 'No se encontraron códigos CIE-10 con ese filtro.' : 'No ICD-10 codes match your search.'}
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-[620px] overflow-y-auto pr-1">
+                    {filteredCie10.map((item) => (
+                      <div
+                        key={item.id}
+                        className={`p-3.5 rounded-2xl border flex items-start justify-between gap-3 ${
+                          item.activo ? 'bg-obsidian/80 border-white/10' : 'bg-obsidian/40 border-white/5 opacity-60'
+                        }`}
+                      >
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="px-2 py-0.5 rounded-md bg-indigoBrand/30 text-cyanBrand font-mono text-xs font-bold">
+                              {item.codigo}
+                            </span>
+                            {!item.activo && (
+                              <span className="px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-200 text-[10px] font-bold">
+                                Inactivo
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs sm:text-sm font-semibold text-white leading-snug break-words">
+                            {item.nombre}
+                          </p>
+                        </div>
+                        {canEdit && (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditCieId(item.id);
+                                setCieForm({
+                                  codigo: item.codigo,
+                                  nombre: item.nombre,
+                                });
+                              }}
+                              className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 cursor-pointer"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                api
+                                  .cambiarEstadoCie10(item.id, !item.activo)
+                                  .then(() =>
+                                    syncAndNotify(
+                                      item.activo ? 'Código CIE-10 desactivado.' : 'Código CIE-10 activado.'
+                                    )
+                                  )
+                                  .catch((e) => onToast((e as Error).message, true))
+                              }
+                              className={`p-2 rounded-lg cursor-pointer ${
+                                item.activo
+                                  ? 'bg-rose-500/15 hover:bg-rose-500/30 text-rose-200'
+                                  : 'bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-200'
+                              }`}
+                            >
+                              <Power className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </>
