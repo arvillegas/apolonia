@@ -775,6 +775,7 @@ CREATE TABLE configuracion_clinica (
     nombre_establecimiento      VARCHAR(180) NOT NULL DEFAULT 'Muluc Clinic EHR',
     domicilio_completo          TEXT,
     telefono_establecimiento    VARCHAR(40),
+    logo_base64                 TEXT,
     actualizado_en              TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -791,6 +792,101 @@ CREATE TABLE catalogo_cie10 (
 );
 
 COMMENT ON TABLE catalogo_cie10 IS 'Catálogo CIE-10 (Resumen para Odontólogos) para búsqueda por clave o descripción en consultas clínicas.';
+
+-- 4.30 Catálogo configurable de plantillas de Consentimiento Informado
+CREATE TABLE catalogo_plantillas_consentimiento (
+    id                          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    codigo                      VARCHAR(30) NOT NULL UNIQUE,
+    nombre                      VARCHAR(150) NOT NULL,
+    procedimiento_relacionado   VARCHAR(80),
+    cuerpo_plantilla            TEXT NOT NULL,
+    riesgos_default             TEXT NOT NULL,
+    beneficios_default          TEXT,
+    alternativas_default        TEXT,
+    cuidados_default            TEXT,
+    requiere_testigos           BOOLEAN NOT NULL DEFAULT TRUE,
+    activo                      BOOLEAN NOT NULL DEFAULT TRUE,
+    creado_en                   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    actualizado_en              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+COMMENT ON TABLE catalogo_plantillas_consentimiento IS 'Catálogo maestro de plantillas de Consentimiento Informado con variables de autocompletado.';
+
+-- 4.31 Consentimientos informados emitidos por paciente / consulta
+CREATE TABLE consentimientos_informados (
+    id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    folio                   VARCHAR(30) NOT NULL UNIQUE,
+    paciente_id             UUID NOT NULL REFERENCES pacientes(id) ON DELETE RESTRICT,
+    consulta_id             UUID REFERENCES consultas_evolucion(id) ON DELETE SET NULL,
+    plantilla_id            UUID REFERENCES catalogo_plantillas_consentimiento(id) ON DELETE SET NULL,
+    odontologo_id           UUID NOT NULL REFERENCES personal(id) ON DELETE RESTRICT,
+    titulo_documento        VARCHAR(200) NOT NULL,
+    procedimiento           VARCHAR(120),
+    diagnostico             TEXT,
+    tratamiento_descripcion TEXT NOT NULL,
+    piezas_dentales         VARCHAR(150),
+    riesgos                 TEXT NOT NULL,
+    beneficios              TEXT,
+    alternativas            TEXT,
+    cuidados                TEXT,
+    texto_final_resuelto    TEXT NOT NULL,
+    clinica_nombre          VARCHAR(200),
+    clinica_domicilio       TEXT,
+    doctor_nombre           VARCHAR(200),
+    doctor_profesion        VARCHAR(150),
+    doctor_cedula           VARCHAR(80),
+    paciente_nombre         VARCHAR(220),
+    paciente_edad           VARCHAR(40),
+    paciente_alergias       TEXT,
+    nombre_tutor_legal      VARCHAR(200),
+    parentesco_tutor        VARCHAR(80),
+    requiere_testigos       BOOLEAN NOT NULL DEFAULT TRUE,
+    testigo_1_nombre        VARCHAR(200),
+    testigo_2_nombre        VARCHAR(200),
+    estado                  VARCHAR(20) NOT NULL DEFAULT 'emitido'
+        CHECK (estado IN ('emitido', 'firmado', 'anulado')),
+    fecha_emision           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    creado_en               TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    actualizado_en          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+COMMENT ON TABLE consentimientos_informados IS 'Registro inmutable de documentos de Consentimiento Informado emitidos para cada paciente.';
+
+-- 4.32 Configuración de plantilla PDF para recetas médicas
+CREATE TABLE configuracion_plantilla_receta (
+    id                          SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    color_primario              VARCHAR(16) NOT NULL DEFAULT '#0284c7',
+    color_secundario            VARCHAR(16) NOT NULL DEFAULT '#0f172a',
+    color_fondo_encabezado      VARCHAR(16) NOT NULL DEFAULT '#f1f5f9',
+    titulo_documento            VARCHAR(140) NOT NULL DEFAULT 'RECETA MÉDICA ODONTOLÓGICA',
+    subtitulo_encabezado        VARCHAR(200),
+    mostrar_logo                BOOLEAN NOT NULL DEFAULT TRUE,
+    posicion_logo               VARCHAR(16) NOT NULL DEFAULT 'IZQUIERDA'
+        CHECK (posicion_logo IN ('IZQUIERDA', 'CENTRO', 'DERECHA')),
+    mostrar_domicilio           BOOLEAN NOT NULL DEFAULT TRUE,
+    mostrar_telefono            BOOLEAN NOT NULL DEFAULT TRUE,
+    mostrar_folio               BOOLEAN NOT NULL DEFAULT TRUE,
+    mostrar_fecha               BOOLEAN NOT NULL DEFAULT TRUE,
+    tamano_papel                VARCHAR(20) NOT NULL DEFAULT 'LETTER'
+        CHECK (tamano_papel IN ('LETTER', 'HALF_LETTER', 'A4', 'A5')),
+    orientacion                 VARCHAR(16) NOT NULL DEFAULT 'PORTRAIT'
+        CHECK (orientacion IN ('PORTRAIT', 'LANDSCAPE')),
+    margen_mm                   SMALLINT NOT NULL DEFAULT 14
+        CHECK (margen_mm BETWEEN 6 AND 30),
+    mostrar_institucion_cedula  BOOLEAN NOT NULL DEFAULT TRUE,
+    mostrar_alergias            BOOLEAN NOT NULL DEFAULT TRUE,
+    mostrar_diagnostico         BOOLEAN NOT NULL DEFAULT TRUE,
+    mostrar_peso_edad           BOOLEAN NOT NULL DEFAULT TRUE,
+    mostrar_vigencia            BOOLEAN NOT NULL DEFAULT TRUE,
+    texto_legal                 TEXT DEFAULT 'Este documento es personal e intransferible. No se automedique y respete las dosis, horarios y duración indicados por su odontólogo.',
+    texto_pie_pagina            VARCHAR(240) DEFAULT 'Muluc Clinic EHR · Conserve esta receta para su seguimiento clínico',
+    etiqueta_firma              VARCHAR(120) NOT NULL DEFAULT 'Firma del Médico Prescriptor',
+    accion_al_emitir            VARCHAR(24) NOT NULL DEFAULT 'ABRIR'
+        CHECK (accion_al_emitir IN ('ABRIR', 'DESCARGAR', 'ABRIR_Y_DESCARGAR', 'NINGUNA')),
+    actualizado_en              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+COMMENT ON TABLE configuracion_plantilla_receta IS 'Configuración personalizable de la plantilla PDF para recetas médicas odontológicas.';
 
 -- -----------------------------------------------------------------------------
 -- 5. TRIGGERS PARA ACTUALIZAR actualizado_en
@@ -875,6 +971,14 @@ CREATE TRIGGER trg_catalogo_cie10_actualizado
     BEFORE UPDATE ON catalogo_cie10
     FOR EACH ROW EXECUTE FUNCTION fn_actualizar_timestamp();
 
+CREATE TRIGGER trg_catalogo_plantillas_consentimiento_actualizado
+    BEFORE UPDATE ON catalogo_plantillas_consentimiento
+    FOR EACH ROW EXECUTE FUNCTION fn_actualizar_timestamp();
+
+CREATE TRIGGER trg_consentimientos_informados_actualizado
+    BEFORE UPDATE ON consentimientos_informados
+    FOR EACH ROW EXECUTE FUNCTION fn_actualizar_timestamp();
+
 CREATE TRIGGER trg_catalogo_postop_actualizado
     BEFORE UPDATE ON catalogo_recomendaciones_postop
     FOR EACH ROW EXECUTE FUNCTION fn_actualizar_timestamp();
@@ -897,6 +1001,10 @@ CREATE TRIGGER trg_catalogo_procedimientos_actualizado
 
 CREATE TRIGGER trg_configuracion_clinica_actualizado
     BEFORE UPDATE ON configuracion_clinica
+    FOR EACH ROW EXECUTE FUNCTION fn_actualizar_timestamp();
+
+CREATE TRIGGER trg_config_plantilla_receta_actualizado
+    BEFORE UPDATE ON configuracion_plantilla_receta
     FOR EACH ROW EXECUTE FUNCTION fn_actualizar_timestamp();
 
 -- -----------------------------------------------------------------------------
@@ -990,6 +1098,13 @@ CREATE INDEX idx_odontograma_hist_consulta
 
 CREATE INDEX idx_catalogo_cie10_codigo
     ON catalogo_cie10 (codigo);
+
+CREATE INDEX idx_consentimientos_paciente_fecha
+    ON consentimientos_informados (paciente_id, fecha_emision DESC);
+
+CREATE INDEX idx_consentimientos_consulta
+    ON consentimientos_informados (consulta_id)
+    WHERE consulta_id IS NOT NULL;
 
 -- -----------------------------------------------------------------------------
 -- 7. VISTAS DE CONSULTA FRECUENTE

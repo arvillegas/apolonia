@@ -97,9 +97,12 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/pacientes/*/consultas").hasAnyRole("ODONTOLOGO", "ESPECIALISTA", "ADMINISTRADOR")
                         .requestMatchers(HttpMethod.PUT, "/api/consultas/*").hasAnyRole("ODONTOLOGO", "ESPECIALISTA", "ADMINISTRADOR")
                         .requestMatchers(HttpMethod.POST, "/api/pacientes/*/recetas").hasAnyRole("ODONTOLOGO", "ESPECIALISTA", "ADMINISTRADOR")
+                        .requestMatchers(HttpMethod.POST, "/api/pacientes/*/consentimientos").hasAnyRole("ODONTOLOGO", "ESPECIALISTA", "ADMINISTRADOR")
+                        .requestMatchers(HttpMethod.PATCH, "/api/consentimientos/*/estado").hasAnyRole("ODONTOLOGO", "ESPECIALISTA", "ADMINISTRADOR")
                         .requestMatchers(HttpMethod.POST, "/api/pacientes/*/planes").hasAnyRole("ODONTOLOGO", "ESPECIALISTA", "ADMINISTRADOR")
                         .requestMatchers(HttpMethod.PATCH, "/api/plan-items/*/estado").hasAnyRole("ODONTOLOGO", "ESPECIALISTA", "ADMINISTRADOR")
                         .requestMatchers(HttpMethod.PUT, "/api/configuracion/clinica").hasAnyRole("ODONTOLOGO", "ESPECIALISTA", "ADMINISTRADOR")
+                        .requestMatchers(HttpMethod.PUT, "/api/configuracion/plantilla-receta").hasAnyRole("ODONTOLOGO", "ESPECIALISTA", "ADMINISTRADOR")
                         // El resto de la API requiere autenticación válida
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().permitAll()

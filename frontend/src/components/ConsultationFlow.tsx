@@ -8,7 +8,9 @@ import {
   Check,
   CheckCircle2,
   ClipboardList,
+  Download,
   Edit3,
+  FileSignature,
   FileSpreadsheet,
   FileText,
   History,
@@ -31,6 +33,7 @@ import type {
   CatalogoCie10,
   CatalogoConsultorio,
   CatalogoMedicamento,
+  CatalogoPlantillaConsentimiento,
   CatalogoProcedimiento,
   CatalogoRecomendacionPostop,
   CatalogoTipoArchivo,
@@ -40,13 +43,15 @@ import type {
   ExpedienteCompleto,
   Odontograma,
   Personal,
+  PlantillaRecetaConfig,
   UserProfile,
 } from '../types/clinic';
 import { Cie10Combobox } from './Cie10Combobox';
 import { ClinicalImageGallery } from './ClinicalImageGallery';
+import { ConsentimientoModal } from './ConsentimientoModal';
 import { RequiredMark } from './RequiredMark';
 import { OdontogramaEditor } from './OdontogramaEditor';
-import { PatientSummarySection, printReceta } from './PatientSummarySection';
+import { PatientSummarySection } from './PatientSummarySection';
 
 interface Props {
   expediente: ExpedienteCompleto;
@@ -59,6 +64,7 @@ interface Props {
   antecedentesPatologicos: CatalogoAntecedentePatologico[];
   procedimientos: CatalogoProcedimiento[];
   cie10: CatalogoCie10[];
+  plantillasConsentimiento: CatalogoPlantillaConsentimiento[];
   configClinica?: ConfiguracionClinica | null;
   currentUser: UserProfile;
   lang: Lang;
@@ -130,6 +136,7 @@ export function ConsultationFlow({
   recomendacionesPostop,
   procedimientos,
   cie10,
+  plantillasConsentimiento,
   configClinica,
   currentUser,
   lang,
@@ -189,6 +196,7 @@ export function ConsultationFlow({
 
   // --- Wizard session state ---
   const [step, setStep] = useState<number>(resolvedInitialStep);
+  const [consentModalOpen, setConsentModalOpen] = useState(false);
   const [activeCitaId, setActiveCitaId] = useState<string>(() => activeAppointments[0]?.id || '');
   const [sessionConsultaId, setSessionConsultaId] = useState<string | null>(null);
   const [sessionDone, setSessionDone] = useState({
@@ -297,6 +305,23 @@ export function ConsultationFlow({
   const [rxIndicacionesAdicionales, setRxIndicacionesAdicionales] = useState('');
   const [rxRecomendacionPostop, setRxRecomendacionPostop] = useState('');
   const [rxRecomendacionGeneral, setRxRecomendacionGeneral] = useState('');
+  const [rxPlantillaConfig, setRxPlantillaConfig] = useState<PlantillaRecetaConfig | null>(null);
+  const [issuingRx, setIssuingRx] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .getPlantillaRecetaConfig()
+      .then((cfg) => {
+        if (active) setRxPlantillaConfig(cfg);
+      })
+      .catch(() => {
+        // Fallback to default behavior (ABRIR) if unavailable
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Auto-sync Doctor, Clinic Address, and Patient Peso/Diagnosis when data updates
   useEffect(() => {
@@ -654,6 +679,7 @@ export function ConsultationFlow({
 
   async function handleCreateReceta(e: FormEvent) {
     e.preventDefault();
+    if (issuingRx) return;
     const medsPayload = [...rxDraftMeds];
     if (rxMedNombre.trim()) {
       medsPayload.push({
@@ -669,8 +695,16 @@ export function ConsultationFlow({
       onToast(isEs ? 'Agrega al menos un medicamento a la receta.' : 'Add at least one medication.', true);
       return;
     }
+
+    const accionAlEmitir = rxPlantillaConfig?.accionAlEmitir ?? 'ABRIR';
+    const shouldOpen = accionAlEmitir === 'ABRIR' || accionAlEmitir === 'ABRIR_Y_DESCARGAR';
+    const shouldDownload = accionAlEmitir === 'DESCARGAR' || accionAlEmitir === 'ABRIR_Y_DESCARGAR';
+    // Pre-open tab synchronously on user gesture so browsers never block the PDF popup
+    const preOpenedWin = shouldOpen ? window.open('about:blank', '_blank') : null;
+
+    setIssuingRx(true);
     try {
-      await api.crearReceta(paciente.id, {
+      const created = await api.crearReceta(paciente.id, {
         consultaId: sessionConsultaId,
         odontologoId: loggedInDoctorId,
         doctorInstitucionEducativa: rxDoctorInstitucion.trim() || null,
@@ -703,10 +737,42 @@ export function ConsultationFlow({
       setRxRecomendacionPostop('');
       setRxRecomendacionGeneral('');
       setSessionDone((s) => ({ ...s, rxIssued: true }));
+
+      const folioSafe = created.folio || created.id.slice(0, 8);
+      try {
+        if (shouldOpen) {
+          await api.imprimirRecetaPdf(created.id, preOpenedWin);
+        }
+        if (shouldDownload) {
+          await api.descargarRecetaPdf(created.id, folioSafe);
+        }
+      } catch (pdfErr) {
+        if (preOpenedWin && !preOpenedWin.closed) preOpenedWin.close();
+        onToast(
+          isEs
+            ? `Receta guardada, pero hubo un error al generar el PDF: ${(pdfErr as Error).message}`
+            : `Prescription saved, PDF error: ${(pdfErr as Error).message}`,
+          true
+        );
+      }
+
       await onRefresh();
-      onToast(isEs ? 'Receta médica emitida correctamente.' : 'Prescription issued.');
+      onToast(
+        isEs
+          ? accionAlEmitir === 'NINGUNA'
+            ? 'Receta médica emitida correctamente.'
+            : accionAlEmitir === 'DESCARGAR'
+              ? 'Receta médica emitida y descargada en PDF.'
+              : accionAlEmitir === 'ABRIR_Y_DESCARGAR'
+                ? 'Receta médica emitida, abierta y descargada en PDF.'
+                : 'Receta médica emitida y abierta en PDF.'
+          : 'Prescription issued and PDF generated.'
+      );
     } catch (err) {
+      if (preOpenedWin && !preOpenedWin.closed) preOpenedWin.close();
       onToast((err as Error).message, true);
+    } finally {
+      setIssuingRx(false);
     }
   }
 
@@ -794,9 +860,24 @@ export function ConsultationFlow({
             </span>
           </div>
 
-          <span className="text-xs font-mono text-slate-300">
-            {isEs ? `Paso ${step} de 8` : `Step ${step} of 8`}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setConsentModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigoBrand/30 hover:bg-indigoBrand/50 border border-indigoBrand/60 text-cyanBrand text-xs font-bold cursor-pointer"
+            >
+              <FileSignature className="w-3.5 h-3.5" />
+              <span>{isEs ? 'Consentimiento Informado' : 'Informed Consent'}</span>
+              {(expediente.consentimientos?.length || 0) > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-cyanBrand/20 text-[10px]">
+                  {expediente.consentimientos?.length}
+                </span>
+              )}
+            </button>
+            <span className="text-xs font-mono text-slate-300">
+              {isEs ? `Paso ${step} de 8` : `Step ${step} of 8`}
+            </span>
+          </div>
         </div>
 
         {/* 8-Step Interactive Stepper */}
@@ -966,7 +1047,33 @@ export function ConsultationFlow({
                         </span>
                       )}
                     </div>
-                    <span className="text-xs font-mono text-slate-400">{formatDateTime(entry.fechaConsulta)}</span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-mono text-slate-400">{formatDateTime(entry.fechaConsulta)}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          api
+                            .descargarResumenPdf(paciente.id, paciente.numeroExpediente, entry.id)
+                            .catch((err) => onToast((err as Error).message, true))
+                        }
+                        title={isEs ? 'Descargar resumen de esta consulta en PDF' : 'Download visit summary PDF'}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-cyanBrand/15 hover:bg-cyanBrand/30 text-cyanBrand text-[11px] font-bold cursor-pointer"
+                      >
+                        <Download className="w-3 h-3" /> PDF
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          api
+                            .imprimirResumenPdf(paciente.id, entry.id)
+                            .catch((err) => onToast((err as Error).message, true))
+                        }
+                        title={isEs ? 'Imprimir resumen de esta consulta' : 'Print visit summary'}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold cursor-pointer"
+                      >
+                        <Printer className="w-3 h-3" />
+                      </button>
+                    </div>
                   </div>
                   <p className="font-bold text-sm sm:text-base text-white">{entry.diagnostico}</p>
                   {entry.signosVitales && Object.keys(entry.signosVitales).length > 0 && (
@@ -2333,12 +2440,31 @@ export function ConsultationFlow({
                   />
                 </div>
 
-                <div className="flex justify-end pt-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                  <span className="text-[11px] text-slate-400">
+                    {(() => {
+                      const mode = rxPlantillaConfig?.accionAlEmitir ?? 'ABRIR';
+                      if (mode === 'ABRIR') return isEs ? 'Al emitir se abrirá automáticamente el PDF listo para imprimir.' : 'PDF will open automatically upon issue.';
+                      if (mode === 'DESCARGAR') return isEs ? 'Al emitir se descargará automáticamente el PDF.' : 'PDF will download automatically upon issue.';
+                      if (mode === 'ABRIR_Y_DESCARGAR') return isEs ? 'Al emitir se abrirá y descargará el PDF automáticamente.' : 'PDF will open and download automatically.';
+                      return isEs ? 'Al emitir solo se guardará la receta (configurable en Plantilla Receta).' : 'Saves only (configurable in Rx Template).';
+                    })()}
+                  </span>
                   <button
                     type="submit"
-                    className="px-5 py-2.5 rounded-xl bg-cyanBrand hover:bg-sky-300 text-obsidian font-extrabold text-xs sm:text-sm cursor-pointer shadow-cyan-glow"
+                    disabled={issuingRx}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-cyanBrand hover:bg-sky-300 disabled:opacity-60 text-obsidian font-extrabold text-xs sm:text-sm cursor-pointer shadow-cyan-glow"
                   >
-                    {isEs ? 'Emitir Receta Médica' : 'Issue Prescription'}
+                    <Printer className="w-4 h-4" />
+                    <span>
+                      {issuingRx
+                        ? isEs
+                          ? 'Emitiendo y generando PDF...'
+                          : 'Issuing & generating PDF...'
+                        : isEs
+                          ? 'Emitir Receta Médica'
+                          : 'Issue Prescription'}
+                    </span>
                   </button>
                 </div>
               </div>
@@ -2367,14 +2493,29 @@ export function ConsultationFlow({
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs text-slate-400">
                         {rx.odontologoNombre} · {formatDateTime(rx.fechaEmision)}
                       </span>
                       <button
                         type="button"
-                        onClick={() => printReceta(rx, `${paciente.nombre} ${paciente.apellidos}`, paciente.numeroExpediente)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-cyanBrand/25 text-cyanBrand text-xs font-bold cursor-pointer"
+                        onClick={() =>
+                          api
+                            .descargarRecetaPdf(rx.id, rx.folio)
+                            .catch((err) => onToast((err as Error).message, true))
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyanBrand/20 hover:bg-cyanBrand/35 border border-cyanBrand/40 text-cyanBrand text-xs font-bold cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" /> PDF
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          api
+                            .imprimirRecetaPdf(rx.id)
+                            .catch((err) => onToast((err as Error).message, true))
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold cursor-pointer"
                       >
                         <Printer className="w-3.5 h-3.5" /> {isEs ? 'Imprimir' : 'Print'}
                       </button>
@@ -2473,6 +2614,7 @@ export function ConsultationFlow({
             onStartConsultation={(targetStep) => setStep(targetStep || 1)}
             onGoToPreRegistro={onGoToPreRegistro}
             onGoToPagos={onGoToPagos}
+            onOpenConsentimiento={() => setConsentModalOpen(true)}
           />
         </div>
       )}
@@ -2660,6 +2802,29 @@ export function ConsultationFlow({
           </span>
         )}
       </div>
+
+      <ConsentimientoModal
+        open={consentModalOpen}
+        expediente={expediente}
+        plantillas={plantillasConsentimiento}
+        personal={personal}
+        configClinica={configClinica}
+        currentUser={currentUser}
+        lang={lang}
+        defaultConsultaId={sessionConsultaId}
+        defaultDiagnostico={noteDiagnostico || rxDiagnostico}
+        defaultTratamiento={
+          selectedSuggestedItems.length > 0
+            ? selectedSuggestedItems
+                .map((it) => `${it.tratamiento.nombre} (Pieza ${it.fdi})`)
+                .join(', ')
+            : ''
+        }
+        defaultPiezas={notePiezas || odontogramTeeth.join(', ')}
+        onClose={() => setConsentModalOpen(false)}
+        onRefresh={onRefresh}
+        onToast={onToast}
+      />
     </div>
   );
 }

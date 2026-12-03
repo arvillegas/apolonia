@@ -1,0 +1,5715 @@
+openapi: 3.0.3
+info:
+  title: Muluc Clinic EHR API
+  version: 1.0.0
+  description: |
+    Especificación OpenAPI 3.0 (Swagger) completa del backend de **Muluc Clinic EHR** (Consultorio Dental en Spring Boot 3.5.7 + PostgreSQL 18).
+
+    ### Autenticación y Roles
+    - La mayoría de los endpoints requieren un token **JWT Bearer** obtenido en `POST /api/auth/login` (`Authorization: Bearer <accessToken>`).
+    - **Roles disponibles:** `ADMINISTRADOR`, `ODONTOLOGO`, `ESPECIALISTA`, `ASISTENTE`, `RECEPCIONISTA`.
+    - **Endpoints públicos (sin JWT):** `GET /api/health`, `POST /api/auth/login`, `POST /api/auth/refresh`, `POST /api/auth/logout`, `/api/publico/agenda/**`, `GET /api/integraciones/google-calendar/callback`.
+
+    ### Manejo Global de Errores (`GlobalExceptionHandler`)
+    Todos los errores retornan el esquema estándar `ErrorResponse` con los campos `timestamp`, `status`, `error` y `message`:
+    - `400 Bad Request`: validaciones `@Valid` (campo: detalle), argumentos inválidos, `CHECK` SQL (`23514`) o llaves foráneas inválidas (`23503`).
+    - `401 Unauthorized`: token ausente, expirado o credenciales incorrectas.
+    - `403 Forbidden`: rol sin permisos suficientes para el recurso.
+    - `404 Not Found`: recurso no encontrado (`NoSuchElementException`).
+    - `409 Conflict`: solapamiento de cita del odontólogo (`23P01`) o violación de clave única (`23505`).
+    - `500 Internal Server Error`: error inesperado o de base de datos.
+
+servers:
+  - url: http://localhost:8080
+    description: Servidor local de desarrollo (Spring Boot)
+
+tags:
+  - name: Salud y Dashboard
+    description: Estado del servicio, KPIs ejecutivos, personal activo y configuración del establecimiento.
+  - name: Autenticación y Seguridad
+    description: Inicio de sesión JWT, refresco de tokens, perfil, cambio de contraseña, gestión de personal y bitácora de auditoría.
+  - name: Pacientes y Expediente
+    description: Alta/edición de pacientes, expediente completo, historial clínico, alergias y odontograma (con historial por consulta).
+  - name: Citas y Agenda
+    description: Agenda interna de citas, control de estados y sincronización manual con Google Calendar y WhatsApp.
+  - name: Clínica (Consultas, Planes, Pagos, Recetas y Consentimientos)
+    description: Notas de evolución, planes de tratamiento, presupuestos, pagos, recetas médicas, consentimientos informados y archivos clínicos.
+  - name: Documentos PDF
+    description: Generación de archivos PDF reales en servidor (OpenHTMLtoPDF) para Consentimientos Informados, Recetas Médicas y Resúmenes de Consulta.
+  - name: Catálogos Maestros
+    description: Administración CRUD de los 11 catálogos configurables del consultorio.
+  - name: Agenda Pública
+    description: Portal público de reservas para pacientes externos y su configuración administrativa.
+  - name: Integración Google Calendar
+    description: Configuración OAuth2, listado de calendarios y pruebas de conexión (solo Administrador).
+  - name: Integración WhatsApp
+    description: Configuración de WhatsApp Cloud API (Meta), envíos de prueba, ejecución de recordatorios y bitácora (solo Administrador).
+
+security:
+  - bearerAuth: []
+
+paths:
+  # ============================================================================
+  # SALUD, DASHBOARD Y CONFIGURACIÓN DEL ESTABLECIMIENTO
+  # ============================================================================
+  /api/health:
+    get:
+      tags: [Salud y Dashboard]
+      summary: Verificar estado del servicio
+      security: []
+      responses:
+        '200':
+          description: Servicio operativo
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: UP
+                  service:
+                    type: string
+                    example: muluc-clinic-ehr
+
+  /api/dashboard/kpis:
+    get:
+      tags: [Salud y Dashboard]
+      summary: Obtener KPIs ejecutivos del consultorio
+      responses:
+        '200':
+          description: Indicadores clave del consultorio
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardKpisDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/personal:
+    get:
+      tags: [Salud y Dashboard]
+      summary: Listar personal clínico y administrativo activo
+      responses:
+        '200':
+          description: Lista de personal activo
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PersonalDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/configuracion/clinica:
+    get:
+      tags: [Salud y Dashboard]
+      summary: Obtener configuración general del establecimiento (domicilio, teléfono y logotipo)
+      responses:
+        '200':
+          description: Configuración actual del establecimiento
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfiguracionClinicaDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    put:
+      tags: [Salud y Dashboard]
+      summary: Actualizar datos y logotipo del establecimiento
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActualizarConfiguracionClinicaRequest'
+      responses:
+        '200':
+          description: Configuración actualizada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfiguracionClinicaDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/configuracion/plantilla-receta:
+    get:
+      tags: [Salud y Dashboard]
+      summary: Obtener configuración personalizable de la plantilla PDF de recetas médicas
+      responses:
+        '200':
+          description: Configuración actual de la plantilla de receta
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlantillaRecetaConfigDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    put:
+      tags: [Salud y Dashboard]
+      summary: Guardar configuración de la plantilla PDF de recetas (colores, encabezado, papel, textos legales y acción al emitir)
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActualizarPlantillaRecetaConfigRequest'
+      responses:
+        '200':
+          description: Plantilla de receta actualizada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlantillaRecetaConfigDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/catalogo-tratamientos:
+    get:
+      tags: [Salud y Dashboard]
+      summary: Listar catálogo activo de tratamientos (vista rápida)
+      responses:
+        '200':
+          description: Lista de tratamientos activos
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CatalogoTratamientoDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ============================================================================
+  # AUTENTICACIÓN, PERSONAL Y AUDITORÍA
+  # ============================================================================
+  /api/auth/login:
+    post:
+      tags: [Autenticación y Seguridad]
+      summary: Iniciar sesión con usuario o correo electrónico
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Sesión iniciada correctamente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '423':
+          description: Cuenta bloqueada temporalmente por intentos fallidos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/auth/refresh:
+    post:
+      tags: [Autenticación y Seguridad]
+      summary: Renovar token de acceso usando refresh token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: Nuevo par de tokens emitido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/auth/logout:
+    post:
+      tags: [Autenticación y Seguridad]
+      summary: Cerrar sesión y revocar refresh token
+      security: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LogoutRequest'
+      responses:
+        '204':
+          description: Sesión cerrada correctamente
+
+  /api/auth/me:
+    get:
+      tags: [Autenticación y Seguridad]
+      summary: Obtener perfil del usuario autenticado
+      responses:
+        '200':
+          description: Perfil del usuario actual
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfileDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/auth/change-password:
+    post:
+      tags: [Autenticación y Seguridad]
+      summary: Cambiar la contraseña del usuario autenticado
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordRequest'
+      responses:
+        '200':
+          description: Contraseña actualizada
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Contraseña actualizada correctamente.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/auth/usuarios:
+    get:
+      tags: [Autenticación y Seguridad]
+      summary: Listar todas las cuentas de personal (solo Administrador)
+      description: Requiere rol `ADMINISTRADOR`.
+      responses:
+        '200':
+          description: Lista de cuentas de personal
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/StaffUserAdminDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [Autenticación y Seguridad]
+      summary: Crear nueva cuenta de personal / odontólogo (solo Administrador)
+      description: Requiere rol `ADMINISTRADOR`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateStaffUserRequest'
+      responses:
+        '201':
+          description: Usuario creado correctamente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfileDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/auth/usuarios/{usuarioId}:
+    put:
+      tags: [Autenticación y Seguridad]
+      summary: Actualizar cuenta de personal existente (solo Administrador)
+      description: Requiere rol `ADMINISTRADOR`. Permite editar credenciales profesionales, rol, estado, desbloqueo y restablecimiento de contraseña.
+      parameters:
+        - name: usuarioId
+          in: path
+          required: true
+          description: UUID de la cuenta en `usuarios_sistema`
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateStaffUserRequest'
+      responses:
+        '200':
+          description: Cuenta actualizada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaffUserAdminDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/auth/auditoria:
+    get:
+      tags: [Autenticación y Seguridad]
+      summary: Consultar bitácora reciente de accesos y seguridad (solo Administrador)
+      description: Requiere rol `ADMINISTRADOR`.
+      responses:
+        '200':
+          description: Registros recientes de auditoría
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AuditLogDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  # ============================================================================
+  # PACIENTES, EXPEDIENTE, ODONTOGRAMA, HISTORIAL Y ALERGIAS
+  # ============================================================================
+  /api/pacientes:
+    get:
+      tags: [Pacientes y Expediente]
+      summary: Buscar pacientes por nombre, expediente, teléfono o correo
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: Texto de búsqueda (opcional; si se omite devuelve todos los pacientes activos)
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Lista resumida de pacientes
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PacienteResumenDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Pacientes y Expediente]
+      summary: Registrar un nuevo paciente con historial inicial y alergia opcional
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CrearPacienteRequest'
+      responses:
+        '201':
+          description: Paciente creado correctamente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PacienteDetalleDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/pacientes/{id}:
+    put:
+      tags: [Pacientes y Expediente]
+      summary: Actualizar datos demográficos, contacto y seguro de un paciente
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActualizarPacienteRequest'
+      responses:
+        '200':
+          description: Datos del paciente actualizados
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PacienteDetalleDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/pacientes/{id}/expediente:
+    get:
+      tags: [Pacientes y Expediente]
+      summary: Obtener expediente clínico completo de un paciente
+      description: Incluye datos del paciente, historial clínico, alergias, citas, consultas, planes de tratamiento, presupuestos, pagos, recetas, archivos clínicos, odontograma actual, historial de odontogramas y consentimientos informados.
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      responses:
+        '200':
+          description: Expediente clínico completo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExpedienteCompletoDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/pacientes/{id}/odontograma:
+    get:
+      tags: [Pacientes y Expediente]
+      summary: Obtener odontograma actual del paciente
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      responses:
+        '200':
+          description: Odontograma actual (o estructura vacía si aún no tiene registros)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OdontogramaDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Pacientes y Expediente]
+      summary: Guardar odontograma actual y registrar versión histórica por consulta
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuardarOdontogramaRequest'
+      responses:
+        '200':
+          description: Odontograma guardado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OdontogramaDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/pacientes/{id}/odontograma/historial:
+    get:
+      tags: [Pacientes y Expediente]
+      summary: Listar historial cronológico de versiones de odontograma por consulta
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      responses:
+        '200':
+          description: Versiones históricas del odontograma (más reciente primero)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/OdontogramaHistorialDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/pacientes/{id}/historial:
+    put:
+      tags: [Pacientes y Expediente]
+      summary: Actualizar historial clínico / anamnesis del paciente
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActualizarHistorialRequest'
+      responses:
+        '200':
+          description: Historial clínico actualizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistorialClinicoDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/pacientes/{id}/alergias:
+    post:
+      tags: [Pacientes y Expediente]
+      summary: Registrar una alergia para el paciente
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CrearAlergiaRequest'
+      responses:
+        '201':
+          description: Alergia registrada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/alergias/{alergiaId}:
+    delete:
+      tags: [Pacientes y Expediente]
+      summary: Desactivar (baja lógica) una alergia del paciente
+      parameters:
+        - name: alergiaId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Alergia desactivada
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ============================================================================
+  # CITAS Y AGENDA INTERNA
+  # ============================================================================
+  /api/citas:
+    get:
+      tags: [Citas y Agenda]
+      summary: Listar agenda general de citas del consultorio
+      responses:
+        '200':
+          description: Lista de citas programadas e históricas
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CitaDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Citas y Agenda]
+      summary: Agendar nueva cita (con sincronización opcional a Google Calendar y WhatsApp)
+      description: Valida en base de datos que no exista solapamiento de horarios para el mismo odontólogo (`409 Conflict`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CrearCitaRequest'
+      responses:
+        '201':
+          description: Cita creada (incluye estado de sincronización Google Calendar si aplica)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CrearCitaResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/citas/{id}/sincronizar-google:
+    post:
+      tags: [Citas y Agenda]
+      summary: Reintentar sincronización manual de una cita con Google Calendar
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      responses:
+        '200':
+          description: Resultado de sincronización con Google Calendar
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GoogleSyncResultDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/citas/{id}/enviar-whatsapp:
+    post:
+      tags: [Citas y Agenda]
+      summary: Enviar recordatorio manual de cita por WhatsApp
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      responses:
+        '200':
+          description: Resultado del envío por WhatsApp Cloud API
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WhatsappSendResultDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/citas/{id}/estado:
+    patch:
+      tags: [Citas y Agenda]
+      summary: Cambiar estado de una cita (confirmada, en_atencion, completada, cancelada, no_asistio)
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActualizarEstadoCitaRequest'
+      responses:
+        '204':
+          description: Estado actualizado
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ============================================================================
+  # CONSULTAS, PLANES, PAGOS, RECETAS, CONSENTIMIENTOS Y ARCHIVOS
+  # ============================================================================
+  /api/pacientes/{id}/consultas:
+    post:
+      tags: [Clínica (Consultas, Planes, Pagos, Recetas y Consentimientos)]
+      summary: Registrar nueva nota de evolución / consulta clínica
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`. Vincula automáticamente el snapshot del odontograma si se guardó en la misma visita.
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CrearConsultaRequest'
+      responses:
+        '201':
+          description: Consulta registrada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/consultas/{consultaId}:
+    put:
+      tags: [Clínica (Consultas, Planes, Pagos, Recetas y Consentimientos)]
+      summary: Editar una nota de consulta existente
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      parameters:
+        - name: consultaId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CrearConsultaRequest'
+      responses:
+        '204':
+          description: Consulta actualizada
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/pacientes/{id}/planes:
+    post:
+      tags: [Clínica (Consultas, Planes, Pagos, Recetas y Consentimientos)]
+      summary: Crear plan de tratamiento (y opcionalmente su presupuesto asociado)
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CrearPlanRequest'
+      responses:
+        '201':
+          description: Plan de tratamiento creado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/plan-items/{itemId}/estado:
+    patch:
+      tags: [Clínica (Consultas, Planes, Pagos, Recetas y Consentimientos)]
+      summary: Actualizar estado de un tratamiento individual dentro de un plan
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      parameters:
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActualizarEstadoItemRequest'
+      responses:
+        '204':
+          description: Estado del ítem actualizado
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/pagos:
+    post:
+      tags: [Clínica (Consultas, Planes, Pagos, Recetas y Consentimientos)]
+      summary: Registrar un pago o abono de paciente (con recibo automático)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CrearPagoRequest'
+      responses:
+        '201':
+          description: Pago registrado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/pacientes/{id}/recetas:
+    post:
+      tags: [Clínica (Consultas, Planes, Pagos, Recetas y Consentimientos)]
+      summary: Emitir nueva receta médica con snapshot de doctor, paciente, medicamentos y datos adicionales
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CrearRecetaRequest'
+      responses:
+        '201':
+          description: Receta emitida con su folio generado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecetaCreadaDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/pacientes/{id}/consentimientos:
+    post:
+      tags: [Clínica (Consultas, Planes, Pagos, Recetas y Consentimientos)]
+      summary: Emitir y guardar un nuevo Consentimiento Informado con folio automático
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CrearConsentimientoRequest'
+      responses:
+        '201':
+          description: Consentimiento informado creado con folio `CI-YYYY-XXXX`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsentimientoInformadoDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/consentimientos/{consentimientoId}/estado:
+    patch:
+      tags: [Clínica (Consultas, Planes, Pagos, Recetas y Consentimientos)]
+      summary: Cambiar estado de un consentimiento informado (`emitido`, `firmado` o `anulado`)
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      parameters:
+        - name: consentimientoId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActualizarEstadoConsentimientoRequest'
+      responses:
+        '204':
+          description: Estado actualizado
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/pacientes/{id}/archivos:
+    post:
+      tags: [Clínica (Consultas, Planes, Pagos, Recetas y Consentimientos)]
+      summary: Subir fotografía clínica, radiografía o estudio adjunto (multipart/form-data)
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [archivo, tipo, titulo]
+              properties:
+                archivo:
+                  type: string
+                  format: binary
+                  description: Archivo de imagen o PDF a almacenar
+                tipo:
+                  type: string
+                  description: Código slug del catálogo de tipos de archivo (ej. `fotografia_intraoral`, `radiografia_panoramica`)
+                titulo:
+                  type: string
+                  description: Título descriptivo del estudio
+                descripcion:
+                  type: string
+                  nullable: true
+                piezasDentales:
+                  type: string
+                  nullable: true
+                  example: '16, 36'
+                consultaId:
+                  type: string
+                  format: uuid
+                  nullable: true
+                planId:
+                  type: string
+                  format: uuid
+                  nullable: true
+                subidoPor:
+                  type: string
+                  format: uuid
+                  nullable: true
+      responses:
+        '201':
+          description: Archivo clínico almacenado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/archivos/{archivoId}/descargar:
+    get:
+      tags: [Clínica (Consultas, Planes, Pagos, Recetas y Consentimientos)]
+      summary: Descargar o previsualizar un archivo clínico almacenado
+      parameters:
+        - name: archivoId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Contenido binario del archivo con su MIME type original
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ============================================================================
+  # DOCUMENTOS PDF (OPENHTMLTOPDF)
+  # ============================================================================
+  /api/pdf/consentimientos/{id}:
+    get:
+      tags: [Documentos PDF]
+      summary: Generar PDF del Consentimiento Informado (con logotipo y firmas físicas)
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+        - $ref: '#/components/parameters/PdfDownload'
+      responses:
+        '200':
+          description: Documento PDF generado (`Consentimiento_<folio>.pdf`)
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/pdf/recetas/{id}:
+    get:
+      tags: [Documentos PDF]
+      summary: Generar PDF oficial de la Receta Médica (4 secciones + logotipo + firma)
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+        - $ref: '#/components/parameters/PdfDownload'
+      responses:
+        '200':
+          description: Documento PDF generado (`Receta_<folio>.pdf`)
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/pdf/recetas/preview:
+    post:
+      tags: [Documentos PDF]
+      summary: Generar PDF de vista previa de la plantilla de receta con datos de ejemplo
+      parameters:
+        - $ref: '#/components/parameters/PdfDownload'
+      requestBody:
+        required: false
+        description: Configuración temporal a previsualizar; si se omite, usa la plantilla guardada actualmente.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActualizarPlantillaRecetaConfigRequest'
+      responses:
+        '200':
+          description: Documento PDF de vista previa (`VistaPrevia_Plantilla_Receta.pdf`)
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/pdf/pacientes/{pacienteId}/resumen:
+    get:
+      tags: [Documentos PDF]
+      summary: Generar PDF del Resumen Clínico Integral o de una Consulta individual
+      parameters:
+        - name: pacienteId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: consultaId
+          in: query
+          required: false
+          description: Si se envía, genera el resumen enfocado únicamente en esa consulta; si se omite, genera el Resumen Integral del paciente.
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/PdfDownload'
+      responses:
+        '200':
+          description: Documento PDF generado (`Resumen_Clinico_<exp>.pdf` o `Resumen_Consulta_<exp>_<fecha>.pdf`)
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ============================================================================
+  # CATÁLOGOS MAESTROS (11 CATÁLOGOS · LECTURA AUTENTICADA · ESCRITURA CLÍNICA/ADMIN)
+  # ============================================================================
+  /api/catalogos/tratamientos:
+    get:
+      tags: [Catálogos Maestros]
+      summary: Listar catálogo de tratamientos
+      parameters:
+        - $ref: '#/components/parameters/IncluirInactivos'
+      responses:
+        '200':
+          description: Lista de tratamientos
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TratamientoCatalogoDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Catálogos Maestros]
+      summary: Crear nuevo tratamiento en catálogo
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TratamientoRequest'
+      responses:
+        '201':
+          description: Tratamiento creado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TratamientoCatalogoDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/catalogos/tratamientos/{id}:
+    put:
+      tags: [Catálogos Maestros]
+      summary: Actualizar tratamiento del catálogo
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TratamientoRequest'
+      responses:
+        '200':
+          description: Tratamiento actualizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TratamientoCatalogoDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/catalogos/tratamientos/{id}/estado:
+    patch:
+      tags: [Catálogos Maestros]
+      summary: Activar o desactivar tratamiento del catálogo
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EstadoCatalogoRequest'
+      responses:
+        '204':
+          description: Estado actualizado
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/catalogos/consultorios:
+    get:
+      tags: [Catálogos Maestros]
+      summary: Listar catálogo de consultorios / sillones
+      parameters:
+        - $ref: '#/components/parameters/IncluirInactivos'
+      responses:
+        '200':
+          description: Lista de consultorios
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ConsultorioCatalogoDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Catálogos Maestros]
+      summary: Crear nuevo consultorio
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsultorioRequest'
+      responses:
+        '201':
+          description: Consultorio creado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsultorioCatalogoDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/catalogos/consultorios/{id}:
+    put:
+      tags: [Catálogos Maestros]
+      summary: Actualizar consultorio
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsultorioRequest'
+      responses:
+        '200':
+          description: Consultorio actualizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsultorioCatalogoDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/catalogos/consultorios/{id}/estado:
+    patch:
+      tags: [Catálogos Maestros]
+      summary: Activar o desactivar consultorio
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EstadoCatalogoRequest'
+      responses:
+        '204':
+          description: Estado actualizado
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/catalogos/medicamentos:
+    get:
+      tags: [Catálogos Maestros]
+      summary: Listar catálogo de medicamentos
+      parameters:
+        - $ref: '#/components/parameters/IncluirInactivos'
+      responses:
+        '200':
+          description: Lista de medicamentos
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MedicamentoCatalogoDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Catálogos Maestros]
+      summary: Crear medicamento en catálogo
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MedicamentoRequest'
+      responses:
+        '201':
+          description: Medicamento creado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MedicamentoCatalogoDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/catalogos/medicamentos/{id}:
+    put:
+      tags: [Catálogos Maestros]
+      summary: Actualizar medicamento del catálogo
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MedicamentoRequest'
+      responses:
+        '200':
+          description: Medicamento actualizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MedicamentoCatalogoDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/catalogos/medicamentos/{id}/estado:
+    patch:
+      tags: [Catálogos Maestros]
+      summary: Activar o desactivar medicamento del catálogo
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EstadoCatalogoRequest'
+      responses:
+        '204':
+          description: Estado actualizado
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/catalogos/tipos-archivo:
+    get:
+      tags: [Catálogos Maestros]
+      summary: Listar catálogo de tipos de archivo clínico
+      parameters:
+        - $ref: '#/components/parameters/IncluirInactivos'
+      responses:
+        '200':
+          description: Lista de tipos de archivo
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TipoArchivoCatalogoDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Catálogos Maestros]
+      summary: Crear tipo de archivo clínico
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TipoArchivoRequest'
+      responses:
+        '201':
+          description: Tipo de archivo creado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TipoArchivoCatalogoDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/catalogos/tipos-archivo/{id}:
+    put:
+      tags: [Catálogos Maestros]
+      summary: Actualizar tipo de archivo clínico
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TipoArchivoRequest'
+      responses:
+        '200':
+          description: Tipo de archivo actualizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TipoArchivoCatalogoDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/catalogos/tipos-archivo/{id}/estado:
+    patch:
+      tags: [Catálogos Maestros]
+      summary: Activar o desactivar tipo de archivo clínico
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EstadoCatalogoRequest'
+      responses:
+        '204':
+          description: Estado actualizado
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/catalogos/recomendaciones-postop:
+    get:
+      tags: [Catálogos Maestros]
+      summary: Listar catálogo de recomendaciones postoperatorias
+      parameters:
+        - $ref: '#/components/parameters/IncluirInactivos'
+      responses:
+        '200':
+          description: Lista de recomendaciones postoperatorias
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/RecomendacionPostopDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Catálogos Maestros]
+      summary: Crear recomendación postoperatoria
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecomendacionPostopRequest'
+      responses:
+        '201':
+          description: Recomendación creada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecomendacionPostopDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/catalogos/recomendaciones-postop/{id}:
+    put:
+      tags: [Catálogos Maestros]
+      summary: Actualizar recomendación postoperatoria
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecomendacionPostopRequest'
+      responses:
+        '200':
+          description: Recomendación actualizada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecomendacionPostopDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/catalogos/recomendaciones-postop/{id}/estado:
+    patch:
+      tags: [Catálogos Maestros]
+      summary: Activar o desactivar recomendación postoperatoria
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EstadoCatalogoRequest'
+      responses:
+        '204':
+          description: Estado actualizado
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/catalogos/aseguradoras:
+    get:
+      tags: [Catálogos Maestros]
+      summary: Listar catálogo de aseguradoras
+      parameters:
+        - $ref: '#/components/parameters/IncluirInactivos'
+      responses:
+        '200':
+          description: Lista de aseguradoras
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AseguradoraCatalogoDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Catálogos Maestros]
+      summary: Crear aseguradora
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AseguradoraRequest'
+      responses:
+        '201':
+          description: Aseguradora creada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AseguradoraCatalogoDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/catalogos/aseguradoras/{id}:
+    put:
+      tags: [Catálogos Maestros]
+      summary: Actualizar aseguradora
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AseguradoraRequest'
+      responses:
+        '200':
+          description: Aseguradora actualizada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AseguradoraCatalogoDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/catalogos/aseguradoras/{id}/estado:
+    patch:
+      tags: [Catálogos Maestros]
+      summary: Activar o desactivar aseguradora
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EstadoCatalogoRequest'
+      responses:
+        '204':
+          description: Estado actualizado
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/catalogos/antecedentes-patologicos:
+    get:
+      tags: [Catálogos Maestros]
+      summary: Listar catálogo de antecedentes patológicos
+      parameters:
+        - $ref: '#/components/parameters/IncluirInactivos'
+      responses:
+        '200':
+          description: Lista de antecedentes patológicos
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AntecedentePatologicoDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Catálogos Maestros]
+      summary: Crear antecedente patológico
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AntecedentePatologicoRequest'
+      responses:
+        '201':
+          description: Antecedente patológico creado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AntecedentePatologicoDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/catalogos/antecedentes-patologicos/{id}:
+    put:
+      tags: [Catálogos Maestros]
+      summary: Actualizar antecedente patológico
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AntecedentePatologicoRequest'
+      responses:
+        '200':
+          description: Antecedente patológico actualizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AntecedentePatologicoDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/catalogos/antecedentes-patologicos/{id}/estado:
+    patch:
+      tags: [Catálogos Maestros]
+      summary: Activar o desactivar antecedente patológico
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EstadoCatalogoRequest'
+      responses:
+        '204':
+          description: Estado actualizado
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/catalogos/clasificacion-medicamentos:
+    get:
+      tags: [Catálogos Maestros]
+      summary: Listar catálogo de clasificación general de medicamentos actuales
+      parameters:
+        - $ref: '#/components/parameters/IncluirInactivos'
+      responses:
+        '200':
+          description: Lista de clasificaciones de medicamentos
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ClasificacionMedicamentoDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Catálogos Maestros]
+      summary: Crear clasificación de medicamento
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClasificacionMedicamentoRequest'
+      responses:
+        '201':
+          description: Clasificación creada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClasificacionMedicamentoDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/catalogos/clasificacion-medicamentos/{id}:
+    put:
+      tags: [Catálogos Maestros]
+      summary: Actualizar clasificación de medicamento
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClasificacionMedicamentoRequest'
+      responses:
+        '200':
+          description: Clasificación actualizada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClasificacionMedicamentoDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/catalogos/clasificacion-medicamentos/{id}/estado:
+    patch:
+      tags: [Catálogos Maestros]
+      summary: Activar o desactivar clasificación de medicamento
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EstadoCatalogoRequest'
+      responses:
+        '204':
+          description: Estado actualizado
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/catalogos/procedimientos:
+    get:
+      tags: [Catálogos Maestros]
+      summary: Listar catálogo de procedimientos realizados
+      parameters:
+        - $ref: '#/components/parameters/IncluirInactivos'
+      responses:
+        '200':
+          description: Lista de procedimientos
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProcedimientoCatalogoDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Catálogos Maestros]
+      summary: Crear procedimiento en catálogo
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProcedimientoCatalogoRequest'
+      responses:
+        '201':
+          description: Procedimiento creado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProcedimientoCatalogoDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/catalogos/procedimientos/{id}:
+    put:
+      tags: [Catálogos Maestros]
+      summary: Actualizar procedimiento
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProcedimientoCatalogoRequest'
+      responses:
+        '200':
+          description: Procedimiento actualizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProcedimientoCatalogoDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/catalogos/procedimientos/{id}/estado:
+    patch:
+      tags: [Catálogos Maestros]
+      summary: Activar o desactivar procedimiento
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EstadoCatalogoRequest'
+      responses:
+        '204':
+          description: Estado actualizado
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/catalogos/cie10:
+    get:
+      tags: [Catálogos Maestros]
+      summary: Listar catálogo CIE-10 (Resumen para Odontólogos — 283 claves)
+      parameters:
+        - $ref: '#/components/parameters/IncluirInactivos'
+      responses:
+        '200':
+          description: Lista de claves CIE-10
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Cie10CatalogoDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Catálogos Maestros]
+      summary: Agregar código CIE-10 al catálogo
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Cie10CatalogoRequest'
+      responses:
+        '201':
+          description: Código CIE-10 creado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cie10CatalogoDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/catalogos/cie10/{id}:
+    put:
+      tags: [Catálogos Maestros]
+      summary: Actualizar código CIE-10
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Cie10CatalogoRequest'
+      responses:
+        '200':
+          description: Código CIE-10 actualizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cie10CatalogoDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/catalogos/cie10/{id}/estado:
+    patch:
+      tags: [Catálogos Maestros]
+      summary: Activar o desactivar código CIE-10
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EstadoCatalogoRequest'
+      responses:
+        '204':
+          description: Estado actualizado
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/catalogos/consentimientos:
+    get:
+      tags: [Catálogos Maestros]
+      summary: Listar catálogo de plantillas de Consentimiento Informado
+      parameters:
+        - $ref: '#/components/parameters/IncluirInactivos'
+      responses:
+        '200':
+          description: Lista de plantillas de consentimiento
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PlantillaConsentimientoDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Catálogos Maestros]
+      summary: Crear nueva plantilla de Consentimiento Informado
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlantillaConsentimientoRequest'
+      responses:
+        '201':
+          description: Plantilla creada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlantillaConsentimientoDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/catalogos/consentimientos/{id}:
+    put:
+      tags: [Catálogos Maestros]
+      summary: Actualizar plantilla de Consentimiento Informado
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlantillaConsentimientoRequest'
+      responses:
+        '200':
+          description: Plantilla actualizada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlantillaConsentimientoDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/catalogos/consentimientos/{id}/estado:
+    patch:
+      tags: [Catálogos Maestros]
+      summary: Activar o desactivar plantilla de Consentimiento Informado
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      parameters:
+        - $ref: '#/components/parameters/IdUuid'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EstadoCatalogoRequest'
+      responses:
+        '204':
+          description: Estado actualizado
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ============================================================================
+  # AGENDA PÚBLICA (SIN LOGIN) Y CONFIGURACIÓN ADMIN
+  # ============================================================================
+  /api/publico/agenda/info:
+    get:
+      tags: [Agenda Pública]
+      summary: Obtener configuración pública del portal de citas (odontólogos, motivos y horario)
+      security: []
+      responses:
+        '200':
+          description: Información pública de la agenda
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicAgendaInfoDto'
+
+  /api/publico/agenda/disponibilidad:
+    get:
+      tags: [Agenda Pública]
+      summary: Consultar horarios disponibles para una fecha (cruzando BD y Google Calendar FreeBusy)
+      security: []
+      parameters:
+        - name: fecha
+          in: query
+          required: true
+          description: Fecha a consultar en formato ISO (`YYYY-MM-DD`)
+          schema:
+            type: string
+            format: date
+            example: '2026-12-10'
+        - name: odontologoId
+          in: query
+          required: false
+          description: Filtrar disponibilidad por odontólogo específico
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Lista de slots disponibles para la fecha
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DisponibilidadDiaDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /api/publico/agenda/citas:
+    post:
+      tags: [Agenda Pública]
+      summary: Reservar cita desde el portal público (crea o vincula paciente automáticamente)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CrearCitaPublicaRequest'
+      responses:
+        '201':
+          description: Cita pública confirmada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CitaPublicaConfirmadaDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/integraciones/agenda-publica/config:
+    get:
+      tags: [Agenda Pública]
+      summary: Obtener configuración administrativa del portal de citas (solo Administrador)
+      description: Requiere rol `ADMINISTRADOR`.
+      responses:
+        '200':
+          description: Configuración actual de la agenda pública
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgendaPublicaConfigDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      tags: [Agenda Pública]
+      summary: Guardar configuración y horario semanal del portal público (solo Administrador)
+      description: Requiere rol `ADMINISTRADOR`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaveAgendaPublicaConfigRequest'
+      responses:
+        '200':
+          description: Configuración guardada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgendaPublicaConfigDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  # ============================================================================
+  # INTEGRACIÓN GOOGLE CALENDAR (SOLO ADMINISTRADOR EXCEPTO CALLBACK OAUTH)
+  # ============================================================================
+  /api/integraciones/google-calendar/config:
+    get:
+      tags: [Integración Google Calendar]
+      summary: Obtener configuración de Google Calendar (sin exponer secretos)
+      description: Requiere rol `ADMINISTRADOR`.
+      responses:
+        '200':
+          description: Configuración actual de Google Calendar
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GoogleCalendarConfigDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      tags: [Integración Google Calendar]
+      summary: Guardar credenciales y calendario destino de Google Calendar
+      description: Requiere rol `ADMINISTRADOR`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaveGoogleCalendarConfigRequest'
+      responses:
+        '200':
+          description: Configuración guardada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GoogleCalendarConfigDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/integraciones/google-calendar/oauth-url:
+    post:
+      tags: [Integración Google Calendar]
+      summary: Generar URL de autorización OAuth2 de Google
+      description: Requiere rol `ADMINISTRADOR`.
+      responses:
+        '200':
+          description: URL de autorización OAuth2
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  authUrl:
+                    type: string
+                    format: uri
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/integraciones/google-calendar/callback:
+    get:
+      tags: [Integración Google Calendar]
+      summary: Callback OAuth2 de Google (redirige al frontend con estado)
+      security: []
+      parameters:
+        - name: code
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: error
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '302':
+          description: Redirección al frontend (`/?gcal=connected` o `/?gcal=error`)
+
+  /api/integraciones/google-calendar/calendarios:
+    get:
+      tags: [Integración Google Calendar]
+      summary: Listar calendarios disponibles en la cuenta Google conectada
+      description: Requiere rol `ADMINISTRADOR`.
+      responses:
+        '200':
+          description: Lista de calendarios de Google
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GoogleCalendarItemDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/integraciones/google-calendar/probar:
+    post:
+      tags: [Integración Google Calendar]
+      summary: Probar conexión actual con Google Calendar
+      description: Requiere rol `ADMINISTRADOR`.
+      responses:
+        '200':
+          description: Resultado de la prueba de conectividad
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/integraciones/google-calendar/desconectar:
+    delete:
+      tags: [Integración Google Calendar]
+      summary: Desconectar cuenta de Google Calendar y eliminar tokens OAuth
+      description: Requiere rol `ADMINISTRADOR`.
+      responses:
+        '204':
+          description: Cuenta desconectada
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  # ============================================================================
+  # INTEGRACIÓN WHATSAPP CLOUD API (SOLO ADMINISTRADOR)
+  # ============================================================================
+  /api/integraciones/whatsapp/config:
+    get:
+      tags: [Integración WhatsApp]
+      summary: Obtener configuración de WhatsApp Cloud API (sin exponer Access Token)
+      description: Requiere rol `ADMINISTRADOR`.
+      responses:
+        '200':
+          description: Configuración actual de WhatsApp
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WhatsappConfigDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      tags: [Integración WhatsApp]
+      summary: Guardar configuración y plantilla de recordatorios WhatsApp
+      description: Requiere rol `ADMINISTRADOR`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaveWhatsappConfigRequest'
+      responses:
+        '200':
+          description: Configuración guardada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WhatsappConfigDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/integraciones/whatsapp/probar:
+    post:
+      tags: [Integración WhatsApp]
+      summary: Enviar mensaje de prueba por WhatsApp Cloud API
+      description: Requiere rol `ADMINISTRADOR`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TestWhatsappRequest'
+      responses:
+        '200':
+          description: Resultado del envío de prueba
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WhatsappSendResultDto'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/integraciones/whatsapp/ejecutar-ahora:
+    post:
+      tags: [Integración WhatsApp]
+      summary: Ejecutar manualmente el proceso de recordatorios pendientes de citas
+      description: Requiere rol `ADMINISTRADOR`.
+      responses:
+        '200':
+          description: Resumen de ejecución del lote de recordatorios
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/integraciones/whatsapp/logs:
+    get:
+      tags: [Integración WhatsApp]
+      summary: Consultar bitácora reciente de envíos de WhatsApp
+      description: Requiere rol `ADMINISTRADOR`.
+      responses:
+        '200':
+          description: Historial de envíos
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/WhatsappLogDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Token de acceso JWT obtenido en `POST /api/auth/login` o `POST /api/auth/refresh`.
+
+  parameters:
+    IdUuid:
+      name: id
+      in: path
+      required: true
+      description: Identificador único UUID del recurso
+      schema:
+        type: string
+        format: uuid
+    IncluirInactivos:
+      name: incluirInactivos
+      in: query
+      required: false
+      description: Si es `true`, incluye registros desactivados en el catálogo.
+      schema:
+        type: boolean
+        default: false
+    PdfDownload:
+      name: download
+      in: query
+      required: false
+      description: "Si es `true`, retorna `Content-Disposition: attachment` para descarga directa; si es `false` (por defecto), retorna `inline` para previsualización/impresión."
+      schema:
+        type: boolean
+        default: false
+
+  responses:
+    BadRequest:
+      description: Error de validación de campos (`@Valid`) o regla de negocio / restricción SQL (`23514`, `23503`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: Sesión requerida, token JWT inválido/expirado o credenciales incorrectas.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Forbidden:
+      description: El usuario autenticado no tiene el rol requerido para ejecutar esta operación.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: El recurso solicitado no existe.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Conflict:
+      description: "Conflicto de unicidad (`23505`: código/expediente/correo duplicado) o solapamiento de cita del odontólogo (`23P01`)."
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+  schemas:
+    # --------------------------------------------------------------------------
+    # COMUNES
+    # --------------------------------------------------------------------------
+    ErrorResponse:
+      type: object
+      required: [timestamp, status, error, message]
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        status:
+          type: integer
+          example: 400
+        error:
+          type: string
+          example: Bad Request
+        message:
+          type: string
+          example: 'herramientaActiva: Selecciona la herramienta activa del odontograma'
+
+    IdResponse:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string
+          format: uuid
+
+    # --------------------------------------------------------------------------
+    # AUTENTICACIÓN Y SEGURIDAD
+    # --------------------------------------------------------------------------
+    LoginRequest:
+      type: object
+      required: [identificador, password]
+      properties:
+        identificador:
+          type: string
+          minLength: 1
+          description: Nombre de usuario (`username`) o correo electrónico (`@NotBlank`).
+          example: dra.mendoza
+        password:
+          type: string
+          format: password
+          minLength: 1
+          description: Contraseña de acceso (`@NotBlank`).
+
+    RefreshRequest:
+      type: object
+      required: [refreshToken]
+      properties:
+        refreshToken:
+          type: string
+          minLength: 1
+          description: Token de refresco vigente (`@NotBlank`).
+
+    LogoutRequest:
+      type: object
+      properties:
+        refreshToken:
+          type: string
+          nullable: true
+          description: Refresh token a revocar (opcional).
+
+    ChangePasswordRequest:
+      type: object
+      required: [passwordActual, passwordNueva]
+      properties:
+        passwordActual:
+          type: string
+          format: password
+          minLength: 1
+        passwordNueva:
+          type: string
+          format: password
+          minLength: 8
+          description: Debe contener al menos 8 caracteres (`@Size(min = 8)`).
+
+    CreateStaffUserRequest:
+      type: object
+      required: [nombre, apellidos, rol, email, username, password]
+      properties:
+        nombre:
+          type: string
+          minLength: 1
+        apellidos:
+          type: string
+          minLength: 1
+        rol:
+          type: string
+          enum: [odontologo, especialista, asistente, recepcionista, administrador]
+        especialidad:
+          type: string
+          nullable: true
+        cedulaProfesional:
+          type: string
+          nullable: true
+        institucionEducativa:
+          type: string
+          nullable: true
+          example: UNAM
+        profesion:
+          type: string
+          nullable: true
+          example: Cirujano Dentista
+        fechaExpedicionCedula:
+          type: string
+          format: date
+          nullable: true
+        telefono:
+          type: string
+          nullable: true
+        email:
+          type: string
+          format: email
+          description: Correo único válido (`@NotBlank @Email`).
+        username:
+          type: string
+          minLength: 3
+          maxLength: 80
+          description: Usuario único de acceso (`@Size(min = 3, max = 80)`).
+        password:
+          type: string
+          format: password
+          minLength: 8
+          description: Contraseña inicial de al menos 8 caracteres (`@Size(min = 8)`).
+
+    UpdateStaffUserRequest:
+      type: object
+      required: [nombre, apellidos, rol, email, username]
+      properties:
+        nombre:
+          type: string
+          minLength: 1
+        apellidos:
+          type: string
+          minLength: 1
+        rol:
+          type: string
+          enum: [odontologo, especialista, asistente, recepcionista, administrador]
+        especialidad:
+          type: string
+          nullable: true
+        cedulaProfesional:
+          type: string
+          nullable: true
+        institucionEducativa:
+          type: string
+          nullable: true
+        profesion:
+          type: string
+          nullable: true
+        fechaExpedicionCedula:
+          type: string
+          format: date
+          nullable: true
+        telefono:
+          type: string
+          nullable: true
+        email:
+          type: string
+          format: email
+        username:
+          type: string
+          minLength: 3
+          maxLength: 80
+        activo:
+          type: boolean
+        nuevaPassword:
+          type: string
+          format: password
+          nullable: true
+          description: Opcional; si se envía con texto, restablece la contraseña (mínimo 8 caracteres).
+        desbloquearCuenta:
+          type: boolean
+          description: Si es `true`, elimina el bloqueo temporal por intentos fallidos.
+
+    UserProfileDto:
+      type: object
+      properties:
+        usuarioId:
+          type: string
+          format: uuid
+        personalId:
+          type: string
+          format: uuid
+        username:
+          type: string
+        email:
+          type: string
+          format: email
+        nombre:
+          type: string
+        apellidos:
+          type: string
+        rol:
+          type: string
+        especialidad:
+          type: string
+          nullable: true
+        cedulaProfesional:
+          type: string
+          nullable: true
+        institucionEducativa:
+          type: string
+          nullable: true
+        profesion:
+          type: string
+          nullable: true
+        fechaExpedicionCedula:
+          type: string
+          format: date
+          nullable: true
+        debeCambiarPassword:
+          type: boolean
+        ultimoAcceso:
+          type: string
+          format: date-time
+          nullable: true
+
+    StaffUserAdminDto:
+      type: object
+      properties:
+        usuarioId:
+          type: string
+          format: uuid
+        personalId:
+          type: string
+          format: uuid
+        username:
+          type: string
+        nombre:
+          type: string
+        apellidos:
+          type: string
+        rol:
+          type: string
+        especialidad:
+          type: string
+          nullable: true
+        cedulaProfesional:
+          type: string
+          nullable: true
+        institucionEducativa:
+          type: string
+          nullable: true
+        profesion:
+          type: string
+          nullable: true
+        fechaExpedicionCedula:
+          type: string
+          format: date
+          nullable: true
+        telefono:
+          type: string
+          nullable: true
+        email:
+          type: string
+          format: email
+        activo:
+          type: boolean
+        bloqueadoHasta:
+          type: string
+          format: date-time
+          nullable: true
+        ultimoAcceso:
+          type: string
+          format: date-time
+          nullable: true
+
+    AuthResponse:
+      type: object
+      properties:
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        tokenType:
+          type: string
+          example: Bearer
+        expiresInSeconds:
+          type: integer
+          format: int64
+        user:
+          $ref: '#/components/schemas/UserProfileDto'
+
+    AuditLogDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        identificadorIntentado:
+          type: string
+        evento:
+          type: string
+        ipAddress:
+          type: string
+          nullable: true
+        detalle:
+          type: string
+          nullable: true
+        creadoEn:
+          type: string
+          format: date-time
+
+    # --------------------------------------------------------------------------
+    # DASHBOARD, PERSONAL Y CONFIGURACIÓN DE CLÍNICA
+    # --------------------------------------------------------------------------
+    DashboardKpisDto:
+      type: object
+      properties:
+        totalPacientes:
+          type: integer
+          format: int64
+        citasProgramadas:
+          type: integer
+          format: int64
+        totalConsultas:
+          type: integer
+          format: int64
+        totalRecaudado:
+          type: number
+          format: double
+        saldoPendienteTotal:
+          type: number
+          format: double
+
+    PersonalDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        nombre:
+          type: string
+        apellidos:
+          type: string
+        rol:
+          type: string
+        especialidad:
+          type: string
+          nullable: true
+        cedulaProfesional:
+          type: string
+          nullable: true
+        institucionEducativa:
+          type: string
+          nullable: true
+        profesion:
+          type: string
+          nullable: true
+        fechaExpedicionCedula:
+          type: string
+          format: date
+          nullable: true
+        telefono:
+          type: string
+          nullable: true
+        email:
+          type: string
+          format: email
+
+    ConfiguracionClinicaDto:
+      type: object
+      properties:
+        nombreEstablecimiento:
+          type: string
+        domicilioCompleto:
+          type: string
+          nullable: true
+        telefonoEstablecimiento:
+          type: string
+          nullable: true
+        logoBase64:
+          type: string
+          nullable: true
+          description: Data URI (`data:image/png;base64,...` o JPEG) incrustado en los encabezados de PDFs.
+
+    ActualizarConfiguracionClinicaRequest:
+      type: object
+      required: [nombreEstablecimiento]
+      properties:
+        nombreEstablecimiento:
+          type: string
+          minLength: 1
+        domicilioCompleto:
+          type: string
+          nullable: true
+        telefonoEstablecimiento:
+          type: string
+          nullable: true
+        logoBase64:
+          type: string
+          nullable: true
+          description: Imagen PNG/JPG en Data URI base64 (opcional).
+
+    PlantillaRecetaConfigDto:
+      type: object
+      properties:
+        colorPrimario:
+          type: string
+          pattern: '^#[0-9A-Fa-f]{6}$'
+          example: '#0284c7'
+        colorSecundario:
+          type: string
+          pattern: '^#[0-9A-Fa-f]{6}$'
+          example: '#0f172a'
+        colorFondoEncabezado:
+          type: string
+          pattern: '^#[0-9A-Fa-f]{6}$'
+          example: '#f1f5f9'
+        tituloDocumento:
+          type: string
+          maxLength: 140
+          example: RECETA MÉDICA ODONTOLÓGICA
+        subtituloEncabezado:
+          type: string
+          maxLength: 200
+          nullable: true
+        mostrarLogo:
+          type: boolean
+        posicionLogo:
+          type: string
+          enum: [IZQUIERDA, CENTRO, DERECHA]
+        mostrarDomicilio:
+          type: boolean
+        mostrarTelefono:
+          type: boolean
+        mostrarFolio:
+          type: boolean
+        mostrarFecha:
+          type: boolean
+        tamanoPapel:
+          type: string
+          enum: [LETTER, HALF_LETTER, A4, A5]
+        orientacion:
+          type: string
+          enum: [PORTRAIT, LANDSCAPE]
+        margenMm:
+          type: integer
+          minimum: 6
+          maximum: 30
+        mostrarInstitucionCedula:
+          type: boolean
+        mostrarAlergias:
+          type: boolean
+        mostrarDiagnostico:
+          type: boolean
+        mostrarPesoEdad:
+          type: boolean
+        mostrarVigencia:
+          type: boolean
+        textoLegal:
+          type: string
+          maxLength: 2000
+          nullable: true
+        textoPiePagina:
+          type: string
+          maxLength: 240
+          nullable: true
+        etiquetaFirma:
+          type: string
+          maxLength: 120
+        accionAlEmitir:
+          type: string
+          enum: [ABRIR, DESCARGAR, ABRIR_Y_DESCARGAR, NINGUNA]
+
+    ActualizarPlantillaRecetaConfigRequest:
+      type: object
+      required:
+        - colorPrimario
+        - colorSecundario
+        - colorFondoEncabezado
+        - tituloDocumento
+        - posicionLogo
+        - tamanoPapel
+        - orientacion
+        - margenMm
+        - etiquetaFirma
+        - accionAlEmitir
+      properties:
+        colorPrimario:
+          type: string
+          pattern: '^#[0-9A-Fa-f]{6}$'
+        colorSecundario:
+          type: string
+          pattern: '^#[0-9A-Fa-f]{6}$'
+        colorFondoEncabezado:
+          type: string
+          pattern: '^#[0-9A-Fa-f]{6}$'
+        tituloDocumento:
+          type: string
+          minLength: 1
+          maxLength: 140
+        subtituloEncabezado:
+          type: string
+          maxLength: 200
+          nullable: true
+        mostrarLogo:
+          type: boolean
+        posicionLogo:
+          type: string
+          enum: [IZQUIERDA, CENTRO, DERECHA]
+        mostrarDomicilio:
+          type: boolean
+        mostrarTelefono:
+          type: boolean
+        mostrarFolio:
+          type: boolean
+        mostrarFecha:
+          type: boolean
+        tamanoPapel:
+          type: string
+          enum: [LETTER, HALF_LETTER, A4, A5]
+        orientacion:
+          type: string
+          enum: [PORTRAIT, LANDSCAPE]
+        margenMm:
+          type: integer
+          minimum: 6
+          maximum: 30
+        mostrarInstitucionCedula:
+          type: boolean
+        mostrarAlergias:
+          type: boolean
+        mostrarDiagnostico:
+          type: boolean
+        mostrarPesoEdad:
+          type: boolean
+        mostrarVigencia:
+          type: boolean
+        textoLegal:
+          type: string
+          maxLength: 2000
+          nullable: true
+        textoPiePagina:
+          type: string
+          maxLength: 240
+          nullable: true
+        etiquetaFirma:
+          type: string
+          minLength: 1
+          maxLength: 120
+        accionAlEmitir:
+          type: string
+          enum: [ABRIR, DESCARGAR, ABRIR_Y_DESCARGAR, NINGUNA]
+
+    RecetaCreadaDto:
+      type: object
+      required: [id, folio]
+      properties:
+        id:
+          type: string
+          format: uuid
+        folio:
+          type: string
+          example: REC-2026-0001
+
+    CatalogoTratamientoDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        codigo:
+          type: string
+        nombre:
+          type: string
+        categoria:
+          type: string
+          description: Procedimiento asociado del catálogo de procedimientos.
+        herramientaActiva:
+          type: string
+          nullable: true
+          enum: [caries, obturacion, sellante, fractura, corona, endodoncia, extraccion_indicada, ausente, implante, protesis]
+        descripcion:
+          type: string
+          nullable: true
+        precioBase:
+          type: number
+        duracionEstimadaMin:
+          type: integer
+
+    # --------------------------------------------------------------------------
+    # PACIENTES, EXPEDIENTE Y ENTIDADES CLÍNICAS (SALIDA)
+    # --------------------------------------------------------------------------
+    PacienteResumenDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        numeroExpediente:
+          type: string
+          example: EXP-2026-0001
+        nombre:
+          type: string
+        apellidos:
+          type: string
+        fechaNacimiento:
+          type: string
+          format: date
+        edad:
+          type: integer
+        sexo:
+          type: string
+          enum: [masculino, femenino, otro, no_especificado]
+        grupoSanguineo:
+          type: string
+          nullable: true
+        telefonoPrincipal:
+          type: string
+        email:
+          type: string
+          nullable: true
+        alertaMedica:
+          type: string
+          nullable: true
+        alergiasActivas:
+          type: string
+          nullable: true
+        totalConsultas:
+          type: integer
+          format: int64
+        ultimaConsulta:
+          type: string
+          format: date-time
+          nullable: true
+
+    PacienteDetalleDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        numeroExpediente:
+          type: string
+        nombre:
+          type: string
+        apellidos:
+          type: string
+        fechaNacimiento:
+          type: string
+          format: date
+        edad:
+          type: integer
+        sexo:
+          type: string
+          enum: [masculino, femenino, otro, no_especificado]
+        documentoIdentidad:
+          type: string
+          nullable: true
+        telefonoPrincipal:
+          type: string
+        telefonoSecundario:
+          type: string
+          nullable: true
+        email:
+          type: string
+          nullable: true
+        direccion:
+          type: string
+          nullable: true
+        ciudad:
+          type: string
+          nullable: true
+        codigoPostal:
+          type: string
+          nullable: true
+        ocupacion:
+          type: string
+          nullable: true
+        grupoSanguineo:
+          type: string
+          nullable: true
+        contactoEmergenciaNombre:
+          type: string
+          nullable: true
+        contactoEmergenciaRelacion:
+          type: string
+          nullable: true
+        contactoEmergenciaTelefono:
+          type: string
+          nullable: true
+        aseguradora:
+          type: string
+          nullable: true
+        numeroPoliza:
+          type: string
+          nullable: true
+        notasAdministrativas:
+          type: string
+          nullable: true
+
+    HistorialClinicoDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        pacienteId:
+          type: string
+          format: uuid
+        motivoConsultaInicial:
+          type: string
+          nullable: true
+        antecedentesMedicos:
+          type: string
+          nullable: true
+        antecedentesFamiliares:
+          type: string
+          nullable: true
+        antecedentesOdontologicos:
+          type: string
+          nullable: true
+        medicamentosActuales:
+          type: string
+          nullable: true
+        esDiabetico:
+          type: boolean
+        detalleAtencionDiabetes:
+          type: string
+          nullable: true
+        enAtencionCancer:
+          type: boolean
+        detalleAtencionCancer:
+          type: string
+          nullable: true
+        esHipertenso:
+          type: boolean
+        tieneCardiopatia:
+          type: boolean
+        tieneProblemasCoagulacion:
+          type: boolean
+        estaEmbarazada:
+          type: boolean
+        fuma:
+          type: boolean
+        consumeAlcohol:
+          type: boolean
+        frecuenciaCepilladoDiario:
+          type: integer
+          nullable: true
+        usaHiloDental:
+          type: boolean
+        ultimaVisitaDental:
+          type: string
+          format: date
+          nullable: true
+        primeraVezOdontologia:
+          type: boolean
+        habitosPersonales:
+          type: object
+          nullable: true
+          additionalProperties: true
+          description: Objeto JSON con `fuma`, `consumeAlcohol`, `drogas`, `manias`, `sueno`, `alimentacion`.
+        habitosBucales:
+          type: object
+          nullable: true
+          additionalProperties: true
+          description: Objeto JSON con `cepillado`, `usoHiloDental`, `enjuagueBucal`, `otroHabito`.
+        signosVitalesIniciales:
+          type: object
+          nullable: true
+          additionalProperties: true
+          description: Objeto JSON con `peso`, `talla`, `presion`, `saturacionOxigeno`, `frecuenciaCardiaca`, `frecuenciaRespiratoria`.
+        atencionUrgencia:
+          type: boolean
+        sintomaUrgencia:
+          type: string
+          nullable: true
+        alertaMedica:
+          type: string
+          nullable: true
+        observacionesGenerales:
+          type: string
+          nullable: true
+
+    AlergiaDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        pacienteId:
+          type: string
+          format: uuid
+        tipo:
+          type: string
+          enum: [medicamento, latex, anestesia, material_dental, alimento, otro]
+        sustancia:
+          type: string
+        reaccion:
+          type: string
+          nullable: true
+        severidad:
+          type: string
+          enum: [leve, moderada, severa]
+        activa:
+          type: boolean
+        creadoEn:
+          type: string
+          format: date-time
+
+    CitaDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        pacienteId:
+          type: string
+          format: uuid
+        numeroExpediente:
+          type: string
+        pacienteNombre:
+          type: string
+        odontologoId:
+          type: string
+          format: uuid
+        odontologoNombre:
+          type: string
+        especialidad:
+          type: string
+          nullable: true
+        fechaHoraInicio:
+          type: string
+          format: date-time
+        fechaHoraFin:
+          type: string
+          format: date-time
+        duracionMinutos:
+          type: integer
+        motivo:
+          type: string
+        estado:
+          type: string
+          enum: [programada, confirmada, en_atencion, completada, cancelada, no_asistio]
+        consultorioSala:
+          type: string
+          nullable: true
+        esPrimeraVez:
+          type: boolean
+        notas:
+          type: string
+          nullable: true
+        googleEventId:
+          type: string
+          nullable: true
+        googleEventLink:
+          type: string
+          nullable: true
+        googleSyncStatus:
+          type: string
+          nullable: true
+        googleSyncError:
+          type: string
+          nullable: true
+        recordatorioEnviado:
+          type: boolean
+        recordatorioEnviadoEn:
+          type: string
+          format: date-time
+          nullable: true
+        whatsappSyncError:
+          type: string
+          nullable: true
+        origen:
+          type: string
+          nullable: true
+
+    CrearCitaResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        googleSyncStatus:
+          type: string
+          nullable: true
+        googleEventId:
+          type: string
+          nullable: true
+        googleEventLink:
+          type: string
+          nullable: true
+        googleSyncError:
+          type: string
+          nullable: true
+
+    ConsultaEvolucionDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        pacienteId:
+          type: string
+          format: uuid
+        citaId:
+          type: string
+          format: uuid
+          nullable: true
+        odontologoId:
+          type: string
+          format: uuid
+        odontologoNombre:
+          type: string
+        fechaConsulta:
+          type: string
+          format: date-time
+        motivoConsulta:
+          type: string
+        signosVitales:
+          type: object
+          nullable: true
+          additionalProperties: true
+        exploracionClinica:
+          type: string
+          nullable: true
+        diagnostico:
+          type: string
+        codigoCie10:
+          type: string
+          nullable: true
+          example: K021
+        procedimientoRealizado:
+          type: string
+          nullable: true
+        piezasDentales:
+          type: string
+          nullable: true
+        indicacionesPostoperatorias:
+          type: string
+          nullable: true
+
+    PlanTratamientoItemDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        planId:
+          type: string
+          format: uuid
+        tratamientoId:
+          type: string
+          format: uuid
+        tratamientoCodigo:
+          type: string
+        tratamientoNombre:
+          type: string
+        tratamientoCategoria:
+          type: string
+        piezaDental:
+          type: string
+          nullable: true
+        descripcionPersonalizada:
+          type: string
+          nullable: true
+        cantidad:
+          type: integer
+        precioUnitario:
+          type: number
+        descuentoPorcentaje:
+          type: number
+        subtotal:
+          type: number
+        orden:
+          type: integer
+        estado:
+          type: string
+          enum: [pendiente, en_proceso, completado, cancelado]
+        fechaRealizacion:
+          type: string
+          format: date
+          nullable: true
+
+    PlanTratamientoDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        folio:
+          type: string
+        pacienteId:
+          type: string
+          format: uuid
+        odontologoId:
+          type: string
+          format: uuid
+        odontologoNombre:
+          type: string
+        nombre:
+          type: string
+        descripcion:
+          type: string
+          nullable: true
+        estado:
+          type: string
+        fechaInicio:
+          type: string
+          format: date
+          nullable: true
+        fechaFinEstimada:
+          type: string
+          format: date
+          nullable: true
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlanTratamientoItemDto'
+
+    PresupuestoResumenDto:
+      type: object
+      properties:
+        presupuestoId:
+          type: string
+          format: uuid
+        presupuestoFolio:
+          type: string
+        presupuestoEstado:
+          type: string
+        fechaEmision:
+          type: string
+          format: date
+        fechaVigencia:
+          type: string
+          format: date
+        planId:
+          type: string
+          format: uuid
+        planFolio:
+          type: string
+        planNombre:
+          type: string
+        totalPresupuestado:
+          type: number
+        totalPagado:
+          type: number
+        saldoPendiente:
+          type: number
+        porcentajePagado:
+          type: number
+
+    PagoDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        folioRecibo:
+          type: string
+        pacienteId:
+          type: string
+          format: uuid
+        presupuestoId:
+          type: string
+          format: uuid
+          nullable: true
+        presupuestoFolio:
+          type: string
+          nullable: true
+        citaId:
+          type: string
+          format: uuid
+          nullable: true
+        monto:
+          type: number
+        metodoPago:
+          type: string
+          enum: [efectivo, tarjeta_debito, tarjeta_credito, transferencia, seguro]
+        estado:
+          type: string
+        fechaPago:
+          type: string
+          format: date-time
+        referenciaTransaccion:
+          type: string
+          nullable: true
+        concepto:
+          type: string
+        notas:
+          type: string
+          nullable: true
+
+    RecetaMedicamentoDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        medicamento:
+          type: string
+        presentacion:
+          type: string
+          nullable: true
+        dosis:
+          type: string
+        frecuencia:
+          type: string
+        duracion:
+          type: string
+        viaAdministracion:
+          type: string
+        indicacionesEspecificas:
+          type: string
+          nullable: true
+        orden:
+          type: integer
+
+    RecetaMedicaDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        folio:
+          type: string
+        pacienteId:
+          type: string
+          format: uuid
+        consultaId:
+          type: string
+          format: uuid
+          nullable: true
+        odontologoId:
+          type: string
+          format: uuid
+        odontologoNombre:
+          type: string
+        cedulaProfesional:
+          type: string
+          nullable: true
+        doctorInstitucionEducativa:
+          type: string
+          nullable: true
+        doctorProfesion:
+          type: string
+          nullable: true
+        doctorFechaExpedicionCedula:
+          type: string
+          format: date
+          nullable: true
+        domicilioEstablecimiento:
+          type: string
+          nullable: true
+        doctorFirma:
+          type: string
+          nullable: true
+        pacienteEdad:
+          type: integer
+          nullable: true
+        pacientePeso:
+          type: string
+          nullable: true
+        fechaEmision:
+          type: string
+          format: date-time
+        diagnosticoResumen:
+          type: string
+          nullable: true
+        instruccionesAdministracion:
+          type: string
+          nullable: true
+        advertenciasRelevantes:
+          type: string
+          nullable: true
+        indicacionesAlimentos:
+          type: string
+          nullable: true
+        indicacionesAdicionales:
+          type: string
+          nullable: true
+        recomendacionPostoperatoria:
+          type: string
+          nullable: true
+        recomendacionGeneral:
+          type: string
+          nullable: true
+        indicacionesGenerales:
+          type: string
+          nullable: true
+        vigenciaDias:
+          type: integer
+        medicamentos:
+          type: array
+          items:
+            $ref: '#/components/schemas/RecetaMedicamentoDto'
+
+    ArchivoClinicoDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        pacienteId:
+          type: string
+          format: uuid
+        consultaId:
+          type: string
+          format: uuid
+          nullable: true
+        planId:
+          type: string
+          format: uuid
+          nullable: true
+        tipo:
+          type: string
+        titulo:
+          type: string
+        descripcion:
+          type: string
+          nullable: true
+        piezasDentales:
+          type: string
+          nullable: true
+        fechaToma:
+          type: string
+          format: date
+        nombreArchivoOriginal:
+          type: string
+        rutaAlmacenamiento:
+          type: string
+        mimeType:
+          type: string
+        tamanoBytes:
+          type: integer
+          format: int64
+        archivoLocalDisponible:
+          type: boolean
+        creadoEn:
+          type: string
+          format: date-time
+
+    OdontogramaDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          nullable: true
+        pacienteId:
+          type: string
+          format: uuid
+        tipoDenticion:
+          type: string
+          enum: [adulto, infantil, mixta]
+        piezas:
+          type: object
+          additionalProperties: true
+          description: Mapa indexado por código FDI (ej. `"16"`, `"36"`) con `estado`, `superficies` y `nota`.
+        observaciones:
+          type: string
+          nullable: true
+        actualizadoEn:
+          type: string
+          format: date-time
+          nullable: true
+
+    OdontogramaHistorialDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        pacienteId:
+          type: string
+          format: uuid
+        consultaId:
+          type: string
+          format: uuid
+          nullable: true
+        citaId:
+          type: string
+          format: uuid
+          nullable: true
+        motivoConsulta:
+          type: string
+          nullable: true
+        consultaDiagnostico:
+          type: string
+          nullable: true
+        fechaConsulta:
+          type: string
+          format: date-time
+        tipoDenticion:
+          type: string
+          enum: [adulto, infantil, mixta]
+        piezas:
+          type: object
+          additionalProperties: true
+        observaciones:
+          type: string
+          nullable: true
+        registradoPorId:
+          type: string
+          format: uuid
+          nullable: true
+        registradoPorNombre:
+          type: string
+          nullable: true
+        creadoEn:
+          type: string
+          format: date-time
+
+    ConsentimientoInformadoDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        folio:
+          type: string
+          example: CI-2026-0001
+        pacienteId:
+          type: string
+          format: uuid
+        consultaId:
+          type: string
+          format: uuid
+          nullable: true
+        plantillaId:
+          type: string
+          format: uuid
+          nullable: true
+        odontologoId:
+          type: string
+          format: uuid
+        tituloDocumento:
+          type: string
+        procedimiento:
+          type: string
+          nullable: true
+        diagnostico:
+          type: string
+          nullable: true
+        tratamientoDescripcion:
+          type: string
+        piezasDentales:
+          type: string
+          nullable: true
+        riesgos:
+          type: string
+        beneficios:
+          type: string
+          nullable: true
+        alternativas:
+          type: string
+          nullable: true
+        cuidados:
+          type: string
+          nullable: true
+        textoFinalResuelto:
+          type: string
+        clinicaNombre:
+          type: string
+          nullable: true
+        clinicaDomicilio:
+          type: string
+          nullable: true
+        doctorNombre:
+          type: string
+          nullable: true
+        doctorProfesion:
+          type: string
+          nullable: true
+        doctorCedula:
+          type: string
+          nullable: true
+        pacienteNombre:
+          type: string
+          nullable: true
+        pacienteEdad:
+          type: string
+          nullable: true
+        pacienteAlergias:
+          type: string
+          nullable: true
+        nombreTutorLegal:
+          type: string
+          nullable: true
+        parentescoTutor:
+          type: string
+          nullable: true
+        requiereTestigos:
+          type: boolean
+        testigo1Nombre:
+          type: string
+          nullable: true
+        testigo2Nombre:
+          type: string
+          nullable: true
+        estado:
+          type: string
+          enum: [emitido, firmado, anulado]
+        fechaEmision:
+          type: string
+          format: date-time
+
+    ExpedienteCompletoDto:
+      type: object
+      properties:
+        paciente:
+          $ref: '#/components/schemas/PacienteDetalleDto'
+        historialClinico:
+          $ref: '#/components/schemas/HistorialClinicoDto'
+        alergias:
+          type: array
+          items:
+            $ref: '#/components/schemas/AlergiaDto'
+        citas:
+          type: array
+          items:
+            $ref: '#/components/schemas/CitaDto'
+        consultas:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConsultaEvolucionDto'
+        planesTratamiento:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlanTratamientoDto'
+        presupuestos:
+          type: array
+          items:
+            $ref: '#/components/schemas/PresupuestoResumenDto'
+        pagos:
+          type: array
+          items:
+            $ref: '#/components/schemas/PagoDto'
+        recetas:
+          type: array
+          items:
+            $ref: '#/components/schemas/RecetaMedicaDto'
+        archivos:
+          type: array
+          items:
+            $ref: '#/components/schemas/ArchivoClinicoDto'
+        odontograma:
+          $ref: '#/components/schemas/OdontogramaDto'
+        odontogramaHistorial:
+          type: array
+          items:
+            $ref: '#/components/schemas/OdontogramaHistorialDto'
+        consentimientos:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConsentimientoInformadoDto'
+
+    # --------------------------------------------------------------------------
+    # REQUESTS CLÍNICOS (ENTRADA API CON VALIDACIONES)
+    # --------------------------------------------------------------------------
+    CrearPacienteRequest:
+      type: object
+      required: [nombre, apellidos, fechaNacimiento, telefonoPrincipal]
+      properties:
+        nombre:
+          type: string
+          minLength: 1
+        apellidos:
+          type: string
+          minLength: 1
+        fechaNacimiento:
+          type: string
+          format: date
+        sexo:
+          type: string
+          nullable: true
+          enum: [masculino, femenino, otro, no_especificado]
+        documentoIdentidad:
+          type: string
+          nullable: true
+          description: Único si se proporciona (`409 Conflict` si ya existe).
+        telefonoPrincipal:
+          type: string
+          minLength: 1
+        email:
+          type: string
+          format: email
+          nullable: true
+        direccion:
+          type: string
+          nullable: true
+        ciudad:
+          type: string
+          nullable: true
+        grupoSanguineo:
+          type: string
+          nullable: true
+        aseguradora:
+          type: string
+          nullable: true
+        numeroPoliza:
+          type: string
+          nullable: true
+        contactoEmergenciaNombre:
+          type: string
+          nullable: true
+        contactoEmergenciaTelefono:
+          type: string
+          nullable: true
+        motivoConsultaInicial:
+          type: string
+          nullable: true
+        antecedentesMedicos:
+          type: string
+          nullable: true
+        atencionUrgencia:
+          type: boolean
+        sintomaUrgencia:
+          type: string
+          nullable: true
+          enum: [Dolor, Molestia, Asintomático]
+        enAtencionCancer:
+          type: boolean
+        esDiabetico:
+          type: boolean
+        esHipertenso:
+          type: boolean
+        alertaMedica:
+          type: string
+          nullable: true
+        alergiaInicialSustancia:
+          type: string
+          nullable: true
+          description: Si se envía distinto de vacío y distinto de `NO REFIERE`, crea automáticamente una alergia inicial.
+        alergiaInicialTipo:
+          type: string
+          nullable: true
+          enum: [medicamento, latex, anestesia, material_dental, alimento, otro]
+        alergiaInicialSeveridad:
+          type: string
+          nullable: true
+          enum: [leve, moderada, severa]
+
+    ActualizarPacienteRequest:
+      type: object
+      required: [nombre, apellidos, fechaNacimiento, telefonoPrincipal]
+      properties:
+        nombre:
+          type: string
+          minLength: 1
+        apellidos:
+          type: string
+          minLength: 1
+        fechaNacimiento:
+          type: string
+          format: date
+        sexo:
+          type: string
+          nullable: true
+          enum: [masculino, femenino, otro, no_especificado]
+        documentoIdentidad:
+          type: string
+          nullable: true
+        telefonoPrincipal:
+          type: string
+          minLength: 1
+        telefonoSecundario:
+          type: string
+          nullable: true
+        email:
+          type: string
+          format: email
+          nullable: true
+        direccion:
+          type: string
+          nullable: true
+        ciudad:
+          type: string
+          nullable: true
+        codigoPostal:
+          type: string
+          nullable: true
+        ocupacion:
+          type: string
+          nullable: true
+        grupoSanguineo:
+          type: string
+          nullable: true
+        contactoEmergenciaNombre:
+          type: string
+          nullable: true
+        contactoEmergenciaRelacion:
+          type: string
+          nullable: true
+        contactoEmergenciaTelefono:
+          type: string
+          nullable: true
+        aseguradora:
+          type: string
+          nullable: true
+        numeroPoliza:
+          type: string
+          nullable: true
+        notasAdministrativas:
+          type: string
+          nullable: true
+
+    GuardarOdontogramaRequest:
+      type: object
+      properties:
+        tipoDenticion:
+          type: string
+          enum: [adulto, infantil, mixta]
+          default: adulto
+        piezas:
+          type: object
+          additionalProperties: true
+        observaciones:
+          type: string
+          nullable: true
+        actualizadoPor:
+          type: string
+          format: uuid
+          nullable: true
+        consultaId:
+          type: string
+          format: uuid
+          nullable: true
+        citaId:
+          type: string
+          format: uuid
+          nullable: true
+        motivoConsulta:
+          type: string
+          nullable: true
+
+    ActualizarHistorialRequest:
+      type: object
+      properties:
+        motivoConsultaInicial:
+          type: string
+          nullable: true
+        antecedentesMedicos:
+          type: string
+          nullable: true
+        antecedentesFamiliares:
+          type: string
+          nullable: true
+        antecedentesOdontologicos:
+          type: string
+          nullable: true
+        medicamentosActuales:
+          type: string
+          nullable: true
+        esDiabetico:
+          type: boolean
+        detalleAtencionDiabetes:
+          type: string
+          nullable: true
+        enAtencionCancer:
+          type: boolean
+        detalleAtencionCancer:
+          type: string
+          nullable: true
+        esHipertenso:
+          type: boolean
+        tieneCardiopatia:
+          type: boolean
+        tieneProblemasCoagulacion:
+          type: boolean
+        estaEmbarazada:
+          type: boolean
+        fuma:
+          type: boolean
+        consumeAlcohol:
+          type: boolean
+        frecuenciaCepilladoDiario:
+          type: integer
+          nullable: true
+        usaHiloDental:
+          type: boolean
+        ultimaVisitaDental:
+          type: string
+          format: date
+          nullable: true
+        primeraVezOdontologia:
+          type: boolean
+        habitosPersonales:
+          type: object
+          nullable: true
+          additionalProperties: true
+        habitosBucales:
+          type: object
+          nullable: true
+          additionalProperties: true
+        signosVitalesIniciales:
+          type: object
+          nullable: true
+          additionalProperties: true
+        atencionUrgencia:
+          type: boolean
+        sintomaUrgencia:
+          type: string
+          nullable: true
+        alertaMedica:
+          type: string
+          nullable: true
+        observacionesGenerales:
+          type: string
+          nullable: true
+        actualizadoPor:
+          type: string
+          format: uuid
+          nullable: true
+
+    CrearAlergiaRequest:
+      type: object
+      required: [tipo, sustancia, severidad]
+      properties:
+        tipo:
+          type: string
+          enum: [medicamento, latex, anestesia, material_dental, alimento, otro]
+        sustancia:
+          type: string
+          minLength: 1
+        reaccion:
+          type: string
+          nullable: true
+        severidad:
+          type: string
+          enum: [leve, moderada, severa]
+        registradoPor:
+          type: string
+          format: uuid
+          nullable: true
+
+    CrearCitaRequest:
+      type: object
+      required: [pacienteId, odontologoId, fechaHoraInicio, fechaHoraFin, motivo]
+      properties:
+        pacienteId:
+          type: string
+          format: uuid
+        odontologoId:
+          type: string
+          format: uuid
+        fechaHoraInicio:
+          type: string
+          format: date-time
+        fechaHoraFin:
+          type: string
+          format: date-time
+          description: Debe ser estrictamente posterior a `fechaHoraInicio` (restricción `chk_citas_rango_valido`).
+        motivo:
+          type: string
+          minLength: 1
+        consultorioSala:
+          type: string
+          nullable: true
+        esPrimeraVez:
+          type: boolean
+        notas:
+          type: string
+          nullable: true
+        creadoPor:
+          type: string
+          format: uuid
+          nullable: true
+
+    ActualizarEstadoCitaRequest:
+      type: object
+      required: [estado]
+      properties:
+        estado:
+          type: string
+          enum: [programada, confirmada, en_atencion, completada, cancelada, no_asistio]
+        motivoCancelacion:
+          type: string
+          nullable: true
+
+    CrearConsultaRequest:
+      type: object
+      required: [odontologoId, motivoConsulta, diagnostico]
+      properties:
+        citaId:
+          type: string
+          format: uuid
+          nullable: true
+        odontologoId:
+          type: string
+          format: uuid
+        motivoConsulta:
+          type: string
+          minLength: 1
+        signosVitales:
+          type: object
+          nullable: true
+          additionalProperties: true
+          description: Objeto JSON (ej. `presion_arterial`, `frecuencia_cardiaca`, `saturacion_oxigeno`).
+        exploracionClinica:
+          type: string
+          nullable: true
+        diagnostico:
+          type: string
+          minLength: 1
+        codigoCie10:
+          type: string
+          maxLength: 20
+          nullable: true
+          example: K021
+        procedimientoRealizado:
+          type: string
+          nullable: true
+        piezasDentales:
+          type: string
+          maxLength: 100
+          nullable: true
+        indicacionesPostoperatorias:
+          type: string
+          nullable: true
+
+    PlanItemInput:
+      type: object
+      required: [tratamientoId, cantidad]
+      properties:
+        tratamientoId:
+          type: string
+          format: uuid
+        piezaDental:
+          type: string
+          nullable: true
+        descripcionPersonalizada:
+          type: string
+          nullable: true
+        cantidad:
+          type: integer
+          minimum: 1
+        precioUnitario:
+          type: number
+          minimum: 0
+          nullable: true
+        descuentoPorcentaje:
+          type: number
+          minimum: 0
+          maximum: 100
+          nullable: true
+
+    CrearPlanRequest:
+      type: object
+      required: [odontologoId, nombre, items]
+      properties:
+        odontologoId:
+          type: string
+          format: uuid
+        nombre:
+          type: string
+          minLength: 1
+        descripcion:
+          type: string
+          nullable: true
+        fechaInicio:
+          type: string
+          format: date
+          nullable: true
+        fechaFinEstimada:
+          type: string
+          format: date
+          nullable: true
+        generarPresupuesto:
+          type: boolean
+        descuentoAdicional:
+          type: number
+          minimum: 0
+          nullable: true
+        condicionesPago:
+          type: string
+          nullable: true
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/PlanItemInput'
+
+    ActualizarEstadoItemRequest:
+      type: object
+      required: [estado]
+      properties:
+        estado:
+          type: string
+          enum: [pendiente, en_proceso, completado, cancelado]
+
+    CrearPagoRequest:
+      type: object
+      required: [pacienteId, monto, metodoPago, concepto]
+      properties:
+        pacienteId:
+          type: string
+          format: uuid
+        presupuestoId:
+          type: string
+          format: uuid
+          nullable: true
+        citaId:
+          type: string
+          format: uuid
+          nullable: true
+        monto:
+          type: number
+          minimum: 0.01
+          description: Monto positivo en MXN (`@DecimalMin("0.01")`).
+        metodoPago:
+          type: string
+          enum: [efectivo, tarjeta_debito, tarjeta_credito, transferencia, seguro]
+        referenciaTransaccion:
+          type: string
+          nullable: true
+        concepto:
+          type: string
+          minLength: 1
+        registradoPor:
+          type: string
+          format: uuid
+          nullable: true
+        notas:
+          type: string
+          nullable: true
+
+    RecetaMedicamentoInput:
+      type: object
+      required: [medicamento, frecuencia, duracion]
+      properties:
+        medicamento:
+          type: string
+          minLength: 1
+          description: Denominación genérica o comercial del medicamento.
+        presentacion:
+          type: string
+          nullable: true
+        dosis:
+          type: string
+          nullable: true
+        frecuencia:
+          type: string
+          minLength: 1
+        duracion:
+          type: string
+          minLength: 1
+        viaAdministracion:
+          type: string
+          nullable: true
+          default: Oral
+        indicacionesEspecificas:
+          type: string
+          nullable: true
+
+    CrearRecetaRequest:
+      type: object
+      required: [odontologoId, medicamentos]
+      properties:
+        consultaId:
+          type: string
+          format: uuid
+          nullable: true
+        odontologoId:
+          type: string
+          format: uuid
+        doctorInstitucionEducativa:
+          type: string
+          nullable: true
+        doctorProfesion:
+          type: string
+          nullable: true
+        doctorFechaExpedicionCedula:
+          type: string
+          format: date
+          nullable: true
+        domicilioEstablecimiento:
+          type: string
+          nullable: true
+        doctorFirma:
+          type: string
+          nullable: true
+        pacienteEdad:
+          type: integer
+          nullable: true
+        pacientePeso:
+          type: string
+          nullable: true
+        diagnosticoResumen:
+          type: string
+          nullable: true
+        instruccionesAdministracion:
+          type: string
+          nullable: true
+        advertenciasRelevantes:
+          type: string
+          nullable: true
+        indicacionesAlimentos:
+          type: string
+          nullable: true
+        indicacionesAdicionales:
+          type: string
+          nullable: true
+        recomendacionPostoperatoria:
+          type: string
+          nullable: true
+        recomendacionGeneral:
+          type: string
+          nullable: true
+        indicacionesGenerales:
+          type: string
+          nullable: true
+        vigenciaDias:
+          type: integer
+          minimum: 1
+          default: 7
+        medicamentos:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/RecetaMedicamentoInput'
+
+    CrearConsentimientoRequest:
+      type: object
+      required: [odontologoId, tituloDocumento, tratamientoDescripcion, riesgos, textoFinalResuelto]
+      properties:
+        consultaId:
+          type: string
+          format: uuid
+          nullable: true
+        plantillaId:
+          type: string
+          format: uuid
+          nullable: true
+        odontologoId:
+          type: string
+          format: uuid
+        tituloDocumento:
+          type: string
+          minLength: 1
+        procedimiento:
+          type: string
+          nullable: true
+        diagnostico:
+          type: string
+          nullable: true
+        tratamientoDescripcion:
+          type: string
+          minLength: 1
+        piezasDentales:
+          type: string
+          nullable: true
+        riesgos:
+          type: string
+          minLength: 1
+        beneficios:
+          type: string
+          nullable: true
+        alternativas:
+          type: string
+          nullable: true
+        cuidados:
+          type: string
+          nullable: true
+        textoFinalResuelto:
+          type: string
+          minLength: 1
+          description: Texto final del consentimiento con las variables de plantilla ya sustituidas.
+        clinicaNombre:
+          type: string
+          nullable: true
+        clinicaDomicilio:
+          type: string
+          nullable: true
+        doctorNombre:
+          type: string
+          nullable: true
+        doctorProfesion:
+          type: string
+          nullable: true
+        doctorCedula:
+          type: string
+          nullable: true
+        pacienteNombre:
+          type: string
+          nullable: true
+        pacienteEdad:
+          type: string
+          nullable: true
+        pacienteAlergias:
+          type: string
+          nullable: true
+        nombreTutorLegal:
+          type: string
+          nullable: true
+        parentescoTutor:
+          type: string
+          nullable: true
+        requiereTestigos:
+          type: boolean
+          default: true
+        testigo1Nombre:
+          type: string
+          nullable: true
+        testigo2Nombre:
+          type: string
+          nullable: true
+
+    ActualizarEstadoConsentimientoRequest:
+      type: object
+      required: [estado]
+      properties:
+        estado:
+          type: string
+          enum: [emitido, firmado, anulado]
+
+    # --------------------------------------------------------------------------
+    # CATÁLOGOS MAESTROS (DTOs Y REQUESTS)
+    # --------------------------------------------------------------------------
+    EstadoCatalogoRequest:
+      type: object
+      required: [activo]
+      properties:
+        activo:
+          type: boolean
+
+    TratamientoCatalogoDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        codigo:
+          type: string
+        nombre:
+          type: string
+        categoria:
+          type: string
+        herramientaActiva:
+          type: string
+          nullable: true
+        descripcion:
+          type: string
+          nullable: true
+        precioBase:
+          type: number
+        duracionEstimadaMin:
+          type: integer
+        activo:
+          type: boolean
+
+    TratamientoRequest:
+      type: object
+      required: [codigo, nombre, categoria, herramientaActiva, precioBase, duracionEstimadaMin]
+      properties:
+        codigo:
+          type: string
+          minLength: 1
+          maxLength: 30
+        nombre:
+          type: string
+          minLength: 1
+          maxLength: 150
+        categoria:
+          type: string
+          minLength: 1
+          maxLength: 80
+          description: Procedimiento asociado del catálogo de procedimientos.
+        herramientaActiva:
+          type: string
+          minLength: 1
+          maxLength: 40
+          enum: [caries, obturacion, sellante, fractura, corona, endodoncia, extraccion_indicada, ausente, implante, protesis]
+          description: Obligatorio (`@NotBlank`). Herramienta del odontograma que dispara este tratamiento en Paso 4.
+        descripcion:
+          type: string
+          nullable: true
+        precioBase:
+          type: number
+          minimum: 0
+        duracionEstimadaMin:
+          type: integer
+          minimum: 5
+
+    ConsultorioCatalogoDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        codigo:
+          type: string
+        nombre:
+          type: string
+        ubicacion:
+          type: string
+          nullable: true
+        equipamiento:
+          type: string
+          nullable: true
+        activo:
+          type: boolean
+
+    ConsultorioRequest:
+      type: object
+      required: [codigo, nombre]
+      properties:
+        codigo:
+          type: string
+          minLength: 1
+          maxLength: 30
+        nombre:
+          type: string
+          minLength: 1
+          maxLength: 120
+        ubicacion:
+          type: string
+          maxLength: 120
+          nullable: true
+        equipamiento:
+          type: string
+          nullable: true
+
+    MedicamentoCatalogoDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        codigo:
+          type: string
+        nombre:
+          type: string
+        principioActivo:
+          type: string
+          nullable: true
+        presentacion:
+          type: string
+          nullable: true
+        dosisSugerida:
+          type: string
+          nullable: true
+        frecuenciaSugerida:
+          type: string
+          nullable: true
+        duracionSugerida:
+          type: string
+          nullable: true
+        viaAdministracion:
+          type: string
+          nullable: true
+        indicacionesDefault:
+          type: string
+          nullable: true
+        activo:
+          type: boolean
+
+    MedicamentoRequest:
+      type: object
+      required: [codigo, nombre]
+      properties:
+        codigo:
+          type: string
+          minLength: 1
+          maxLength: 30
+        nombre:
+          type: string
+          minLength: 1
+          maxLength: 150
+        principioActivo:
+          type: string
+          maxLength: 150
+          nullable: true
+        presentacion:
+          type: string
+          maxLength: 120
+          nullable: true
+        dosisSugerida:
+          type: string
+          maxLength: 100
+          nullable: true
+        frecuenciaSugerida:
+          type: string
+          maxLength: 100
+          nullable: true
+        duracionSugerida:
+          type: string
+          maxLength: 100
+          nullable: true
+        viaAdministracion:
+          type: string
+          maxLength: 60
+          nullable: true
+        indicacionesDefault:
+          type: string
+          nullable: true
+
+    TipoArchivoCatalogoDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        codigo:
+          type: string
+        nombre:
+          type: string
+        descripcion:
+          type: string
+          nullable: true
+        extensionesPermitidas:
+          type: string
+        activo:
+          type: boolean
+
+    TipoArchivoRequest:
+      type: object
+      required: [codigo, nombre]
+      properties:
+        codigo:
+          type: string
+          minLength: 1
+          maxLength: 60
+          pattern: '^[a-z0-9_\-]+$'
+          description: Slug en minúsculas, números, guion o guion bajo (`@Pattern`).
+          example: escaneo_3d
+        nombre:
+          type: string
+          minLength: 1
+          maxLength: 120
+        descripcion:
+          type: string
+          nullable: true
+        extensionesPermitidas:
+          type: string
+          maxLength: 120
+          nullable: true
+          example: 'image/*,.pdf'
+
+    RecomendacionPostopDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        codigo:
+          type: string
+        titulo:
+          type: string
+        categoria:
+          type: string
+        contenido:
+          type: string
+        activo:
+          type: boolean
+
+    RecomendacionPostopRequest:
+      type: object
+      required: [codigo, titulo, categoria, contenido]
+      properties:
+        codigo:
+          type: string
+          minLength: 1
+          maxLength: 30
+        titulo:
+          type: string
+          minLength: 1
+          maxLength: 150
+        categoria:
+          type: string
+          minLength: 1
+          maxLength: 80
+        contenido:
+          type: string
+          minLength: 1
+
+    AseguradoraCatalogoDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        codigo:
+          type: string
+        nombre:
+          type: string
+        telefonoContacto:
+          type: string
+          nullable: true
+        notas:
+          type: string
+          nullable: true
+        activo:
+          type: boolean
+
+    AseguradoraRequest:
+      type: object
+      required: [codigo, nombre]
+      properties:
+        codigo:
+          type: string
+          minLength: 1
+          maxLength: 30
+        nombre:
+          type: string
+          minLength: 1
+          maxLength: 120
+        telefonoContacto:
+          type: string
+          maxLength: 40
+          nullable: true
+        notas:
+          type: string
+          nullable: true
+
+    AntecedentePatologicoDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        codigo:
+          type: string
+        nombre:
+          type: string
+        descripcion:
+          type: string
+          nullable: true
+        activo:
+          type: boolean
+
+    AntecedentePatologicoRequest:
+      type: object
+      required: [codigo, nombre]
+      properties:
+        codigo:
+          type: string
+          minLength: 1
+          maxLength: 30
+        nombre:
+          type: string
+          minLength: 1
+          maxLength: 120
+        descripcion:
+          type: string
+          nullable: true
+
+    ClasificacionMedicamentoDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        codigo:
+          type: string
+        nombre:
+          type: string
+        descripcion:
+          type: string
+          nullable: true
+        activo:
+          type: boolean
+
+    ClasificacionMedicamentoRequest:
+      type: object
+      required: [codigo, nombre]
+      properties:
+        codigo:
+          type: string
+          minLength: 1
+          maxLength: 30
+        nombre:
+          type: string
+          minLength: 1
+          maxLength: 120
+        descripcion:
+          type: string
+          nullable: true
+
+    ProcedimientoCatalogoDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        codigo:
+          type: string
+        nombre:
+          type: string
+        descripcion:
+          type: string
+          nullable: true
+        activo:
+          type: boolean
+
+    ProcedimientoCatalogoRequest:
+      type: object
+      required: [codigo, nombre]
+      properties:
+        codigo:
+          type: string
+          minLength: 1
+          maxLength: 30
+        nombre:
+          type: string
+          minLength: 1
+          maxLength: 120
+        descripcion:
+          type: string
+          nullable: true
+
+    Cie10CatalogoDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        codigo:
+          type: string
+          example: K021
+        nombre:
+          type: string
+          example: CARIES DE LA DENTINA
+        activo:
+          type: boolean
+
+    Cie10CatalogoRequest:
+      type: object
+      required: [codigo, nombre]
+      properties:
+        codigo:
+          type: string
+          minLength: 1
+          maxLength: 20
+          example: K021
+        nombre:
+          type: string
+          minLength: 1
+          maxLength: 500
+          example: CARIES DE LA DENTINA
+
+    PlantillaConsentimientoDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        codigo:
+          type: string
+          example: CONS-CIR
+        nombre:
+          type: string
+        procedimientoRelacionado:
+          type: string
+          nullable: true
+        cuerpoPlantilla:
+          type: string
+          description: Plantilla con marcadores `{{PACIENTE_NOMBRE}}`, `{{DOCTOR_NOMBRE}}`, `{{TRATAMIENTO}}`, etc.
+        riesgosDefault:
+          type: string
+        beneficiosDefault:
+          type: string
+          nullable: true
+        alternativasDefault:
+          type: string
+          nullable: true
+        cuidadosDefault:
+          type: string
+          nullable: true
+        requiereTestigos:
+          type: boolean
+        activo:
+          type: boolean
+
+    PlantillaConsentimientoRequest:
+      type: object
+      required: [codigo, nombre, cuerpoPlantilla, riesgosDefault]
+      properties:
+        codigo:
+          type: string
+          minLength: 1
+          maxLength: 30
+        nombre:
+          type: string
+          minLength: 1
+          maxLength: 150
+        procedimientoRelacionado:
+          type: string
+          maxLength: 80
+          nullable: true
+        cuerpoPlantilla:
+          type: string
+          minLength: 1
+        riesgosDefault:
+          type: string
+          minLength: 1
+        beneficiosDefault:
+          type: string
+          nullable: true
+        alternativasDefault:
+          type: string
+          nullable: true
+        cuidadosDefault:
+          type: string
+          nullable: true
+        requiereTestigos:
+          type: boolean
+          default: true
+
+    # --------------------------------------------------------------------------
+    # AGENDA PÚBLICA
+    # --------------------------------------------------------------------------
+    DiaHorarioDto:
+      type: object
+      required: [dia, etiqueta, horaInicio, horaFin]
+      properties:
+        dia:
+          type: string
+          minLength: 1
+          example: MONDAY
+        etiqueta:
+          type: string
+          minLength: 1
+          example: Lunes
+        activo:
+          type: boolean
+        horaInicio:
+          type: string
+          example: '09:00'
+        horaFin:
+          type: string
+          example: '18:00'
+        descansoInicio:
+          type: string
+          nullable: true
+          example: '14:00'
+        descansoFin:
+          type: string
+          nullable: true
+          example: '15:00'
+
+    AgendaPublicaConfigDto:
+      type: object
+      properties:
+        habilitada:
+          type: boolean
+        duracionCitaMin:
+          type: integer
+        anticipacionMinHoras:
+          type: integer
+        diasAnticipacionMax:
+          type: integer
+        consultarGoogleFreebusy:
+          type: boolean
+        consultorioDefault:
+          type: string
+        zonaHoraria:
+          type: string
+        mensajeBienvenida:
+          type: string
+        horarioSemanal:
+          type: array
+          items:
+            $ref: '#/components/schemas/DiaHorarioDto'
+
+    SaveAgendaPublicaConfigRequest:
+      type: object
+      required:
+        - duracionCitaMin
+        - anticipacionMinHoras
+        - diasAnticipacionMax
+        - consultorioDefault
+        - zonaHoraria
+        - mensajeBienvenida
+        - horarioSemanal
+      properties:
+        habilitada:
+          type: boolean
+        duracionCitaMin:
+          type: integer
+          minimum: 15
+          maximum: 180
+        anticipacionMinHoras:
+          type: integer
+          minimum: 0
+          maximum: 168
+        diasAnticipacionMax:
+          type: integer
+          minimum: 1
+          maximum: 180
+        consultarGoogleFreebusy:
+          type: boolean
+        consultorioDefault:
+          type: string
+          minLength: 1
+        zonaHoraria:
+          type: string
+          minLength: 1
+          example: America/Mexico_City
+        mensajeBienvenida:
+          type: string
+          minLength: 1
+        horarioSemanal:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/DiaHorarioDto'
+
+    PublicDoctorDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        nombreCompleto:
+          type: string
+        especialidad:
+          type: string
+          nullable: true
+
+    PublicMotivoDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        nombre:
+          type: string
+        categoria:
+          type: string
+        duracionEstimadaMin:
+          type: integer
+
+    PublicAgendaInfoDto:
+      type: object
+      properties:
+        habilitada:
+          type: boolean
+        mensajeBienvenida:
+          type: string
+        duracionCitaMin:
+          type: integer
+        anticipacionMinHoras:
+          type: integer
+        diasAnticipacionMax:
+          type: integer
+        zonaHoraria:
+          type: string
+        googleCalendarActivo:
+          type: boolean
+        horarioSemanal:
+          type: array
+          items:
+            $ref: '#/components/schemas/DiaHorarioDto'
+        odontologos:
+          type: array
+          items:
+            $ref: '#/components/schemas/PublicDoctorDto'
+        motivos:
+          type: array
+          items:
+            $ref: '#/components/schemas/PublicMotivoDto'
+
+    SlotDisponibleDto:
+      type: object
+      properties:
+        inicioIso:
+          type: string
+          format: date-time
+        finIso:
+          type: string
+          format: date-time
+        horaEtiqueta:
+          type: string
+          example: '10:30'
+        odontologoId:
+          type: string
+          format: uuid
+        odontologoNombre:
+          type: string
+
+    DisponibilidadDiaDto:
+      type: object
+      properties:
+        fecha:
+          type: string
+          format: date
+        diaActivo:
+          type: boolean
+        fuenteGoogleActiva:
+          type: boolean
+        slots:
+          type: array
+          items:
+            $ref: '#/components/schemas/SlotDisponibleDto'
+
+    CrearCitaPublicaRequest:
+      type: object
+      required: [nombre, apellidos, telefono, fechaNacimiento, fechaHoraInicio, motivo]
+      properties:
+        nombre:
+          type: string
+          minLength: 1
+        apellidos:
+          type: string
+          minLength: 1
+        telefono:
+          type: string
+          minLength: 1
+        email:
+          type: string
+          format: email
+          nullable: true
+        fechaNacimiento:
+          type: string
+          format: date
+        odontologoId:
+          type: string
+          format: uuid
+          nullable: true
+        fechaHoraInicio:
+          type: string
+          format: date-time
+        motivo:
+          type: string
+          minLength: 1
+        alergias:
+          type: string
+          nullable: true
+        notas:
+          type: string
+          nullable: true
+        website:
+          type: string
+          nullable: true
+          description: Campo honeypot anti-bots; debe llegar vacío.
+
+    CitaPublicaConfirmadaDto:
+      type: object
+      properties:
+        citaId:
+          type: string
+          format: uuid
+        numeroExpediente:
+          type: string
+        pacienteNuevo:
+          type: boolean
+        pacienteNombre:
+          type: string
+        odontologoNombre:
+          type: string
+        consultorioSala:
+          type: string
+        fechaHoraInicio:
+          type: string
+          format: date-time
+        fechaHoraFin:
+          type: string
+          format: date-time
+        motivo:
+          type: string
+        googleSyncStatus:
+          type: string
+          nullable: true
+        googleEventLink:
+          type: string
+          nullable: true
+
+    # --------------------------------------------------------------------------
+    # GOOGLE CALENDAR
+    # --------------------------------------------------------------------------
+    GoogleCalendarConfigDto:
+      type: object
+      properties:
+        habilitado:
+          type: boolean
+        googleClientId:
+          type: string
+          nullable: true
+        clientSecretConfigurado:
+          type: boolean
+        conectado:
+          type: boolean
+        googleEmail:
+          type: string
+          nullable: true
+        calendarId:
+          type: string
+        calendarNombre:
+          type: string
+          nullable: true
+        zonaHoraria:
+          type: string
+        enviarInvitacionPaciente:
+          type: boolean
+        redirectUri:
+          type: string
+        conectadoEn:
+          type: string
+          format: date-time
+          nullable: true
+        ultimoError:
+          type: string
+          nullable: true
+
+    SaveGoogleCalendarConfigRequest:
+      type: object
+      required: [calendarId, zonaHoraria]
+      properties:
+        habilitado:
+          type: boolean
+        googleClientId:
+          type: string
+          nullable: true
+        googleClientSecret:
+          type: string
+          nullable: true
+          description: Si se omite o llega vacío, conserva el secreto previamente guardado.
+        calendarId:
+          type: string
+          minLength: 1
+          example: primary
+        calendarNombre:
+          type: string
+          nullable: true
+        zonaHoraria:
+          type: string
+          minLength: 1
+          example: America/Mexico_City
+        enviarInvitacionPaciente:
+          type: boolean
+
+    GoogleCalendarItemDto:
+      type: object
+      properties:
+        id:
+          type: string
+        summary:
+          type: string
+        primary:
+          type: boolean
+        timeZone:
+          type: string
+
+    GoogleSyncResultDto:
+      type: object
+      properties:
+        status:
+          type: string
+        eventId:
+          type: string
+          nullable: true
+        eventLink:
+          type: string
+          nullable: true
+        error:
+          type: string
+          nullable: true
+
+    # --------------------------------------------------------------------------
+    # WHATSAPP CLOUD API
+    # --------------------------------------------------------------------------
+    WhatsappConfigDto:
+      type: object
+      properties:
+        habilitado:
+          type: boolean
+        phoneNumberId:
+          type: string
+          nullable: true
+        accessTokenConfigurado:
+          type: boolean
+        apiVersion:
+          type: string
+        nombrePlantilla:
+          type: string
+        idiomaPlantilla:
+          type: string
+        usarPlantillaHolaMundo:
+          type: boolean
+        horasAnticipacion:
+          type: integer
+        enviarAlAgendar:
+          type: boolean
+        codigoPaisDefault:
+          type: string
+        zonaHoraria:
+          type: string
+        ultimoError:
+          type: string
+          nullable: true
+
+    SaveWhatsappConfigRequest:
+      type: object
+      required:
+        - apiVersion
+        - nombrePlantilla
+        - idiomaPlantilla
+        - horasAnticipacion
+        - codigoPaisDefault
+        - zonaHoraria
+      properties:
+        habilitado:
+          type: boolean
+        phoneNumberId:
+          type: string
+          nullable: true
+        accessToken:
+          type: string
+          nullable: true
+          description: Si se omite o llega vacío, conserva el Access Token previamente almacenado.
+        apiVersion:
+          type: string
+          minLength: 1
+          example: v21.0
+        nombrePlantilla:
+          type: string
+          minLength: 1
+          example: recordatorio_cita_dental
+        idiomaPlantilla:
+          type: string
+          minLength: 1
+          example: es_MX
+        usarPlantillaHolaMundo:
+          type: boolean
+        horasAnticipacion:
+          type: integer
+          minimum: 1
+          maximum: 168
+        enviarAlAgendar:
+          type: boolean
+        codigoPaisDefault:
+          type: string
+          minLength: 1
+          example: '52'
+        zonaHoraria:
+          type: string
+          minLength: 1
+          example: America/Mexico_City
+
+    TestWhatsappRequest:
+      type: object
+      required: [telefonoDestino]
+      properties:
+        telefonoDestino:
+          type: string
+          minLength: 1
+          example: '+52 55 1234 5678'
+
+    WhatsappSendResultDto:
+      type: object
+      properties:
+        ok:
+          type: boolean
+        messageId:
+          type: string
+          nullable: true
+        telefonoDestino:
+          type: string
+          nullable: true
+        error:
+          type: string
+          nullable: true
+
+    WhatsappLogDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        citaId:
+          type: string
+          format: uuid
+          nullable: true
+        pacienteId:
+          type: string
+          format: uuid
+          nullable: true
+        pacienteNombre:
+          type: string
+        telefonoDestino:
+          type: string
+        tipo:
+          type: string
+        estado:
+          type: string
+        whatsappMessageId:
+          type: string
+          nullable: true
+        detalleError:
+          type: string
+          nullable: true
+        enviadoEn:
+          type: string
+          format: date-time

@@ -42,13 +42,128 @@ public final class ClinicDtos {
     public record ConfiguracionClinicaDto(
             String nombreEstablecimiento,
             String domicilioCompleto,
-            String telefonoEstablecimiento
+            String telefonoEstablecimiento,
+            String logoBase64
     ) {}
 
     public record ActualizarConfiguracionClinicaRequest(
             @NotBlank String nombreEstablecimiento,
             String domicilioCompleto,
-            String telefonoEstablecimiento
+            String telefonoEstablecimiento,
+            String logoBase64
+    ) {}
+
+    public record PlantillaRecetaConfigDto(
+            String colorPrimario,
+            String colorSecundario,
+            String colorFondoEncabezado,
+            String tituloDocumento,
+            String subtituloEncabezado,
+            boolean mostrarLogo,
+            String posicionLogo,
+            boolean mostrarDomicilio,
+            boolean mostrarTelefono,
+            boolean mostrarFolio,
+            boolean mostrarFecha,
+            String tamanoPapel,
+            String orientacion,
+            int margenMm,
+            boolean mostrarInstitucionCedula,
+            boolean mostrarAlergias,
+            boolean mostrarDiagnostico,
+            boolean mostrarPesoEdad,
+            boolean mostrarVigencia,
+            String textoLegal,
+            String textoPiePagina,
+            String etiquetaFirma,
+            String accionAlEmitir
+    ) {
+        public static PlantillaRecetaConfigDto defaults() {
+            return new PlantillaRecetaConfigDto(
+                    "#0284c7",
+                    "#0f172a",
+                    "#f1f5f9",
+                    "RECETA MÉDICA ODONTOLÓGICA",
+                    null,
+                    true,
+                    "IZQUIERDA",
+                    true,
+                    true,
+                    true,
+                    true,
+                    "LETTER",
+                    "PORTRAIT",
+                    14,
+                    true,
+                    true,
+                    true,
+                    true,
+                    true,
+                    "Este documento es personal e intransferible. No se automedique y respete las dosis, horarios y duración indicados por su odontólogo.",
+                    "Muluc Clinic EHR · Conserve esta receta para su seguimiento clínico",
+                    "Firma del Médico Prescriptor",
+                    "ABRIR"
+            );
+        }
+    }
+
+    public record ActualizarPlantillaRecetaConfigRequest(
+            @NotBlank @Pattern(regexp = "^#[0-9A-Fa-f]{6}$", message = "Color primario debe ser hexadecimal (#RRGGBB)") String colorPrimario,
+            @NotBlank @Pattern(regexp = "^#[0-9A-Fa-f]{6}$", message = "Color secundario debe ser hexadecimal (#RRGGBB)") String colorSecundario,
+            @NotBlank @Pattern(regexp = "^#[0-9A-Fa-f]{6}$", message = "Color de fondo debe ser hexadecimal (#RRGGBB)") String colorFondoEncabezado,
+            @NotBlank @Size(max = 140) String tituloDocumento,
+            @Size(max = 200) String subtituloEncabezado,
+            boolean mostrarLogo,
+            @NotBlank @Pattern(regexp = "^(IZQUIERDA|CENTRO|DERECHA)$") String posicionLogo,
+            boolean mostrarDomicilio,
+            boolean mostrarTelefono,
+            boolean mostrarFolio,
+            boolean mostrarFecha,
+            @NotBlank @Pattern(regexp = "^(LETTER|HALF_LETTER|A4|A5)$") String tamanoPapel,
+            @NotBlank @Pattern(regexp = "^(PORTRAIT|LANDSCAPE)$") String orientacion,
+            @Min(6) @Max(30) int margenMm,
+            boolean mostrarInstitucionCedula,
+            boolean mostrarAlergias,
+            boolean mostrarDiagnostico,
+            boolean mostrarPesoEdad,
+            boolean mostrarVigencia,
+            @Size(max = 2000) String textoLegal,
+            @Size(max = 240) String textoPiePagina,
+            @NotBlank @Size(max = 120) String etiquetaFirma,
+            @NotBlank @Pattern(regexp = "^(ABRIR|DESCARGAR|ABRIR_Y_DESCARGAR|NINGUNA)$") String accionAlEmitir
+    ) {
+        public PlantillaRecetaConfigDto toDto() {
+            return new PlantillaRecetaConfigDto(
+                    colorPrimario,
+                    colorSecundario,
+                    colorFondoEncabezado,
+                    tituloDocumento,
+                    subtituloEncabezado,
+                    mostrarLogo,
+                    posicionLogo,
+                    mostrarDomicilio,
+                    mostrarTelefono,
+                    mostrarFolio,
+                    mostrarFecha,
+                    tamanoPapel,
+                    orientacion,
+                    margenMm,
+                    mostrarInstitucionCedula,
+                    mostrarAlergias,
+                    mostrarDiagnostico,
+                    mostrarPesoEdad,
+                    mostrarVigencia,
+                    textoLegal,
+                    textoPiePagina,
+                    etiquetaFirma,
+                    accionAlEmitir
+            );
+        }
+    }
+
+    public record RecetaCreadaDto(
+            UUID id,
+            String folio
     ) {}
 
     public record CatalogoTratamientoDto(
@@ -338,6 +453,40 @@ public final class ClinicDtos {
             OffsetDateTime creadoEn
     ) {}
 
+    public record ConsentimientoInformadoDto(
+            UUID id,
+            String folio,
+            UUID pacienteId,
+            UUID consultaId,
+            UUID plantillaId,
+            UUID odontologoId,
+            String tituloDocumento,
+            String procedimiento,
+            String diagnostico,
+            String tratamientoDescripcion,
+            String piezasDentales,
+            String riesgos,
+            String beneficios,
+            String alternativas,
+            String cuidados,
+            String textoFinalResuelto,
+            String clinicaNombre,
+            String clinicaDomicilio,
+            String doctorNombre,
+            String doctorProfesion,
+            String doctorCedula,
+            String pacienteNombre,
+            String pacienteEdad,
+            String pacienteAlergias,
+            String nombreTutorLegal,
+            String parentescoTutor,
+            boolean requiereTestigos,
+            String testigo1Nombre,
+            String testigo2Nombre,
+            String estado,
+            OffsetDateTime fechaEmision
+    ) {}
+
     public record ExpedienteCompletoDto(
             PacienteDetalleDto paciente,
             HistorialClinicoDto historialClinico,
@@ -350,7 +499,8 @@ public final class ClinicDtos {
             List<RecetaMedicaDto> recetas,
             List<ArchivoClinicoDto> archivos,
             OdontogramaDto odontograma,
-            List<OdontogramaHistorialDto> odontogramaHistorial
+            List<OdontogramaHistorialDto> odontogramaHistorial,
+            List<ConsentimientoInformadoDto> consentimientos
     ) {}
 
     // -------------------------------------------------------------------------
@@ -551,5 +701,38 @@ public final class ClinicDtos {
             String indicacionesGenerales,
             @Min(1) Integer vigenciaDias,
             @NotEmpty @Valid List<RecetaMedicamentoInput> medicamentos
+    ) {}
+
+    public record CrearConsentimientoRequest(
+            UUID consultaId,
+            UUID plantillaId,
+            @NotNull UUID odontologoId,
+            @NotBlank String tituloDocumento,
+            String procedimiento,
+            String diagnostico,
+            @NotBlank String tratamientoDescripcion,
+            String piezasDentales,
+            @NotBlank String riesgos,
+            String beneficios,
+            String alternativas,
+            String cuidados,
+            @NotBlank String textoFinalResuelto,
+            String clinicaNombre,
+            String clinicaDomicilio,
+            String doctorNombre,
+            String doctorProfesion,
+            String doctorCedula,
+            String pacienteNombre,
+            String pacienteEdad,
+            String pacienteAlergias,
+            String nombreTutorLegal,
+            String parentescoTutor,
+            Boolean requiereTestigos,
+            String testigo1Nombre,
+            String testigo2Nombre
+    ) {}
+
+    public record ActualizarEstadoConsentimientoRequest(
+            @NotBlank String estado
     ) {}
 }

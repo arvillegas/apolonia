@@ -860,6 +860,126 @@ public class CatalogosRepository {
                 .single();
     }
 
+    // -------------------------------------------------------------------------
+    // 11. PLANTILLAS DE CONSENTIMIENTO INFORMADO
+    // -------------------------------------------------------------------------
+    public List<PlantillaConsentimientoDto> listarPlantillasConsentimiento(boolean incluirInactivos) {
+        String sql = """
+                SELECT id, codigo, nombre, procedimiento_relacionado, cuerpo_plantilla,
+                       riesgos_default, beneficios_default, alternativas_default,
+                       cuidados_default, requiere_testigos, activo
+                FROM catalogo_plantillas_consentimiento
+                """ + (incluirInactivos ? "" : " WHERE activo = TRUE ") + """
+                ORDER BY activo DESC, nombre ASC
+                """;
+        try {
+            return jdbc.sql(sql)
+                    .query((rs, rowNum) -> new PlantillaConsentimientoDto(
+                            rs.getObject("id", UUID.class),
+                            rs.getString("codigo"),
+                            rs.getString("nombre"),
+                            rs.getString("procedimiento_relacionado"),
+                            rs.getString("cuerpo_plantilla"),
+                            rs.getString("riesgos_default"),
+                            rs.getString("beneficios_default"),
+                            rs.getString("alternativas_default"),
+                            rs.getString("cuidados_default"),
+                            rs.getBoolean("requiere_testigos"),
+                            rs.getBoolean("activo")
+                    ))
+                    .list();
+        } catch (Exception ignored) {
+            return List.of();
+        }
+    }
+
+    public PlantillaConsentimientoDto crearPlantillaConsentimiento(PlantillaConsentimientoRequest req) {
+        UUID id = jdbc.sql("""
+                INSERT INTO catalogo_plantillas_consentimiento (
+                    codigo, nombre, procedimiento_relacionado, cuerpo_plantilla,
+                    riesgos_default, beneficios_default, alternativas_default,
+                    cuidados_default, requiere_testigos
+                )
+                VALUES (
+                    :codigo, :nombre, :procedimientoRelacionado, :cuerpoPlantilla,
+                    :riesgosDefault, :beneficiosDefault, :alternativasDefault,
+                    :cuidadosDefault, :requiereTestigos
+                )
+                RETURNING id
+                """)
+                .param("codigo", req.codigo().trim().toUpperCase())
+                .param("nombre", req.nombre().trim())
+                .param("procedimientoRelacionado", blankToNull(req.procedimientoRelacionado()))
+                .param("cuerpoPlantilla", req.cuerpoPlantilla().trim())
+                .param("riesgosDefault", req.riesgosDefault().trim())
+                .param("beneficiosDefault", blankToNull(req.beneficiosDefault()))
+                .param("alternativasDefault", blankToNull(req.alternativasDefault()))
+                .param("cuidadosDefault", blankToNull(req.cuidadosDefault()))
+                .param("requiereTestigos", req.requiereTestigos() == null || req.requiereTestigos())
+                .query(UUID.class)
+                .single();
+        return obtenerPlantillaConsentimiento(id);
+    }
+
+    public PlantillaConsentimientoDto actualizarPlantillaConsentimiento(UUID id, PlantillaConsentimientoRequest req) {
+        int rows = jdbc.sql("""
+                UPDATE catalogo_plantillas_consentimiento
+                SET codigo = :codigo,
+                    nombre = :nombre,
+                    procedimiento_relacionado = :procedimientoRelacionado,
+                    cuerpo_plantilla = :cuerpoPlantilla,
+                    riesgos_default = :riesgosDefault,
+                    beneficios_default = :beneficiosDefault,
+                    alternativas_default = :alternativasDefault,
+                    cuidados_default = :cuidadosDefault,
+                    requiere_testigos = :requiereTestigos
+                WHERE id = :id
+                """)
+                .param("id", id)
+                .param("codigo", req.codigo().trim().toUpperCase())
+                .param("nombre", req.nombre().trim())
+                .param("procedimientoRelacionado", blankToNull(req.procedimientoRelacionado()))
+                .param("cuerpoPlantilla", req.cuerpoPlantilla().trim())
+                .param("riesgosDefault", req.riesgosDefault().trim())
+                .param("beneficiosDefault", blankToNull(req.beneficiosDefault()))
+                .param("alternativasDefault", blankToNull(req.alternativasDefault()))
+                .param("cuidadosDefault", blankToNull(req.cuidadosDefault()))
+                .param("requiereTestigos", req.requiereTestigos() == null || req.requiereTestigos())
+                .update();
+        if (rows == 0) throw new NoSuchElementException("Plantilla de consentimiento no encontrada");
+        return obtenerPlantillaConsentimiento(id);
+    }
+
+    public void cambiarEstadoPlantillaConsentimiento(UUID id, boolean activo) {
+        int rows = jdbc.sql("UPDATE catalogo_plantillas_consentimiento SET activo = :activo WHERE id = :id")
+                .param("id", id).param("activo", activo).update();
+        if (rows == 0) throw new NoSuchElementException("Plantilla de consentimiento no encontrada");
+    }
+
+    private PlantillaConsentimientoDto obtenerPlantillaConsentimiento(UUID id) {
+        return jdbc.sql("""
+                SELECT id, codigo, nombre, procedimiento_relacionado, cuerpo_plantilla,
+                       riesgos_default, beneficios_default, alternativas_default,
+                       cuidados_default, requiere_testigos, activo
+                FROM catalogo_plantillas_consentimiento WHERE id = :id
+                """)
+                .param("id", id)
+                .query((rs, rowNum) -> new PlantillaConsentimientoDto(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("codigo"),
+                        rs.getString("nombre"),
+                        rs.getString("procedimiento_relacionado"),
+                        rs.getString("cuerpo_plantilla"),
+                        rs.getString("riesgos_default"),
+                        rs.getString("beneficios_default"),
+                        rs.getString("alternativas_default"),
+                        rs.getString("cuidados_default"),
+                        rs.getBoolean("requiere_testigos"),
+                        rs.getBoolean("activo")
+                ))
+                .single();
+    }
+
     private static String blankToNull(String value) {
         return (value == null || value.isBlank()) ? null : value.trim();
     }

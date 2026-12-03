@@ -77,6 +77,38 @@ export interface ConfiguracionClinica {
   nombreEstablecimiento: string;
   domicilioCompleto?: string | null;
   telefonoEstablecimiento?: string | null;
+  logoBase64?: string | null;
+}
+
+export type TamanoPapelReceta = 'LETTER' | 'HALF_LETTER' | 'A4' | 'A5';
+export type OrientacionReceta = 'PORTRAIT' | 'LANDSCAPE';
+export type PosicionLogoReceta = 'IZQUIERDA' | 'CENTRO' | 'DERECHA';
+export type AccionEmitirReceta = 'ABRIR' | 'DESCARGAR' | 'ABRIR_Y_DESCARGAR' | 'NINGUNA';
+
+export interface PlantillaRecetaConfig {
+  colorPrimario: string;
+  colorSecundario: string;
+  colorFondoEncabezado: string;
+  tituloDocumento: string;
+  subtituloEncabezado?: string | null;
+  mostrarLogo: boolean;
+  posicionLogo: PosicionLogoReceta;
+  mostrarDomicilio: boolean;
+  mostrarTelefono: boolean;
+  mostrarFolio: boolean;
+  mostrarFecha: boolean;
+  tamanoPapel: TamanoPapelReceta;
+  orientacion: OrientacionReceta;
+  margenMm: number;
+  mostrarInstitucionCedula: boolean;
+  mostrarAlergias: boolean;
+  mostrarDiagnostico: boolean;
+  mostrarPesoEdad: boolean;
+  mostrarVigencia: boolean;
+  textoLegal?: string | null;
+  textoPiePagina?: string | null;
+  etiquetaFirma: string;
+  accionAlEmitir: AccionEmitirReceta;
 }
 
 export interface CatalogoTratamiento {
@@ -169,6 +201,20 @@ export interface CatalogoCie10 {
   id: string;
   codigo: string;
   nombre: string;
+  activo: boolean;
+}
+
+export interface CatalogoPlantillaConsentimiento {
+  id: string;
+  codigo: string;
+  nombre: string;
+  procedimientoRelacionado?: string | null;
+  cuerpoPlantilla: string;
+  riesgosDefault: string;
+  beneficiosDefault?: string | null;
+  alternativasDefault?: string | null;
+  cuidadosDefault?: string | null;
+  requiereTestigos: boolean;
   activo: boolean;
 }
 
@@ -638,6 +684,40 @@ export interface OdontogramaHistorialItem {
   creadoEn: string;
 }
 
+export interface ConsentimientoInformado {
+  id: string;
+  folio: string;
+  pacienteId: string;
+  consultaId?: string | null;
+  plantillaId?: string | null;
+  odontologoId: string;
+  tituloDocumento: string;
+  procedimiento?: string | null;
+  diagnostico?: string | null;
+  tratamientoDescripcion: string;
+  piezasDentales?: string | null;
+  riesgos: string;
+  beneficios?: string | null;
+  alternativas?: string | null;
+  cuidados?: string | null;
+  textoFinalResuelto: string;
+  clinicaNombre?: string | null;
+  clinicaDomicilio?: string | null;
+  doctorNombre?: string | null;
+  doctorProfesion?: string | null;
+  doctorCedula?: string | null;
+  pacienteNombre?: string | null;
+  pacienteEdad?: string | null;
+  pacienteAlergias?: string | null;
+  nombreTutorLegal?: string | null;
+  parentescoTutor?: string | null;
+  requiereTestigos: boolean;
+  testigo1Nombre?: string | null;
+  testigo2Nombre?: string | null;
+  estado: 'emitido' | 'firmado' | 'anulado' | string;
+  fechaEmision: string;
+}
+
 export interface ExpedienteCompleto {
   paciente: PacienteDetalle;
   historialClinico: HistorialClinico | null;
@@ -651,4 +731,5 @@ export interface ExpedienteCompleto {
   archivos: ArchivoClinico[];
   odontograma?: Odontograma | null;
   odontogramaHistorial?: OdontogramaHistorialItem[];
+  consentimientos?: ConsentimientoInformado[];
 }

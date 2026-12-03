@@ -8,6 +8,7 @@ import type {
   CatalogoClasificacionMedicamento,
   CatalogoConsultorio,
   CatalogoMedicamento,
+  CatalogoPlantillaConsentimiento,
   CatalogoProcedimiento,
   CatalogoRecomendacionPostop,
   CatalogoTipoArchivo,
@@ -15,6 +16,8 @@ import type {
   Cita,
   CitaPublicaConfirmada,
   ConfiguracionClinica,
+  PlantillaRecetaConfig,
+  ConsentimientoInformado,
   CrearCitaResponse,
   DashboardKpis,
   DisponibilidadDia,
@@ -195,6 +198,14 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  getPlantillaRecetaConfig: () => request<PlantillaRecetaConfig>('/configuracion/plantilla-receta'),
+
+  savePlantillaRecetaConfig: (payload: PlantillaRecetaConfig) =>
+    request<PlantillaRecetaConfig>('/configuracion/plantilla-receta', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
   getCatalogoTratamientos: (incluirInactivos = false) =>
     request<CatalogoTratamiento[]>(`/catalogos/tratamientos?incluirInactivos=${incluirInactivos}`),
   crearTratamiento: (payload: Record<string, unknown>) =>
@@ -339,6 +350,26 @@ export const api = {
     }),
   cambiarEstadoCie10: (id: string, activo: boolean) =>
     request<void>(`/catalogos/cie10/${id}/estado`, {
+      method: 'PATCH',
+      body: JSON.stringify({ activo }),
+    }),
+
+  getCatalogoPlantillasConsentimiento: (incluirInactivos = false) =>
+    request<CatalogoPlantillaConsentimiento[]>(
+      `/catalogos/consentimientos?incluirInactivos=${incluirInactivos}`
+    ),
+  crearPlantillaConsentimiento: (payload: Record<string, unknown>) =>
+    request<CatalogoPlantillaConsentimiento>('/catalogos/consentimientos', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  actualizarPlantillaConsentimiento: (id: string, payload: Record<string, unknown>) =>
+    request<CatalogoPlantillaConsentimiento>(`/catalogos/consentimientos/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  cambiarEstadoPlantillaConsentimiento: (id: string, activo: boolean) =>
+    request<void>(`/catalogos/consentimientos/${id}/estado`, {
       method: 'PATCH',
       body: JSON.stringify({ activo }),
     }),
@@ -517,10 +548,136 @@ export const api = {
     }),
 
   crearReceta: (pacienteId: string, payload: Record<string, unknown>) =>
-    request<{ id: string }>(`/pacientes/${pacienteId}/recetas`, {
+    request<{ id: string; folio?: string }>(`/pacientes/${pacienteId}/recetas`, {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+
+  crearConsentimiento: (pacienteId: string, payload: Record<string, unknown>) =>
+    request<ConsentimientoInformado>(`/pacientes/${pacienteId}/consentimientos`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  actualizarEstadoConsentimiento: (consentimientoId: string, estado: string) =>
+    request<void>(`/consentimientos/${consentimientoId}/estado`, {
+      method: 'PATCH',
+      body: JSON.stringify({ estado }),
+    }),
+
+  fetchPdfBlob: async (path: string): Promise<Blob> => {
+    const session = getStoredSession();
+    const res = await fetch(`${API_BASE}${path}`, {
+      headers: session?.accessToken ? { Authorization: `Bearer ${session.accessToken}` } : {},
+    });
+    if (!res.ok) {
+      let msg = `Error al generar PDF (HTTP ${res.status})`;
+      try {
+        const err = (await res.json()) as { message?: string };
+        if (err.message) msg = err.message;
+      } catch {
+        // ignore
+      }
+      throw new Error(msg);
+    }
+    return res.blob();
+  },
+
+  descargarPdf: async (path: string, filename: string) => {
+    const sep = path.includes('?') ? '&' : '?';
+    const blob = await api.fetchPdfBlob(`${path}${sep}download=true`);
+    const blobUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = blobUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+  },
+
+  abrirPdfParaImprimir: async (path: string, preOpenedWindow?: Window | null) => {
+    const blob = await api.fetchPdfBlob(path);
+    const blobUrl = URL.createObjectURL(blob);
+    if (preOpenedWindow && !preOpenedWindow.closed) {
+      preOpenedWindow.location.href = blobUrl;
+    } else {
+      const win = window.open(blobUrl, '_blank');
+      if (!win) {
+        const link = document.createElement('a');
+        link.href = blobUrl;
+        link.target = '_blank';
+        link.rel = 'noreferrer';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+      }
+    }
+    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 120_000);
+  },
+
+  previewPlantillaRecetaPdf: async (
+    payload: PlantillaRecetaConfig,
+    preOpenedWindow?: Window | null
+  ) => {
+    const session = getStoredSession();
+    const res = await fetch(`${API_BASE}/pdf/recetas/preview`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(session?.accessToken ? { Authorization: `Bearer ${session.accessToken}` } : {}),
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      let msg = `Error al generar vista previa PDF (HTTP ${res.status})`;
+      try {
+        const err = (await res.json()) as { message?: string };
+        if (err.message) msg = err.message;
+      } catch {
+        // ignore
+      }
+      if (preOpenedWindow && !preOpenedWindow.closed) preOpenedWindow.close();
+      throw new Error(msg);
+    }
+    const blob = await res.blob();
+    const blobUrl = URL.createObjectURL(blob);
+    if (preOpenedWindow && !preOpenedWindow.closed) {
+      preOpenedWindow.location.href = blobUrl;
+    } else {
+      const win = window.open(blobUrl, '_blank');
+      if (!win) {
+        const link = document.createElement('a');
+        link.href = blobUrl;
+        link.target = '_blank';
+        link.rel = 'noreferrer';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+      }
+    }
+    window.setTimeout(() => URL.revokeObjectURL(blobUrl), 120_000);
+  },
+
+  descargarConsentimientoPdf: (id: string, folio: string) =>
+    api.descargarPdf(`/pdf/consentimientos/${id}`, `Consentimiento_${folio}.pdf`),
+  imprimirConsentimientoPdf: (id: string) =>
+    api.abrirPdfParaImprimir(`/pdf/consentimientos/${id}`),
+
+  descargarRecetaPdf: (id: string, folio: string) =>
+    api.descargarPdf(`/pdf/recetas/${id}`, `Receta_${folio}.pdf`),
+  imprimirRecetaPdf: (id: string, preOpenedWindow?: Window | null) =>
+    api.abrirPdfParaImprimir(`/pdf/recetas/${id}`, preOpenedWindow),
+
+  descargarResumenPdf: (pacienteId: string, expedienteNum: string, consultaId?: string) => {
+    const qs = consultaId ? `?consultaId=${encodeURIComponent(consultaId)}` : '';
+    const prefix = consultaId ? 'Resumen_Consulta' : 'Resumen_Clinico';
+    return api.descargarPdf(`/pdf/pacientes/${pacienteId}/resumen${qs}`, `${prefix}_${expedienteNum}.pdf`);
+  },
+  imprimirResumenPdf: (pacienteId: string, consultaId?: string) => {
+    const qs = consultaId ? `?consultaId=${encodeURIComponent(consultaId)}` : '';
+    return api.abrirPdfParaImprimir(`/pdf/pacientes/${pacienteId}/resumen${qs}`);
+  },
 
   subirArchivo: (pacienteId: string, formData: FormData) =>
     request<{ id: string }>(`/pacientes/${pacienteId}/archivos`, {

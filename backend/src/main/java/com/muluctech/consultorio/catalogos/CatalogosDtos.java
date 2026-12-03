@@ -187,4 +187,31 @@ public final class CatalogosDtos {
             @NotBlank @Size(max = 20) String codigo,
             @NotBlank @Size(max = 500) String nombre
     ) {}
+
+    // 11. Plantillas de Consentimiento Informado
+    public record PlantillaConsentimientoDto(
+            UUID id,
+            String codigo,
+            String nombre,
+            String procedimientoRelacionado,
+            String cuerpoPlantilla,
+            String riesgosDefault,
+            String beneficiosDefault,
+            String alternativasDefault,
+            String cuidadosDefault,
+            boolean requiereTestigos,
+            boolean activo
+    ) {}
+
+    public record PlantillaConsentimientoRequest(
+            @NotBlank @Size(max = 30) String codigo,
+            @NotBlank @Size(max = 150) String nombre,
+            @Size(max = 80) String procedimientoRelacionado,
+            @NotBlank String cuerpoPlantilla,
+            @NotBlank String riesgosDefault,
+            String beneficiosDefault,
+            String alternativasDefault,
+            String cuidadosDefault,
+            Boolean requiereTestigos
+    ) {}
 }

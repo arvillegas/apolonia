@@ -57,6 +57,17 @@ public class ClinicController {
         return service.guardarConfiguracionClinica(req);
     }
 
+    @GetMapping("/configuracion/plantilla-receta")
+    public PlantillaRecetaConfigDto obtenerPlantillaRecetaConfig() {
+        return service.obtenerPlantillaRecetaConfig();
+    }
+
+    @PutMapping("/configuracion/plantilla-receta")
+    public PlantillaRecetaConfigDto guardarPlantillaRecetaConfig(
+            @Valid @RequestBody ActualizarPlantillaRecetaConfigRequest req) {
+        return service.guardarPlantillaRecetaConfig(req);
+    }
+
     @GetMapping("/catalogo-tratamientos")
     public List<CatalogoTratamientoDto> listarCatalogoTratamientos() {
         return service.listarCatalogoTratamientos();
@@ -200,9 +211,26 @@ public class ClinicController {
     // -------------------------------------------------------------------------
     @PostMapping("/pacientes/{id}/recetas")
     @ResponseStatus(HttpStatus.CREATED)
-    public Map<String, UUID> crearReceta(@PathVariable UUID id,
-                                         @Valid @RequestBody CrearRecetaRequest req) {
-        return Map.of("id", service.crearReceta(id, req));
+    public RecetaCreadaDto crearReceta(@PathVariable UUID id,
+                                       @Valid @RequestBody CrearRecetaRequest req) {
+        return service.crearReceta(id, req);
+    }
+
+    // -------------------------------------------------------------------------
+    // Consentimientos Informados
+    // -------------------------------------------------------------------------
+    @PostMapping("/pacientes/{id}/consentimientos")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ConsentimientoInformadoDto crearConsentimiento(@PathVariable UUID id,
+                                                          @Valid @RequestBody CrearConsentimientoRequest req) {
+        return service.crearConsentimiento(id, req);
+    }
+
+    @PatchMapping("/consentimientos/{consentimientoId}/estado")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void actualizarEstadoConsentimiento(@PathVariable UUID consentimientoId,
+                                               @Valid @RequestBody ActualizarEstadoConsentimientoRequest req) {
+        service.actualizarEstadoConsentimiento(consentimientoId, req.estado());
     }
 
     // -------------------------------------------------------------------------

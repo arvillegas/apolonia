@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Building2, Edit3, History, KeyRound, LockOpen, Save, UserPlus, Users, X } from 'lucide-react';
+import { Building2, Edit3, FileText, History, ImagePlus, KeyRound, LockOpen, Save, Trash2, UserPlus, Users, X } from 'lucide-react';
 import { api } from '../services/api';
+import { PlantillaRecetaEditor } from './PlantillaRecetaEditor';
 import { RequiredMark } from './RequiredMark';
 import type { Lang } from '../i18n/translations';
 import type { AuditLog, StaffUserAdmin, UserProfile } from '../types/clinic';
@@ -14,7 +15,7 @@ interface Props {
   onToast: (msg: string, isError?: boolean) => void;
 }
 
-type ModalTab = 'staff_list' | 'new_staff' | 'clinica' | 'audit' | 'password';
+type ModalTab = 'staff_list' | 'new_staff' | 'clinica' | 'plantilla_receta' | 'audit' | 'password';
 
 export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated, onToast }: Props) {
   const isEs = lang === 'es';
@@ -25,11 +26,12 @@ export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated
   const [tab, setTab] = useState<ModalTab>(isAdmin ? 'staff_list' : canEditClinicConfig ? 'clinica' : 'password');
   const [submitting, setSubmitting] = useState(false);
 
-  // Clinic establishment config (Domicilio Completo del Establecimiento)
+  // Clinic establishment config (Domicilio Completo y Logo para PDFs)
   const [clinicForm, setClinicForm] = useState({
     nombreEstablecimiento: 'Muluc Clinic EHR · Consultorio Dental',
     domicilioCompleto: '',
     telefonoEstablecimiento: '',
+    logoBase64: '',
   });
 
   // Staff list + search + edit (Admin only)
@@ -92,6 +94,7 @@ export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated
         nombreEstablecimiento: cfg.nombreEstablecimiento || 'Muluc Clinic EHR · Consultorio Dental',
         domicilioCompleto: cfg.domicilioCompleto || '',
         telefonoEstablecimiento: cfg.telefonoEstablecimiento || '',
+        logoBase64: cfg.logoBase64 || '',
       });
     } catch (err) {
       onToast((err as Error).message, true);
@@ -136,6 +139,39 @@ export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated
     });
   }
 
+  function handleLogoFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/png') && !file.type.startsWith('image/jpeg')) {
+      onToast(isEs ? 'Selecciona una imagen PNG o JPG para el logotipo.' : 'Please select a PNG or JPG image.', true);
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 360;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const scale = Math.min(maxDim / width, maxDim / height);
+          width = Math.round(width * scale);
+          height = Math.round(height * scale);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.drawImage(img, 0, 0, width, height);
+        const dataUri = canvas.toDataURL('image/png');
+        setClinicForm((prev) => ({ ...prev, logoBase64: dataUri }));
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  }
+
   async function handleSaveClinicConfig(e: FormEvent) {
     e.preventDefault();
     setSubmitting(true);
@@ -144,12 +180,13 @@ export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated
         nombreEstablecimiento: clinicForm.nombreEstablecimiento,
         domicilioCompleto: clinicForm.domicilioCompleto || null,
         telefonoEstablecimiento: clinicForm.telefonoEstablecimiento || null,
+        logoBase64: clinicForm.logoBase64 || null,
       });
       await onUserCreated();
       onToast(
         isEs
-          ? 'Configuración del establecimiento guardada. Se autocompletará en tus recetas.'
-          : 'Clinic establishment settings saved.'
+          ? 'Configuración del establecimiento y logotipo guardados. Se aplicarán en Recetas, Consentimientos y Resúmenes PDF.'
+          : 'Clinic establishment settings and logo saved.'
       );
     } catch (err) {
       onToast((err as Error).message, true);
@@ -266,7 +303,11 @@ export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated
       aria-modal="true"
       className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
     >
-      <div className="w-full max-w-3xl rounded-3xl bg-card border border-white/15 p-6 sm:p-8 shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto">
+      <div
+        className={`w-full ${
+          tab === 'plantilla_receta' ? 'max-w-5xl' : 'max-w-3xl'
+        } rounded-3xl bg-card border border-white/15 p-6 sm:p-8 shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto transition-all`}
+      >
         <div className="flex items-center justify-between">
           <div>
             <h2 className="font-display font-bold text-xl text-white">
@@ -334,18 +375,32 @@ export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated
           )}
 
           {canEditClinicConfig && (
-            <button
-              type="button"
-              onClick={() => setTab('clinica')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border cursor-pointer ${
-                tab === 'clinica'
-                  ? 'bg-cyanBrand/15 border-cyanBrand text-cyanBrand'
-                  : 'bg-obsidian border-white/10 text-slate-300'
-              }`}
-            >
-              <Building2 className="w-4 h-4" />
-              {isEs ? 'Establecimiento' : 'Clinic Address'}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => setTab('clinica')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border cursor-pointer ${
+                  tab === 'clinica'
+                    ? 'bg-cyanBrand/15 border-cyanBrand text-cyanBrand'
+                    : 'bg-obsidian border-white/10 text-slate-300'
+                }`}
+              >
+                <Building2 className="w-4 h-4" />
+                {isEs ? 'Establecimiento' : 'Clinic Address'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('plantilla_receta')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border cursor-pointer ${
+                  tab === 'plantilla_receta'
+                    ? 'bg-cyanBrand/15 border-cyanBrand text-cyanBrand'
+                    : 'bg-obsidian border-white/10 text-slate-300'
+                }`}
+              >
+                <FileText className="w-4 h-4" />
+                {isEs ? 'Plantilla Receta' : 'Rx Template'}
+              </button>
+            </>
           )}
 
           <button
@@ -868,8 +923,50 @@ export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated
           <form onSubmit={handleSaveClinicConfig} className="space-y-4">
             <div className="p-3.5 rounded-2xl bg-cyanBrand/10 border border-cyanBrand/30 text-xs text-slate-200">
               {isEs
-                ? 'El domicilio completo y nombre del establecimiento se autocompletan automáticamente en todas las Recetas Médicas (Paso 5).'
-                : 'Clinic name and full address auto-fill in all Medical Prescriptions (Step 5).'}
+                ? 'El logotipo, nombre, teléfono y domicilio completo del establecimiento se autocompletan en los PDFs de Recetas Médicas, Consentimientos Informados y Resúmenes de Consulta.'
+                : 'Clinic logo, name, phone, and address auto-fill in Medical Prescription, Informed Consent, and Consultation Summary PDFs.'}
+            </div>
+
+            {/* Logo del Establecimiento */}
+            <div className="p-4 rounded-2xl bg-obsidian/80 border border-white/10 space-y-2.5">
+              <label className="block text-xs font-semibold text-slate-300">
+                {isEs ? 'Logotipo de la Clínica (PNG o JPG · para encabezados PDF)' : 'Clinic Logo (PNG or JPG · for PDF headers)'}
+              </label>
+              <div className="flex flex-wrap items-center gap-4">
+                <div className="w-20 h-20 rounded-xl bg-white/95 border border-white/20 flex items-center justify-center overflow-hidden p-1.5 shrink-0">
+                  {clinicForm.logoBase64 ? (
+                    <img
+                      src={clinicForm.logoBase64}
+                      alt="Logo clínica"
+                      className="max-w-full max-h-full object-contain"
+                    />
+                  ) : (
+                    <Building2 className="w-8 h-8 text-slate-400" />
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyanBrand/20 hover:bg-cyanBrand/35 border border-cyanBrand/45 text-cyanBrand text-xs font-bold cursor-pointer">
+                    <ImagePlus className="w-4 h-4" />
+                    <span>{clinicForm.logoBase64 ? (isEs ? 'Cambiar logo' : 'Change logo') : isEs ? 'Subir logo' : 'Upload logo'}</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg"
+                      onChange={handleLogoFileChange}
+                      className="hidden"
+                    />
+                  </label>
+                  {clinicForm.logoBase64 && (
+                    <button
+                      type="button"
+                      onClick={() => setClinicForm((prev) => ({ ...prev, logoBase64: '' }))}
+                      className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/30 border border-rose-400/35 text-rose-200 text-xs font-bold cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>{isEs ? 'Quitar' : 'Remove'}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
@@ -922,6 +1019,11 @@ export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated
               </button>
             </div>
           </form>
+        )}
+
+        {/* Tab: Plantilla de Receta PDF */}
+        {tab === 'plantilla_receta' && canEditClinicConfig && (
+          <PlantillaRecetaEditor canEdit={canEditClinicConfig} lang={lang} onToast={onToast} />
         )}
 
         {/* Tab: Audit Log (Admin) */}

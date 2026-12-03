@@ -30,6 +30,7 @@ import type {
   CatalogoClasificacionMedicamento,
   CatalogoConsultorio,
   CatalogoMedicamento,
+  CatalogoPlantillaConsentimiento,
   CatalogoProcedimiento,
   CatalogoRecomendacionPostop,
   CatalogoTipoArchivo,
@@ -101,6 +102,7 @@ export default function App() {
   const [clasificacionMedicamentos, setClasificacionMedicamentos] = useState<CatalogoClasificacionMedicamento[]>([]);
   const [procedimientos, setProcedimientos] = useState<CatalogoProcedimiento[]>([]);
   const [cie10, setCie10] = useState<CatalogoCie10[]>([]);
+  const [plantillasConsentimiento, setPlantillasConsentimiento] = useState<CatalogoPlantillaConsentimiento[]>([]);
   const [configClinica, setConfigClinica] = useState<ConfiguracionClinica | null>(null);
   const [patients, setPatients] = useState<PacienteResumen[]>([]);
   const [search, setSearch] = useState('');
@@ -194,6 +196,7 @@ export default function App() {
           clasificacionMedicamentosData,
           procedimientosData,
           cie10Data,
+          plantillasConsentimientoData,
           configClinicaData,
           patientsData,
         ] = await Promise.all([
@@ -210,6 +213,7 @@ export default function App() {
           api.getCatalogoClasificacionMedicamentos(false),
           api.getCatalogoProcedimientos(false),
           api.getCatalogoCie10(false).catch(() => []),
+          api.getCatalogoPlantillasConsentimiento(false).catch(() => []),
           api.getConfiguracionClinica().catch(() => null),
           api.buscarPacientes(query),
         ]);
@@ -226,6 +230,7 @@ export default function App() {
         setClasificacionMedicamentos(clasificacionMedicamentosData);
         setProcedimientos(procedimientosData);
         setCie10(cie10Data);
+        setPlantillasConsentimiento(plantillasConsentimientoData);
         setConfigClinica(configClinicaData);
         setPatients(patientsData);
       } catch (err) {
@@ -782,6 +787,7 @@ export default function App() {
                     clasificacionMedicamentos={clasificacionMedicamentos}
                     procedimientos={procedimientos}
                     cie10={cie10}
+                    plantillasConsentimiento={plantillasConsentimiento}
                     configClinica={configClinica}
                     currentUser={currentUser}
                     lang={lang}

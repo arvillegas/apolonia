@@ -283,4 +283,32 @@ public class CatalogosController {
                                    @RequestBody EstadoCatalogoRequest req) {
         repo.cambiarEstadoCie10(id, req.activo());
     }
+
+    // 11. Plantillas de Consentimiento Informado
+    @GetMapping("/consentimientos")
+    public List<PlantillaConsentimientoDto> listarPlantillasConsentimiento(
+            @RequestParam(defaultValue = "false") boolean incluirInactivos) {
+        return repo.listarPlantillasConsentimiento(incluirInactivos);
+    }
+
+    @PostMapping("/consentimientos")
+    @ResponseStatus(HttpStatus.CREATED)
+    public PlantillaConsentimientoDto crearPlantillaConsentimiento(
+            @Valid @RequestBody PlantillaConsentimientoRequest req) {
+        return repo.crearPlantillaConsentimiento(req);
+    }
+
+    @PutMapping("/consentimientos/{id}")
+    public PlantillaConsentimientoDto actualizarPlantillaConsentimiento(
+            @PathVariable UUID id,
+            @Valid @RequestBody PlantillaConsentimientoRequest req) {
+        return repo.actualizarPlantillaConsentimiento(id, req);
+    }
+
+    @PatchMapping("/consentimientos/{id}/estado")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void cambiarEstadoPlantillaConsentimiento(@PathVariable UUID id,
+                                                     @RequestBody EstadoCatalogoRequest req) {
+        repo.cambiarEstadoPlantillaConsentimiento(id, req.activo());
+    }
 }

@@ -4,12 +4,15 @@ import {
   CheckCircle2,
   ClipboardList,
   CreditCard,
+  Download,
   FileImage,
+  FileSignature,
   HeartPulse,
   Pill,
   Printer,
   Stethoscope,
 } from 'lucide-react';
+import { api } from '../services/api';
 import type { Lang } from '../i18n/translations';
 import type { CatalogoCie10, CatalogoTipoArchivo, ExpedienteCompleto, RecetaMedica } from '../types/clinic';
 import { ClinicalImageGallery } from './ClinicalImageGallery';
@@ -24,6 +27,7 @@ interface Props {
   onStartConsultation: (initialStep?: number) => void;
   onGoToPreRegistro: () => void;
   onGoToPagos?: () => void;
+  onOpenConsentimiento?: () => void;
 }
 
 const currency = (n: number) =>
@@ -155,6 +159,7 @@ export function PatientSummarySection({
   onStartConsultation,
   onGoToPreRegistro,
   onGoToPagos,
+  onOpenConsentimiento,
 }: Props) {
   const isEs = lang === 'es';
   const resolveCie10Label = (code?: string | null) => {
@@ -187,6 +192,49 @@ export function PatientSummarySection({
 
   return (
     <div className="space-y-6">
+      {/* Documentos y Exportación PDF del Resumen */}
+      <div className="flex flex-wrap items-center justify-between gap-2 p-3.5 rounded-2xl bg-obsidian/90 border border-cyanBrand/30">
+        <span className="text-xs font-bold text-slate-200">
+          {isEs ? 'Exportar e Imprimir Documentos Clínicos (PDF)' : 'Export & Print Clinical Documents (PDF)'}
+        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenConsentimiento && (
+            <button
+              type="button"
+              onClick={onOpenConsentimiento}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigoBrand/25 hover:bg-indigoBrand/45 border border-indigoBrand/50 text-cyanBrand text-xs font-bold cursor-pointer"
+            >
+              <FileSignature className="w-3.5 h-3.5" />
+              <span>{isEs ? 'Consentimiento Informado' : 'Informed Consent'}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() =>
+              api
+                .descargarResumenPdf(paciente.id, paciente.numeroExpediente)
+                .catch((err) => onToast((err as Error).message, true))
+            }
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyanBrand/20 hover:bg-cyanBrand/35 border border-cyanBrand/45 text-cyanBrand text-xs font-bold cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>{isEs ? 'Descargar Resumen PDF' : 'Download Summary PDF'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              api
+                .imprimirResumenPdf(paciente.id)
+                .catch((err) => onToast((err as Error).message, true))
+            }
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold cursor-pointer"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            <span>{isEs ? 'Imprimir Resumen' : 'Print Summary'}</span>
+          </button>
+        </div>
+      </div>
+
       {/* Executive Patient KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         <div className="p-3.5 rounded-2xl bg-obsidian/90 border border-white/10">
@@ -363,7 +411,33 @@ export function PatientSummarySection({
                       </span>
                     )}
                   </div>
-                  <span className="text-[11px] font-mono text-slate-400">{formatDateTime(c.fechaConsulta)}</span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] font-mono text-slate-400">{formatDateTime(c.fechaConsulta)}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        api
+                          .descargarResumenPdf(paciente.id, paciente.numeroExpediente, c.id)
+                          .catch((err) => onToast((err as Error).message, true))
+                      }
+                      title={isEs ? 'Descargar resumen de consulta PDF' : 'Download visit PDF'}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-cyanBrand/15 hover:bg-cyanBrand/30 text-cyanBrand text-[10px] font-bold cursor-pointer"
+                    >
+                      <Download className="w-3 h-3" /> PDF
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        api
+                          .imprimirResumenPdf(paciente.id, c.id)
+                          .catch((err) => onToast((err as Error).message, true))
+                      }
+                      title={isEs ? 'Imprimir resumen de consulta' : 'Print visit PDF'}
+                      className="p-1 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                    >
+                      <Printer className="w-3 h-3" />
+                    </button>
+                  </div>
                 </div>
                 <p className="font-bold text-sm text-white">{c.diagnostico}</p>
                 {c.signosVitales && Object.keys(c.signosVitales).length > 0 && (
@@ -536,13 +610,29 @@ export function PatientSummarySection({
               <div key={rx.id} className="p-3.5 rounded-2xl bg-card border border-white/10 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono text-xs font-bold text-cyanBrand">{rx.folio}</span>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5">
                     <span className="text-[11px] text-slate-400">{formatDateTime(rx.fechaEmision)}</span>
                     <button
                       type="button"
-                      onClick={() => printReceta(rx, `${paciente.nombre} ${paciente.apellidos}`, paciente.numeroExpediente)}
-                      className="p-1.5 rounded-lg bg-white/10 hover:bg-cyanBrand/25 text-cyanBrand cursor-pointer"
-                      title={isEs ? 'Imprimir receta' : 'Print Rx'}
+                      onClick={() =>
+                        api
+                          .descargarRecetaPdf(rx.id, rx.folio)
+                          .catch((err) => onToast((err as Error).message, true))
+                      }
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-cyanBrand/20 hover:bg-cyanBrand/35 text-cyanBrand text-[11px] font-bold cursor-pointer"
+                      title={isEs ? 'Descargar receta PDF' : 'Download Rx PDF'}
+                    >
+                      <Download className="w-3 h-3" /> PDF
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        api
+                          .imprimirRecetaPdf(rx.id)
+                          .catch((err) => onToast((err as Error).message, true))
+                      }
+                      className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                      title={isEs ? 'Imprimir receta PDF' : 'Print Rx PDF'}
                     >
                       <Printer className="w-3.5 h-3.5" />
                     </button>
@@ -569,6 +659,75 @@ export function PatientSummarySection({
                     {rx.indicacionesGenerales}
                   </div>
                 )}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* 6b. Consentimientos Informados */}
+      <section className="p-5 rounded-2xl bg-obsidian/80 border border-white/10 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-display font-bold text-sm uppercase tracking-wider text-cyanBrand flex items-center gap-2">
+            <FileSignature className="w-4 h-4" />
+            {isEs
+              ? `Consentimientos Informados (${expediente.consentimientos?.length || 0})`
+              : `Informed Consents (${expediente.consentimientos?.length || 0})`}
+          </h3>
+          {onOpenConsentimiento && (
+            <button
+              type="button"
+              onClick={onOpenConsentimiento}
+              className="text-xs font-semibold text-cyanBrand hover:underline cursor-pointer"
+            >
+              {isEs ? '+ Nuevo consentimiento' : '+ New consent'}
+            </button>
+          )}
+        </div>
+        {!expediente.consentimientos || expediente.consentimientos.length === 0 ? (
+          <p className="text-xs text-slate-400">
+            {isEs ? 'Sin consentimientos informados emitidos.' : 'No informed consents issued.'}
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {expediente.consentimientos.map((ci) => (
+              <div key={ci.id} className="p-3.5 rounded-2xl bg-card border border-white/10 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-xs font-bold text-cyanBrand">{ci.folio}</span>
+                    <span className="px-2 py-0.5 rounded bg-white/10 text-[10px] font-bold uppercase text-slate-200">
+                      {ci.estado}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        api
+                          .descargarConsentimientoPdf(ci.id, ci.folio)
+                          .catch((err) => onToast((err as Error).message, true))
+                      }
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-cyanBrand/20 hover:bg-cyanBrand/35 text-cyanBrand text-[11px] font-bold cursor-pointer"
+                    >
+                      <Download className="w-3 h-3" /> PDF
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        api
+                          .imprimirConsentimientoPdf(ci.id)
+                          .catch((err) => onToast((err as Error).message, true))
+                      }
+                      className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                      title={isEs ? 'Imprimir consentimiento' : 'Print consent'}
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+                <p className="font-bold text-xs text-white">{ci.tituloDocumento}</p>
+                <p className="text-[11px] text-slate-300 line-clamp-2">{ci.tratamientoDescripcion}</p>
+                <p className="text-[10px] font-mono text-slate-400">{formatDateTime(ci.fechaEmision)}</p>
               </div>
             ))}
           </div>

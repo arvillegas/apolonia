@@ -5,6 +5,8 @@ import {
   Building2,
   ClipboardList,
   Edit3,
+  FileSignature,
+  FileText,
   FileType,
   ListChecks,
   Pill,
@@ -16,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../services/api';
+import { PlantillaRecetaEditor } from './PlantillaRecetaEditor';
 import { RequiredMark } from './RequiredMark';
 import type { Lang } from '../i18n/translations';
 import type {
@@ -25,6 +28,7 @@ import type {
   CatalogoClasificacionMedicamento,
   CatalogoConsultorio,
   CatalogoMedicamento,
+  CatalogoPlantillaConsentimiento,
   CatalogoProcedimiento,
   CatalogoRecomendacionPostop,
   CatalogoTipoArchivo,
@@ -42,7 +46,9 @@ type CatalogTab =
   | 'antecedentes_patologicos'
   | 'clasificacion_medicamentos'
   | 'procedimientos'
-  | 'cie10';
+  | 'cie10'
+  | 'consentimientos'
+  | 'plantilla_receta';
 
 interface Props {
   currentUser: UserProfile;
@@ -97,6 +103,7 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
   const [clasificacionMedicamentos, setClasificacionMedicamentos] = useState<CatalogoClasificacionMedicamento[]>([]);
   const [procedimientos, setProcedimientos] = useState<CatalogoProcedimiento[]>([]);
   const [cie10List, setCie10List] = useState<CatalogoCie10[]>([]);
+  const [plantillasConsentimiento, setPlantillasConsentimiento] = useState<CatalogoPlantillaConsentimiento[]>([]);
 
   // Form states — Tratamientos
   const [editTratId, setEditTratId] = useState<string | null>(null);
@@ -191,10 +198,25 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
     nombre: '',
   });
 
+  // Form states — Plantillas de Consentimiento Informado
+  const [editConsentId, setEditConsentId] = useState<string | null>(null);
+  const [consentForm, setConsentForm] = useState({
+    codigo: '',
+    nombre: '',
+    procedimientoRelacionado: '',
+    cuerpoPlantilla:
+      'Yo, {{PACIENTE_NOMBRE}} (Expediente {{PACIENTE_EXPEDIENTE}}, {{PACIENTE_EDAD}}), autorizo al/la {{DOCTOR_NOMBRE}} ({{DOCTOR_PROFESION}}, Céd. Prof. {{DOCTOR_CEDULA}}) en {{CLINICA_NOMBRE}} a realizar el tratamiento de: {{TRATAMIENTO}} en pieza(s) {{PIEZAS_FDI}}, bajo el diagnóstico: {{DIAGNOSTICO}}.\n\nHe informado mis antecedentes médicos y alergias ({{PACIENTE_ALERGIAS}}) y comprendo los riesgos, beneficios y alternativas descritos.',
+    riesgosDefault: '',
+    beneficiosDefault: '',
+    alternativasDefault: '',
+    cuidadosDefault: '',
+    requiereTestigos: true,
+  });
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [tr, co, me, ta, po, asg, pat, clm, prc, cie] = await Promise.all([
+      const [tr, co, me, ta, po, asg, pat, clm, prc, cie, con] = await Promise.all([
         api.getCatalogoTratamientos(true),
         api.getCatalogoConsultorios(true),
         api.getCatalogoMedicamentos(true),
@@ -205,6 +227,7 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
         api.getCatalogoClasificacionMedicamentos(true),
         api.getCatalogoProcedimientos(true),
         api.getCatalogoCie10(true),
+        api.getCatalogoPlantillasConsentimiento(true).catch(() => []),
       ]);
       setTratamientos(tr);
       setConsultorios(co);
@@ -216,6 +239,7 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
       setClasificacionMedicamentos(clm);
       setProcedimientos(prc);
       setCie10List(cie);
+      setPlantillasConsentimiento(con);
     } catch (err) {
       onToast((err as Error).message, true);
     } finally {
@@ -553,6 +577,51 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
     }
   }
 
+  // --- Handlers: Plantillas de Consentimiento Informado ---
+  function resetConsentForm() {
+    setEditConsentId(null);
+    setConsentForm({
+      codigo: '',
+      nombre: '',
+      procedimientoRelacionado: '',
+      cuerpoPlantilla:
+        'Yo, {{PACIENTE_NOMBRE}} (Expediente {{PACIENTE_EXPEDIENTE}}, {{PACIENTE_EDAD}}), autorizo al/la {{DOCTOR_NOMBRE}} ({{DOCTOR_PROFESION}}, Céd. Prof. {{DOCTOR_CEDULA}}) en {{CLINICA_NOMBRE}} a realizar el tratamiento de: {{TRATAMIENTO}} en pieza(s) {{PIEZAS_FDI}}, bajo el diagnóstico: {{DIAGNOSTICO}}.\n\nHe informado mis antecedentes médicos y alergias ({{PACIENTE_ALERGIAS}}) y comprendo los riesgos, beneficios y alternativas descritos.',
+      riesgosDefault: '',
+      beneficiosDefault: '',
+      alternativasDefault: '',
+      cuidadosDefault: '',
+      requiereTestigos: true,
+    });
+  }
+
+  async function submitPlantillaConsentimiento(e: FormEvent) {
+    e.preventDefault();
+    try {
+      const payload = {
+        codigo: consentForm.codigo.toUpperCase().trim(),
+        nombre: consentForm.nombre.trim(),
+        procedimientoRelacionado: consentForm.procedimientoRelacionado || null,
+        cuerpoPlantilla: consentForm.cuerpoPlantilla.trim(),
+        riesgosDefault: consentForm.riesgosDefault.trim(),
+        beneficiosDefault: consentForm.beneficiosDefault.trim() || null,
+        alternativasDefault: consentForm.alternativasDefault.trim() || null,
+        cuidadosDefault: consentForm.cuidadosDefault.trim() || null,
+        requiereTestigos: consentForm.requiereTestigos,
+      };
+      if (editConsentId) {
+        await api.actualizarPlantillaConsentimiento(editConsentId, payload);
+        resetConsentForm();
+        await syncAndNotify(isEs ? 'Plantilla de consentimiento actualizada.' : 'Consent template updated.');
+      } else {
+        await api.crearPlantillaConsentimiento(payload);
+        resetConsentForm();
+        await syncAndNotify(isEs ? 'Plantilla de consentimiento agregada.' : 'Consent template added.');
+      }
+    } catch (err) {
+      onToast((err as Error).message, true);
+    }
+  }
+
   const q = search.trim().toLowerCase();
   const qNorm = q.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
@@ -624,6 +693,13 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
       .toLowerCase();
     return x.codigo.toLowerCase().includes(qNorm) || codeNorm.includes(qNoDot) || nameNorm.includes(qNorm);
   });
+  const filteredConsent = plantillasConsentimiento.filter(
+    (x) =>
+      x.nombre.toLowerCase().includes(q) ||
+      x.codigo.toLowerCase().includes(q) ||
+      (x.procedimientoRelacionado || '').toLowerCase().includes(q) ||
+      x.riesgosDefault.toLowerCase().includes(q)
+  );
 
   return (
     <div className="space-y-6">
@@ -664,6 +740,8 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
               { key: 'clasificacion_medicamentos', label: isEs ? 'Clasif. Medicamentos' : 'Med. Classes', icon: Tags, count: clasificacionMedicamentos.length },
               { key: 'procedimientos', label: isEs ? 'Procedimientos' : 'Procedures', icon: ListChecks, count: procedimientos.length },
               { key: 'cie10', label: 'CIE-10', icon: BookOpenCheck, count: cie10List.length },
+              { key: 'consentimientos', label: isEs ? 'Consentimientos' : 'Consents', icon: FileSignature, count: plantillasConsentimiento.length },
+              { key: 'plantilla_receta', label: isEs ? 'Plantilla Receta' : 'Rx Template', icon: FileText, count: 1 },
             ] as const
           ).map(({ key, label, icon: Icon, count }) => (
             <button
@@ -2350,6 +2428,309 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
                   </div>
                 )}
               </div>
+            )}
+
+            {/* ============================================================= */}
+            {/* TAB 11: PLANTILLAS DE CONSENTIMIENTO INFORMADO                */}
+            {/* ============================================================= */}
+            {tab === 'consentimientos' && (
+              <div className="space-y-6">
+                {canEdit && (
+                  <form
+                    onSubmit={submitPlantillaConsentimiento}
+                    className="p-4 sm:p-5 rounded-2xl bg-obsidian/90 border border-white/15 space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-bold uppercase tracking-wider text-cyanBrand">
+                        {editConsentId
+                          ? isEs
+                            ? 'Editar Plantilla de Consentimiento Informado'
+                            : 'Edit Informed Consent Template'
+                          : isEs
+                            ? '+ Nueva Plantilla de Consentimiento Informado'
+                            : '+ New Informed Consent Template'}
+                      </p>
+                      {editConsentId && (
+                        <button
+                          type="button"
+                          onClick={resetConsentForm}
+                          className="text-xs text-slate-400 hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" /> {isEs ? 'Cancelar edición' : 'Cancel'}
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                      <div className="sm:col-span-3">
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          {isEs ? 'Código' : 'Code'}
+                          <RequiredMark />
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          maxLength={30}
+                          value={consentForm.codigo}
+                          onChange={(e) => setConsentForm({ ...consentForm, codigo: e.target.value })}
+                          placeholder="Ej. CONS-ORTO"
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm font-mono uppercase"
+                        />
+                      </div>
+                      <div className="sm:col-span-6">
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          {isEs ? 'Nombre / Tipo de consentimiento' : 'Consent name / type'}
+                          <RequiredMark />
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          maxLength={150}
+                          value={consentForm.nombre}
+                          onChange={(e) => setConsentForm({ ...consentForm, nombre: e.target.value })}
+                          placeholder="Ej. Consentimiento Informado para Ortodoncia"
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
+                      <div className="sm:col-span-3">
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          {isEs ? 'Procedimiento relacionado' : 'Related procedure'}
+                        </label>
+                        <select
+                          value={consentForm.procedimientoRelacionado}
+                          onChange={(e) =>
+                            setConsentForm({ ...consentForm, procedimientoRelacionado: e.target.value })
+                          }
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        >
+                          <option value="">{isEs ? 'General / Todos' : 'General / All'}</option>
+                          {activeProcedimientoNames.map((p) => (
+                            <option key={p} value={p}>
+                              {p}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                        <label className="block text-[11px] text-slate-400">
+                          {isEs ? 'Cuerpo de la plantilla (variables se autocompletan)' : 'Template body (auto-filled variables)'}
+                          <RequiredMark />
+                        </label>
+                        <span className="text-[10px] text-slate-400">
+                          {isEs ? 'Haz clic para insertar variable:' : 'Click to insert variable:'}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 mb-2">
+                        {[
+                          '{{PACIENTE_NOMBRE}}',
+                          '{{PACIENTE_EXPEDIENTE}}',
+                          '{{PACIENTE_EDAD}}',
+                          '{{PACIENTE_ALERGIAS}}',
+                          '{{DOCTOR_NOMBRE}}',
+                          '{{DOCTOR_PROFESION}}',
+                          '{{DOCTOR_CEDULA}}',
+                          '{{CLINICA_NOMBRE}}',
+                          '{{CLINICA_DOMICILIO}}',
+                          '{{DIAGNOSTICO}}',
+                          '{{TRATAMIENTO}}',
+                          '{{PIEZAS_FDI}}',
+                          '{{FECHA_ACTUAL}}',
+                        ].map((token) => (
+                          <button
+                            key={token}
+                            type="button"
+                            onClick={() =>
+                              setConsentForm((prev) => ({
+                                ...prev,
+                                cuerpoPlantilla: `${prev.cuerpoPlantilla}${prev.cuerpoPlantilla.endsWith(' ') ? '' : ' '}${token}`,
+                              }))
+                            }
+                            className="px-2 py-0.5 rounded-md bg-indigoBrand/25 hover:bg-indigoBrand/45 border border-indigoBrand/40 text-cyanBrand font-mono text-[10px] cursor-pointer"
+                          >
+                            {token}
+                          </button>
+                        ))}
+                      </div>
+                      <textarea
+                        rows={4}
+                        required
+                        value={consentForm.cuerpoPlantilla}
+                        onChange={(e) => setConsentForm({ ...consentForm, cuerpoPlantilla: e.target.value })}
+                        className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] text-rose-300 font-semibold mb-1">
+                          {isEs ? 'Riesgos y posibles complicaciones por defecto' : 'Default risks & complications'}
+                          <RequiredMark />
+                        </label>
+                        <textarea
+                          rows={3}
+                          required
+                          value={consentForm.riesgosDefault}
+                          onChange={(e) => setConsentForm({ ...consentForm, riesgosDefault: e.target.value })}
+                          placeholder="• Dolor o inflamación temporal..."
+                          className="w-full px-3 py-2 rounded-xl bg-card border border-rose-400/35 text-white text-xs sm:text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          {isEs ? 'Beneficios esperados (opcional)' : 'Expected benefits (optional)'}
+                        </label>
+                        <textarea
+                          rows={3}
+                          value={consentForm.beneficiosDefault}
+                          onChange={(e) => setConsentForm({ ...consentForm, beneficiosDefault: e.target.value })}
+                          placeholder="• Recuperación funcional y estética..."
+                          className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          {isEs ? 'Alternativas de tratamiento (opcional)' : 'Treatment alternatives (optional)'}
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={consentForm.alternativasDefault}
+                          onChange={(e) => setConsentForm({ ...consentForm, alternativasDefault: e.target.value })}
+                          className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          {isEs ? 'Cuidados e indicaciones (opcional)' : 'Care instructions (optional)'}
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={consentForm.cuidadosDefault}
+                          onChange={(e) => setConsentForm({ ...consentForm, cuidadosDefault: e.target.value })}
+                          className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                      <label className="inline-flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={consentForm.requiereTestigos}
+                          onChange={(e) => setConsentForm({ ...consentForm, requiereTestigos: e.target.checked })}
+                          className="accent-cyanBrand w-4 h-4"
+                        />
+                        <span>
+                          {isEs
+                            ? 'Incluir líneas de firma para 2 Testigos en el PDF'
+                            : 'Include 2 Witness signature lines in PDF'}
+                        </span>
+                      </label>
+                      <button
+                        type="submit"
+                        className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigoBrand to-cyanBrand text-white font-bold text-xs sm:text-sm cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" />
+                        {editConsentId ? (isEs ? 'Guardar cambios' : 'Save changes') : isEs ? 'Agregar plantilla' : 'Add template'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {filteredConsent.map((item) => (
+                    <div
+                      key={item.id}
+                      className={`p-4 rounded-2xl border flex items-start justify-between gap-3 ${
+                        item.activo ? 'bg-obsidian/80 border-white/10' : 'bg-obsidian/40 border-white/5 opacity-60'
+                      }`}
+                    >
+                      <div className="space-y-1.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="px-2 py-0.5 rounded-md bg-indigoBrand/30 text-cyanBrand font-mono text-xs font-bold">
+                            {item.codigo}
+                          </span>
+                          {item.procedimientoRelacionado && (
+                            <span className="px-2 py-0.5 rounded-md bg-cyanBrand/15 text-cyanBrand text-[10px] font-bold">
+                              {item.procedimientoRelacionado}
+                            </span>
+                          )}
+                          {item.requiereTestigos && (
+                            <span className="px-2 py-0.5 rounded-md bg-white/10 text-slate-300 text-[10px]">
+                              {isEs ? 'Con testigos' : 'With witnesses'}
+                            </span>
+                          )}
+                          {!item.activo && (
+                            <span className="px-2 py-0.5 rounded-md bg-rose-500/20 text-rose-200 text-[10px] font-bold">
+                              Inactivo
+                            </span>
+                          )}
+                        </div>
+                        <p className="font-bold text-sm text-white">{item.nombre}</p>
+                        <p className="text-[11px] text-rose-200/80 line-clamp-2 whitespace-pre-line">
+                          {item.riesgosDefault}
+                        </p>
+                      </div>
+                      {canEdit && (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditConsentId(item.id);
+                              setConsentForm({
+                                codigo: item.codigo,
+                                nombre: item.nombre,
+                                procedimientoRelacionado: item.procedimientoRelacionado || '',
+                                cuerpoPlantilla: item.cuerpoPlantilla,
+                                riesgosDefault: item.riesgosDefault,
+                                beneficiosDefault: item.beneficiosDefault || '',
+                                alternativasDefault: item.alternativasDefault || '',
+                                cuidadosDefault: item.cuidadosDefault || '',
+                                requiereTestigos: item.requiereTestigos,
+                              });
+                            }}
+                            className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              api
+                                .cambiarEstadoPlantillaConsentimiento(item.id, !item.activo)
+                                .then(() =>
+                                  syncAndNotify(
+                                    item.activo
+                                      ? 'Plantilla de consentimiento desactivada.'
+                                      : 'Plantilla de consentimiento activada.'
+                                  )
+                                )
+                                .catch((e) => onToast((e as Error).message, true))
+                            }
+                            className={`p-2 rounded-lg cursor-pointer ${
+                              item.activo
+                                ? 'bg-rose-500/15 hover:bg-rose-500/30 text-rose-200'
+                                : 'bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-200'
+                            }`}
+                          >
+                            <Power className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* PLANTILLA DE RECETA PDF */}
+            {tab === 'plantilla_receta' && (
+              <PlantillaRecetaEditor canEdit={canEdit} lang={lang} onToast={onToast} />
             )}
           </>
         )}

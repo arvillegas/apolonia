@@ -57,6 +57,15 @@ public class ClinicService {
         return repo.guardarConfiguracionClinica(req);
     }
 
+    public PlantillaRecetaConfigDto obtenerPlantillaRecetaConfig() {
+        return repo.obtenerPlantillaRecetaConfig();
+    }
+
+    @Transactional
+    public PlantillaRecetaConfigDto guardarPlantillaRecetaConfig(ActualizarPlantillaRecetaConfigRequest req) {
+        return repo.guardarPlantillaRecetaConfig(req);
+    }
+
     public List<CatalogoTratamientoDto> listarCatalogoTratamientos() {
         return repo.listarCatalogoTratamientos();
     }
@@ -94,7 +103,8 @@ public class ClinicService {
                 repo.listarRecetasPaciente(pacienteId),
                 repo.listarArchivosPaciente(pacienteId),
                 odontograma,
-                odontogramaHistorial
+                odontogramaHistorial,
+                repo.listarConsentimientosPaciente(pacienteId)
         );
     }
 
@@ -266,7 +276,7 @@ public class ClinicService {
     }
 
     @Transactional
-    public UUID crearReceta(UUID pacienteId, CrearRecetaRequest req) {
+    public RecetaCreadaDto crearReceta(UUID pacienteId, CrearRecetaRequest req) {
         validarPacienteExiste(pacienteId);
         String folioReceta = repo.siguienteFolio("recetas_medicas", "folio", "REC");
         UUID recetaId = repo.insertarReceta(folioReceta, pacienteId, req);
@@ -274,7 +284,7 @@ public class ClinicService {
         for (RecetaMedicamentoInput med : req.medicamentos()) {
             repo.insertarRecetaMedicamento(recetaId, med, orden++);
         }
-        return recetaId;
+        return new RecetaCreadaDto(recetaId, folioReceta);
     }
 
     @Transactional
@@ -327,6 +337,24 @@ public class ClinicService {
     public ArchivoClinicoDto obtenerArchivoParaDescarga(UUID archivoId) {
         return repo.obtenerArchivoPorId(archivoId)
                 .orElseThrow(() -> new NoSuchElementException("Archivo clínico no encontrado"));
+    }
+
+    @Transactional
+    public ConsentimientoInformadoDto crearConsentimiento(UUID pacienteId, CrearConsentimientoRequest req) {
+        validarPacienteExiste(pacienteId);
+        String folio = repo.siguienteFolio("consentimientos_informados", "folio", "CI");
+        UUID id = repo.insertarConsentimiento(folio, pacienteId, req);
+        return repo.obtenerConsentimientoPorId(id)
+                .orElseThrow(() -> new IllegalStateException("No se pudo recuperar el consentimiento recién creado"));
+    }
+
+    @Transactional
+    public void actualizarEstadoConsentimiento(UUID consentimientoId, String estado) {
+        String norm = estado != null ? estado.trim().toLowerCase() : "";
+        if (!List.of("emitido", "firmado", "anulado").contains(norm)) {
+            throw new IllegalArgumentException("Estado de consentimiento inválido (usa emitido, firmado o anulado).");
+        }
+        repo.actualizarEstadoConsentimiento(consentimientoId, norm);
     }
 
     private void validarPacienteExiste(UUID pacienteId) {

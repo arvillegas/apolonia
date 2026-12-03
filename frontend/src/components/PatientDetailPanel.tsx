@@ -2,11 +2,14 @@ import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ClipboardCheck,
+  Download,
+  FileSignature,
   Maximize2,
   Siren,
   Stethoscope,
   X,
 } from 'lucide-react';
+import { api } from '../services/api';
 import type { Lang } from '../i18n/translations';
 import type {
   CatalogoAntecedentePatologico,
@@ -15,6 +18,7 @@ import type {
   CatalogoClasificacionMedicamento,
   CatalogoConsultorio,
   CatalogoMedicamento,
+  CatalogoPlantillaConsentimiento,
   CatalogoProcedimiento,
   CatalogoRecomendacionPostop,
   CatalogoTipoArchivo,
@@ -24,6 +28,7 @@ import type {
   Personal,
   UserProfile,
 } from '../types/clinic';
+import { ConsentimientoModal } from './ConsentimientoModal';
 import { ConsultationFlow } from './ConsultationFlow';
 import { PreRegistroSection } from './PreRegistroSection';
 
@@ -42,6 +47,7 @@ interface Props {
   clasificacionMedicamentos: CatalogoClasificacionMedicamento[];
   procedimientos: CatalogoProcedimiento[];
   cie10: CatalogoCie10[];
+  plantillasConsentimiento: CatalogoPlantillaConsentimiento[];
   configClinica?: ConfiguracionClinica | null;
   currentUser: UserProfile;
   lang: Lang;
@@ -63,6 +69,7 @@ export function PatientDetailPanel({
   clasificacionMedicamentos,
   procedimientos,
   cie10,
+  plantillasConsentimiento,
   configClinica,
   currentUser,
   lang,
@@ -77,6 +84,7 @@ export function PatientDetailPanel({
   // Default to "preregistro" (Section 1: Datos del Paciente)
   const [mode, setMode] = useState<PatientMode>('preregistro');
   const [consultStartStep, setConsultStartStep] = useState<number>(defaultConsultStartStep);
+  const [consentModalOpen, setConsentModalOpen] = useState(false);
 
   // Reset to Datos del Paciente whenever a different patient is selected
   useEffect(() => {
@@ -164,15 +172,42 @@ export function PatientDetailPanel({
               ) : null}
             </p>
           </div>
-          <span className="text-xs text-slate-400">
-            {consultas.length === 0
-              ? isEs
-                ? 'Paciente sin consultas previas'
-                : 'No prior visits'
-              : isEs
-                ? `${consultas.length} consulta(s) registrada(s)`
-                : `${consultas.length} visit(s) recorded`}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setConsentModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigoBrand/25 hover:bg-indigoBrand/40 border border-indigoBrand/50 text-cyanBrand text-xs font-bold cursor-pointer"
+            >
+              <FileSignature className="w-3.5 h-3.5" />
+              <span>{isEs ? 'Consentimiento Informado' : 'Informed Consent'}</span>
+              {(expediente.consentimientos?.length || 0) > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-cyanBrand/20 text-[10px]">
+                  {expediente.consentimientos?.length}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                api
+                  .descargarResumenPdf(paciente.id, paciente.numeroExpediente)
+                  .catch((err) => onToast((err as Error).message, true))
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-slate-200 text-xs font-bold cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 text-cyanBrand" />
+              <span>{isEs ? 'Resumen PDF' : 'Summary PDF'}</span>
+            </button>
+            <span className="text-xs text-slate-400 ml-1">
+              {consultas.length === 0
+                ? isEs
+                  ? 'Paciente sin consultas previas'
+                  : 'No prior visits'
+                : isEs
+                  ? `${consultas.length} consulta(s) registrada(s)`
+                  : `${consultas.length} visit(s) recorded`}
+            </span>
+          </div>
         </div>
 
         {historialClinico?.alertaMedica && (
@@ -398,6 +433,7 @@ export function PatientDetailPanel({
                   antecedentesPatologicos={antecedentesPatologicos}
                   procedimientos={procedimientos}
                   cie10={cie10}
+                  plantillasConsentimiento={plantillasConsentimiento}
                   configClinica={configClinica}
                   currentUser={currentUser}
                   lang={lang}
@@ -420,6 +456,19 @@ export function PatientDetailPanel({
           </div>
         </div>
       )}
+
+      <ConsentimientoModal
+        open={consentModalOpen}
+        expediente={expediente}
+        plantillas={plantillasConsentimiento}
+        personal={personal}
+        configClinica={configClinica}
+        currentUser={currentUser}
+        lang={lang}
+        onClose={() => setConsentModalOpen(false)}
+        onRefresh={onRefresh}
+        onToast={onToast}
+      />
     </div>
   );
 }

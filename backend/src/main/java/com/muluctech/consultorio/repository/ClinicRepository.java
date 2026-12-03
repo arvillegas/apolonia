@@ -83,7 +83,30 @@ public class ClinicRepository {
                 .query(Boolean.class)
                 .single();
         if (!Boolean.TRUE.equals(exists)) {
-            return new ConfiguracionClinicaDto("Muluc Clinic EHR · Consultorio Dental", "", "");
+            return new ConfiguracionClinicaDto("Muluc Clinic EHR · Consultorio Dental", "", "", null);
+        }
+        Boolean hasLogoCol = jdbc.sql("""
+                SELECT EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = 'public'
+                      AND table_name = 'configuracion_clinica'
+                      AND column_name = 'logo_base64'
+                )
+                """).query(Boolean.class).single();
+        if (Boolean.TRUE.equals(hasLogoCol)) {
+            return jdbc.sql("""
+                    SELECT nombre_establecimiento, domicilio_completo, telefono_establecimiento, logo_base64
+                    FROM configuracion_clinica
+                    WHERE id = 1
+                    """)
+                    .query((rs, rowNum) -> new ConfiguracionClinicaDto(
+                            rs.getString("nombre_establecimiento"),
+                            rs.getString("domicilio_completo"),
+                            rs.getString("telefono_establecimiento"),
+                            rs.getString("logo_base64")
+                    ))
+                    .optional()
+                    .orElse(new ConfiguracionClinicaDto("Muluc Clinic EHR · Consultorio Dental", "", "", null));
         }
         return jdbc.sql("""
                 SELECT nombre_establecimiento, domicilio_completo, telefono_establecimiento
@@ -93,26 +116,176 @@ public class ClinicRepository {
                 .query((rs, rowNum) -> new ConfiguracionClinicaDto(
                         rs.getString("nombre_establecimiento"),
                         rs.getString("domicilio_completo"),
-                        rs.getString("telefono_establecimiento")
+                        rs.getString("telefono_establecimiento"),
+                        null
                 ))
                 .optional()
-                .orElse(new ConfiguracionClinicaDto("Muluc Clinic EHR · Consultorio Dental", "", ""));
+                .orElse(new ConfiguracionClinicaDto("Muluc Clinic EHR · Consultorio Dental", "", "", null));
     }
 
     public ConfiguracionClinicaDto guardarConfiguracionClinica(ActualizarConfiguracionClinicaRequest req) {
-        jdbc.sql("""
-                INSERT INTO configuracion_clinica (id, nombre_establecimiento, domicilio_completo, telefono_establecimiento)
-                VALUES (1, :nombre, :domicilio, :telefono)
-                ON CONFLICT (id) DO UPDATE SET
-                    nombre_establecimiento = EXCLUDED.nombre_establecimiento,
-                    domicilio_completo = EXCLUDED.domicilio_completo,
-                    telefono_establecimiento = EXCLUDED.telefono_establecimiento
-                """)
-                .param("nombre", req.nombreEstablecimiento().trim())
-                .param("domicilio", blankToNull(req.domicilioCompleto()))
-                .param("telefono", blankToNull(req.telefonoEstablecimiento()))
-                .update();
+        Boolean hasLogoCol = jdbc.sql("""
+                SELECT EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = 'public'
+                      AND table_name = 'configuracion_clinica'
+                      AND column_name = 'logo_base64'
+                )
+                """).query(Boolean.class).single();
+        if (Boolean.TRUE.equals(hasLogoCol)) {
+            jdbc.sql("""
+                    INSERT INTO configuracion_clinica (
+                        id, nombre_establecimiento, domicilio_completo, telefono_establecimiento, logo_base64
+                    )
+                    VALUES (1, :nombre, :domicilio, :telefono, :logoBase64)
+                    ON CONFLICT (id) DO UPDATE SET
+                        nombre_establecimiento = EXCLUDED.nombre_establecimiento,
+                        domicilio_completo = EXCLUDED.domicilio_completo,
+                        telefono_establecimiento = EXCLUDED.telefono_establecimiento,
+                        logo_base64 = EXCLUDED.logo_base64
+                    """)
+                    .param("nombre", req.nombreEstablecimiento().trim())
+                    .param("domicilio", blankToNull(req.domicilioCompleto()))
+                    .param("telefono", blankToNull(req.telefonoEstablecimiento()))
+                    .param("logoBase64", blankToNull(req.logoBase64()))
+                    .update();
+        } else {
+            jdbc.sql("""
+                    INSERT INTO configuracion_clinica (id, nombre_establecimiento, domicilio_completo, telefono_establecimiento)
+                    VALUES (1, :nombre, :domicilio, :telefono)
+                    ON CONFLICT (id) DO UPDATE SET
+                        nombre_establecimiento = EXCLUDED.nombre_establecimiento,
+                        domicilio_completo = EXCLUDED.domicilio_completo,
+                        telefono_establecimiento = EXCLUDED.telefono_establecimiento
+                    """)
+                    .param("nombre", req.nombreEstablecimiento().trim())
+                    .param("domicilio", blankToNull(req.domicilioCompleto()))
+                    .param("telefono", blankToNull(req.telefonoEstablecimiento()))
+                    .update();
+        }
         return obtenerConfiguracionClinica();
+    }
+
+    public PlantillaRecetaConfigDto obtenerPlantillaRecetaConfig() {
+        Boolean exists = jdbc.sql("SELECT to_regclass('public.configuracion_plantilla_receta') IS NOT NULL")
+                .query(Boolean.class)
+                .single();
+        if (!Boolean.TRUE.equals(exists)) {
+            return PlantillaRecetaConfigDto.defaults();
+        }
+        return jdbc.sql("""
+                SELECT color_primario, color_secundario, color_fondo_encabezado,
+                       titulo_documento, subtitulo_encabezado,
+                       mostrar_logo, posicion_logo, mostrar_domicilio, mostrar_telefono,
+                       mostrar_folio, mostrar_fecha,
+                       tamano_papel, orientacion, margen_mm,
+                       mostrar_institucion_cedula, mostrar_alergias, mostrar_diagnostico,
+                       mostrar_peso_edad, mostrar_vigencia,
+                       texto_legal, texto_pie_pagina, etiqueta_firma, accion_al_emitir
+                FROM configuracion_plantilla_receta
+                WHERE id = 1
+                """)
+                .query((rs, rowNum) -> new PlantillaRecetaConfigDto(
+                        rs.getString("color_primario"),
+                        rs.getString("color_secundario"),
+                        rs.getString("color_fondo_encabezado"),
+                        rs.getString("titulo_documento"),
+                        rs.getString("subtitulo_encabezado"),
+                        rs.getBoolean("mostrar_logo"),
+                        rs.getString("posicion_logo"),
+                        rs.getBoolean("mostrar_domicilio"),
+                        rs.getBoolean("mostrar_telefono"),
+                        rs.getBoolean("mostrar_folio"),
+                        rs.getBoolean("mostrar_fecha"),
+                        rs.getString("tamano_papel"),
+                        rs.getString("orientacion"),
+                        rs.getInt("margen_mm"),
+                        rs.getBoolean("mostrar_institucion_cedula"),
+                        rs.getBoolean("mostrar_alergias"),
+                        rs.getBoolean("mostrar_diagnostico"),
+                        rs.getBoolean("mostrar_peso_edad"),
+                        rs.getBoolean("mostrar_vigencia"),
+                        rs.getString("texto_legal"),
+                        rs.getString("texto_pie_pagina"),
+                        rs.getString("etiqueta_firma"),
+                        rs.getString("accion_al_emitir")
+                ))
+                .optional()
+                .orElseGet(PlantillaRecetaConfigDto::defaults);
+    }
+
+    public PlantillaRecetaConfigDto guardarPlantillaRecetaConfig(ActualizarPlantillaRecetaConfigRequest req) {
+        jdbc.sql("""
+                INSERT INTO configuracion_plantilla_receta (
+                    id, color_primario, color_secundario, color_fondo_encabezado,
+                    titulo_documento, subtitulo_encabezado,
+                    mostrar_logo, posicion_logo, mostrar_domicilio, mostrar_telefono,
+                    mostrar_folio, mostrar_fecha,
+                    tamano_papel, orientacion, margen_mm,
+                    mostrar_institucion_cedula, mostrar_alergias, mostrar_diagnostico,
+                    mostrar_peso_edad, mostrar_vigencia,
+                    texto_legal, texto_pie_pagina, etiqueta_firma, accion_al_emitir
+                )
+                VALUES (
+                    1, :colorPrimario, :colorSecundario, :colorFondoEncabezado,
+                    :tituloDocumento, :subtituloEncabezado,
+                    :mostrarLogo, :posicionLogo, :mostrarDomicilio, :mostrarTelefono,
+                    :mostrarFolio, :mostrarFecha,
+                    :tamanoPapel, :orientacion, :margenMm,
+                    :mostrarInstitucionCedula, :mostrarAlergias, :mostrarDiagnostico,
+                    :mostrarPesoEdad, :mostrarVigencia,
+                    :textoLegal, :textoPiePagina, :etiquetaFirma, :accionAlEmitir
+                )
+                ON CONFLICT (id) DO UPDATE SET
+                    color_primario = EXCLUDED.color_primario,
+                    color_secundario = EXCLUDED.color_secundario,
+                    color_fondo_encabezado = EXCLUDED.color_fondo_encabezado,
+                    titulo_documento = EXCLUDED.titulo_documento,
+                    subtitulo_encabezado = EXCLUDED.subtitulo_encabezado,
+                    mostrar_logo = EXCLUDED.mostrar_logo,
+                    posicion_logo = EXCLUDED.posicion_logo,
+                    mostrar_domicilio = EXCLUDED.mostrar_domicilio,
+                    mostrar_telefono = EXCLUDED.mostrar_telefono,
+                    mostrar_folio = EXCLUDED.mostrar_folio,
+                    mostrar_fecha = EXCLUDED.mostrar_fecha,
+                    tamano_papel = EXCLUDED.tamano_papel,
+                    orientacion = EXCLUDED.orientacion,
+                    margen_mm = EXCLUDED.margen_mm,
+                    mostrar_institucion_cedula = EXCLUDED.mostrar_institucion_cedula,
+                    mostrar_alergias = EXCLUDED.mostrar_alergias,
+                    mostrar_diagnostico = EXCLUDED.mostrar_diagnostico,
+                    mostrar_peso_edad = EXCLUDED.mostrar_peso_edad,
+                    mostrar_vigencia = EXCLUDED.mostrar_vigencia,
+                    texto_legal = EXCLUDED.texto_legal,
+                    texto_pie_pagina = EXCLUDED.texto_pie_pagina,
+                    etiqueta_firma = EXCLUDED.etiqueta_firma,
+                    accion_al_emitir = EXCLUDED.accion_al_emitir
+                """)
+                .param("colorPrimario", req.colorPrimario().trim())
+                .param("colorSecundario", req.colorSecundario().trim())
+                .param("colorFondoEncabezado", req.colorFondoEncabezado().trim())
+                .param("tituloDocumento", req.tituloDocumento().trim())
+                .param("subtituloEncabezado", blankToNull(req.subtituloEncabezado()))
+                .param("mostrarLogo", req.mostrarLogo())
+                .param("posicionLogo", req.posicionLogo())
+                .param("mostrarDomicilio", req.mostrarDomicilio())
+                .param("mostrarTelefono", req.mostrarTelefono())
+                .param("mostrarFolio", req.mostrarFolio())
+                .param("mostrarFecha", req.mostrarFecha())
+                .param("tamanoPapel", req.tamanoPapel())
+                .param("orientacion", req.orientacion())
+                .param("margenMm", req.margenMm())
+                .param("mostrarInstitucionCedula", req.mostrarInstitucionCedula())
+                .param("mostrarAlergias", req.mostrarAlergias())
+                .param("mostrarDiagnostico", req.mostrarDiagnostico())
+                .param("mostrarPesoEdad", req.mostrarPesoEdad())
+                .param("mostrarVigencia", req.mostrarVigencia())
+                .param("textoLegal", blankToNull(req.textoLegal()))
+                .param("textoPiePagina", blankToNull(req.textoPiePagina()))
+                .param("etiquetaFirma", req.etiquetaFirma().trim())
+                .param("accionAlEmitir", req.accionAlEmitir())
+                .update();
+        return obtenerPlantillaRecetaConfig();
     }
 
     public List<CatalogoTratamientoDto> listarCatalogoTratamientos() {
@@ -1519,6 +1692,179 @@ public class ClinicRepository {
                     .param("motivoConsulta", blankToNull(motivoConsulta))
                     .update();
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // Receta individual (para PDF) y Consentimientos Informados
+    // -------------------------------------------------------------------------
+    public Optional<RecetaMedicaDto> obtenerRecetaPorId(UUID recetaId) {
+        Optional<UUID> pacienteIdOpt = jdbc.sql("SELECT paciente_id FROM recetas_medicas WHERE id = :id")
+                .param("id", recetaId)
+                .query(UUID.class)
+                .optional();
+        if (pacienteIdOpt.isEmpty()) {
+            return Optional.empty();
+        }
+        return listarRecetasPaciente(pacienteIdOpt.get()).stream()
+                .filter(r -> recetaId.equals(r.id()))
+                .findFirst();
+    }
+
+    public List<ConsentimientoInformadoDto> listarConsentimientosPaciente(UUID pacienteId) {
+        Boolean exists = jdbc.sql("SELECT to_regclass('public.consentimientos_informados') IS NOT NULL")
+                .query(Boolean.class)
+                .single();
+        if (!Boolean.TRUE.equals(exists)) {
+            return List.of();
+        }
+        return jdbc.sql("""
+                SELECT
+                    id, folio, paciente_id, consulta_id, plantilla_id, odontologo_id,
+                    titulo_documento, procedimiento, diagnostico, tratamiento_descripcion,
+                    piezas_dentales, riesgos, beneficios, alternativas, cuidados,
+                    texto_final_resuelto, clinica_nombre, clinica_domicilio,
+                    doctor_nombre, doctor_profesion, doctor_cedula,
+                    paciente_nombre, paciente_edad, paciente_alergias,
+                    nombre_tutor_legal, parentesco_tutor, requiere_testigos,
+                    testigo_1_nombre, testigo_2_nombre, estado, fecha_emision
+                FROM consentimientos_informados
+                WHERE paciente_id = :pacienteId
+                ORDER BY fecha_emision DESC, creado_en DESC
+                """)
+                .param("pacienteId", pacienteId)
+                .query((rs, rowNum) -> mapConsentimiento(rs))
+                .list();
+    }
+
+    public Optional<ConsentimientoInformadoDto> obtenerConsentimientoPorId(UUID id) {
+        Boolean exists = jdbc.sql("SELECT to_regclass('public.consentimientos_informados') IS NOT NULL")
+                .query(Boolean.class)
+                .single();
+        if (!Boolean.TRUE.equals(exists)) {
+            return Optional.empty();
+        }
+        return jdbc.sql("""
+                SELECT
+                    id, folio, paciente_id, consulta_id, plantilla_id, odontologo_id,
+                    titulo_documento, procedimiento, diagnostico, tratamiento_descripcion,
+                    piezas_dentales, riesgos, beneficios, alternativas, cuidados,
+                    texto_final_resuelto, clinica_nombre, clinica_domicilio,
+                    doctor_nombre, doctor_profesion, doctor_cedula,
+                    paciente_nombre, paciente_edad, paciente_alergias,
+                    nombre_tutor_legal, parentesco_tutor, requiere_testigos,
+                    testigo_1_nombre, testigo_2_nombre, estado, fecha_emision
+                FROM consentimientos_informados
+                WHERE id = :id
+                """)
+                .param("id", id)
+                .query((rs, rowNum) -> mapConsentimiento(rs))
+                .optional();
+    }
+
+    public UUID insertarConsentimiento(String folio, UUID pacienteId, CrearConsentimientoRequest req) {
+        return jdbc.sql("""
+                INSERT INTO consentimientos_informados (
+                    folio, paciente_id, consulta_id, plantilla_id, odontologo_id,
+                    titulo_documento, procedimiento, diagnostico, tratamiento_descripcion,
+                    piezas_dentales, riesgos, beneficios, alternativas, cuidados,
+                    texto_final_resuelto, clinica_nombre, clinica_domicilio,
+                    doctor_nombre, doctor_profesion, doctor_cedula,
+                    paciente_nombre, paciente_edad, paciente_alergias,
+                    nombre_tutor_legal, parentesco_tutor, requiere_testigos,
+                    testigo_1_nombre, testigo_2_nombre
+                )
+                VALUES (
+                    :folio, :pacienteId, :consultaId, :plantillaId, :odontologoId,
+                    :tituloDocumento, :procedimiento, :diagnostico, :tratamientoDescripcion,
+                    :piezasDentales, :riesgos, :beneficios, :alternativas, :cuidados,
+                    :textoFinalResuelto, :clinicaNombre, :clinicaDomicilio,
+                    :doctorNombre, :doctorProfesion, :doctorCedula,
+                    :pacienteNombre, :pacienteEdad, :pacienteAlergias,
+                    :nombreTutorLegal, :parentescoTutor, :requiereTestigos,
+                    :testigo1Nombre, :testigo2Nombre
+                )
+                RETURNING id
+                """)
+                .param("folio", folio)
+                .param("pacienteId", pacienteId)
+                .param("consultaId", req.consultaId())
+                .param("plantillaId", req.plantillaId())
+                .param("odontologoId", req.odontologoId())
+                .param("tituloDocumento", req.tituloDocumento().trim())
+                .param("procedimiento", blankToNull(req.procedimiento()))
+                .param("diagnostico", blankToNull(req.diagnostico()))
+                .param("tratamientoDescripcion", req.tratamientoDescripcion().trim())
+                .param("piezasDentales", blankToNull(req.piezasDentales()))
+                .param("riesgos", req.riesgos().trim())
+                .param("beneficios", blankToNull(req.beneficios()))
+                .param("alternativas", blankToNull(req.alternativas()))
+                .param("cuidados", blankToNull(req.cuidados()))
+                .param("textoFinalResuelto", req.textoFinalResuelto().trim())
+                .param("clinicaNombre", blankToNull(req.clinicaNombre()))
+                .param("clinicaDomicilio", blankToNull(req.clinicaDomicilio()))
+                .param("doctorNombre", blankToNull(req.doctorNombre()))
+                .param("doctorProfesion", blankToNull(req.doctorProfesion()))
+                .param("doctorCedula", blankToNull(req.doctorCedula()))
+                .param("pacienteNombre", blankToNull(req.pacienteNombre()))
+                .param("pacienteEdad", blankToNull(req.pacienteEdad()))
+                .param("pacienteAlergias", blankToNull(req.pacienteAlergias()))
+                .param("nombreTutorLegal", blankToNull(req.nombreTutorLegal()))
+                .param("parentescoTutor", blankToNull(req.parentescoTutor()))
+                .param("requiereTestigos", req.requiereTestigos() == null || req.requiereTestigos())
+                .param("testigo1Nombre", blankToNull(req.testigo1Nombre()))
+                .param("testigo2Nombre", blankToNull(req.testigo2Nombre()))
+                .query(UUID.class)
+                .single();
+    }
+
+    public void actualizarEstadoConsentimiento(UUID id, String estado) {
+        int rows = jdbc.sql("""
+                UPDATE consentimientos_informados
+                SET estado = :estado
+                WHERE id = :id
+                """)
+                .param("id", id)
+                .param("estado", estado.trim().toLowerCase())
+                .update();
+        if (rows == 0) {
+            throw new NoSuchElementException("Consentimiento informado no encontrado");
+        }
+    }
+
+    private ConsentimientoInformadoDto mapConsentimiento(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return new ConsentimientoInformadoDto(
+                rs.getObject("id", UUID.class),
+                rs.getString("folio"),
+                rs.getObject("paciente_id", UUID.class),
+                rs.getObject("consulta_id", UUID.class),
+                rs.getObject("plantilla_id", UUID.class),
+                rs.getObject("odontologo_id", UUID.class),
+                rs.getString("titulo_documento"),
+                rs.getString("procedimiento"),
+                rs.getString("diagnostico"),
+                rs.getString("tratamiento_descripcion"),
+                rs.getString("piezas_dentales"),
+                rs.getString("riesgos"),
+                rs.getString("beneficios"),
+                rs.getString("alternativas"),
+                rs.getString("cuidados"),
+                rs.getString("texto_final_resuelto"),
+                rs.getString("clinica_nombre"),
+                rs.getString("clinica_domicilio"),
+                rs.getString("doctor_nombre"),
+                rs.getString("doctor_profesion"),
+                rs.getString("doctor_cedula"),
+                rs.getString("paciente_nombre"),
+                rs.getString("paciente_edad"),
+                rs.getString("paciente_alergias"),
+                rs.getString("nombre_tutor_legal"),
+                rs.getString("parentesco_tutor"),
+                rs.getBoolean("requiere_testigos"),
+                rs.getString("testigo_1_nombre"),
+                rs.getString("testigo_2_nombre"),
+                rs.getString("estado"),
+                rs.getObject("fecha_emision", OffsetDateTime.class)
+        );
     }
 
     // -------------------------------------------------------------------------
