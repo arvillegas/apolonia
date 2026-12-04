@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS configuracion_plantilla_receta (
     mostrar_vigencia            BOOLEAN NOT NULL DEFAULT TRUE,
     -- Textos legales, firma y pie de página
     texto_legal                 TEXT DEFAULT 'Este documento es personal e intransferible. No se automedique y respete las dosis, horarios y duración indicados por su odontólogo.',
-    texto_pie_pagina            VARCHAR(240) DEFAULT 'Muluc Clinic EHR · Conserve esta receta para su seguimiento clínico',
+    texto_pie_pagina            VARCHAR(240) DEFAULT 'Apolonia · Conserve esta receta para su seguimiento clínico',
     etiqueta_firma              VARCHAR(120) NOT NULL DEFAULT 'Firma del Médico Prescriptor',
     -- Acción automática al dar clic en Emitir Receta Médica
     accion_al_emitir            VARCHAR(24) NOT NULL DEFAULT 'ABRIR'

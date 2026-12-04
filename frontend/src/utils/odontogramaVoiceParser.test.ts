@@ -1,0 +1,194 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  detectWakeWordCommand,
+  isValidFdi,
+  parseOdontogramaVoiceTranscript,
+  resolveAnatomicalSurface,
+} from './odontogramaVoiceParser.ts';
+
+test('validates adult and primary FDI tooth codes and rejects invalid numbers', () => {
+  assert.equal(isValidFdi('11'), true);
+  assert.equal(isValidFdi('18'), true);
+  assert.equal(isValidFdi('48'), true);
+  assert.equal(isValidFdi('55'), true);
+  assert.equal(isValidFdi('85'), true);
+
+  assert.equal(isValidFdi('19'), false);
+  assert.equal(isValidFdi('29'), false);
+  assert.equal(isValidFdi('56'), false);
+  assert.equal(isValidFdi('99'), false);
+});
+
+test('maps anatomical surfaces accurately across all 4 quadrants', () => {
+  // Q1 (upper right)
+  assert.equal(resolveAnatomicalSurface('16', 'oclusal'), 'center');
+  assert.equal(resolveAnatomicalSurface('16', 'vestibular'), 'top');
+  assert.equal(resolveAnatomicalSurface('16', 'palatino'), 'bottom');
+  assert.equal(resolveAnatomicalSurface('16', 'mesial'), 'right');
+  assert.equal(resolveAnatomicalSurface('16', 'distal'), 'left');
+
+  // Q2 (upper left)
+  assert.equal(resolveAnatomicalSurface('26', 'vestibular'), 'top');
+  assert.equal(resolveAnatomicalSurface('26', 'palatino'), 'bottom');
+  assert.equal(resolveAnatomicalSurface('26', 'mesial'), 'left');
+  assert.equal(resolveAnatomicalSurface('26', 'distal'), 'right');
+
+  // Q3 (lower left)
+  assert.equal(resolveAnatomicalSurface('36', 'vestibular'), 'bottom');
+  assert.equal(resolveAnatomicalSurface('36', 'lingual'), 'top');
+  assert.equal(resolveAnatomicalSurface('36', 'mesial'), 'left');
+  assert.equal(resolveAnatomicalSurface('36', 'distal'), 'right');
+
+  // Q4 (lower right)
+  assert.equal(resolveAnatomicalSurface('46', 'vestibular'), 'bottom');
+  assert.equal(resolveAnatomicalSurface('46', 'lingual'), 'top');
+  assert.equal(resolveAnatomicalSurface('46', 'mesial'), 'right');
+  assert.equal(resolveAnatomicalSurface('46', 'distal'), 'left');
+});
+
+test('paints default center (Oclusal/Incisal) when no surface is dictated', () => {
+  const res = parseOdontogramaVoiceTranscript('Pieza 16 caries', 'obturacion');
+  assert.equal(res.actions.length, 1);
+  assert.deepEqual(res.actions[0], {
+    type: 'PAINT_SURFACE',
+    fdi: '16',
+    tool: 'caries',
+    surfaces: ['center'],
+    surfaceLabelsEs: ['Oclusal'],
+    surfaceLabelsEn: ['Occlusal'],
+  });
+});
+
+test('paints Incisal label on anterior teeth by default', () => {
+  const res = parseOdontogramaVoiceTranscript('Diente 11 fractura', 'caries');
+  assert.equal(res.actions.length, 1);
+  assert.equal(res.actions[0].type, 'PAINT_SURFACE');
+  if (res.actions[0].type === 'PAINT_SURFACE') {
+    assert.deepEqual(res.actions[0].surfaces, ['center']);
+    assert.deepEqual(res.actions[0].surfaceLabelsEs, ['Incisal']);
+  }
+});
+
+test('parses explicit multiple surfaces and MOD abbreviations', () => {
+  const res = parseOdontogramaVoiceTranscript('Pieza 26 resina en mesial y oclusal', 'caries');
+  assert.equal(res.actions.length, 1);
+  assert.equal(res.actions[0].type, 'PAINT_SURFACE');
+  if (res.actions[0].type === 'PAINT_SURFACE') {
+    assert.equal(res.actions[0].fdi, '26');
+    assert.equal(res.actions[0].tool, 'obturacion');
+    assert.deepEqual(res.actions[0].surfaces.sort(), ['center', 'left']);
+  }
+
+  const modRes = parseOdontogramaVoiceTranscript('Pieza 14 caries MOD', 'caries');
+  assert.equal(modRes.actions.length, 1);
+  if (modRes.actions[0].type === 'PAINT_SURFACE') {
+    assert.deepEqual(modRes.actions[0].surfaces.sort(), ['center', 'left', 'right']);
+  }
+
+  const allRes = parseOdontogramaVoiceTranscript('Pieza 46 caries todas las caras', 'caries');
+  assert.equal(allRes.actions.length, 1);
+  if (allRes.actions[0].type === 'PAINT_SURFACE') {
+    assert.equal(allRes.actions[0].surfaces.length, 5);
+  }
+});
+
+test('parses spoken Spanish numbers and digit pairs', () => {
+  const r1 = parseOdontogramaVoiceTranscript('Pieza dieciséis caries oclusal', 'caries');
+  assert.equal(r1.actions.length, 1);
+  assert.equal(r1.actions[0].type === 'PAINT_SURFACE' ? r1.actions[0].fdi : '', '16');
+
+  const r2 = parseOdontogramaVoiceTranscript('Muela cuatro ocho extracción indicada', 'caries');
+  assert.equal(r2.actions.length, 1);
+  assert.deepEqual(r2.actions[0], {
+    type: 'SET_TOOTH_STATE',
+    fdi: '48',
+    tool: 'extraccion_indicada',
+  });
+
+  const r3 = parseOdontogramaVoiceTranscript('Pieza treinta y seis conducto', 'caries');
+  assert.equal(r3.actions.length, 1);
+  assert.deepEqual(r3.actions[0], {
+    type: 'SET_TOOTH_STATE',
+    fdi: '36',
+    tool: 'endodoncia',
+  });
+
+  const r4 = parseOdontogramaVoiceTranscript('Pieza cincuenta y cinco sellante', 'caries');
+  assert.equal(r4.actions.length, 1);
+  assert.equal(r4.actions[0].type === 'PAINT_SURFACE' ? r4.actions[0].fdi : '', '55');
+});
+
+test('parses all whole-tooth tools and synonyms', () => {
+  const cases: Array<[string, string, string]> = [
+    ['Pieza 11 corona', '11', 'corona'],
+    ['Pieza 36 endodoncia', '36', 'endodoncia'],
+    ['Pieza 48 exodoncia', '48', 'extraccion_indicada'],
+    ['Pieza 38 ausente', '38', 'ausente'],
+    ['Pieza 24 implante', '24', 'implante'],
+    ['Pieza 25 puente', '25', 'protesis'],
+  ];
+  for (const [phrase, fdi, expectedTool] of cases) {
+    const res = parseOdontogramaVoiceTranscript(phrase, 'caries');
+    assert.deepEqual(res.actions, [{ type: 'SET_TOOTH_STATE', fdi, tool: expectedTool }]);
+  }
+});
+
+test('supports continuous dictation using current active tool and multi-command phrases', () => {
+  const toolOnly = parseOdontogramaVoiceTranscript('Herramienta sellante', 'caries');
+  assert.deepEqual(toolOnly.actions, [{ type: 'SET_ACTIVE_TOOL', tool: 'sellante' }]);
+
+  const toothOnly = parseOdontogramaVoiceTranscript('Pieza 26', 'sellante');
+  assert.equal(toothOnly.actions.length, 1);
+  assert.equal(toothOnly.actions[0].type === 'PAINT_SURFACE' ? toothOnly.actions[0].tool : '', 'sellante');
+
+  const multi = parseOdontogramaVoiceTranscript(
+    'Pieza 16 caries en mesial y oclusal y pieza 36 endodoncia',
+    'caries'
+  );
+  assert.equal(multi.actions.length, 2);
+  assert.equal(multi.actions[0].type, 'PAINT_SURFACE');
+  assert.equal(multi.actions[1].type, 'SET_TOOTH_STATE');
+  if (multi.actions[1].type === 'SET_TOOTH_STATE') {
+    assert.equal(multi.actions[1].fdi, '36');
+    assert.equal(multi.actions[1].tool, 'endodoncia');
+  }
+});
+
+test('parses clear, notes, dentition switch, undo, save, pause, and flags invalid FDI', () => {
+  assert.deepEqual(parseOdontogramaVoiceTranscript('Limpiar pieza 16', 'caries').actions, [
+    { type: 'CLEAR_TOOTH', fdi: '16' },
+  ]);
+  assert.deepEqual(parseOdontogramaVoiceTranscript('Nota en pieza 26 dolor a la percusión', 'caries').actions, [
+    { type: 'ADD_NOTE', fdi: '26', note: 'dolor a la percusión' },
+  ]);
+  assert.deepEqual(parseOdontogramaVoiceTranscript('Cambiar a dentición infantil', 'caries').actions, [
+    { type: 'SET_DENTITION', denticion: 'infantil' },
+  ]);
+  assert.deepEqual(parseOdontogramaVoiceTranscript('Deshacer', 'caries').actions, [{ type: 'UNDO' }]);
+  assert.deepEqual(parseOdontogramaVoiceTranscript('Guardar odontograma', 'caries').actions, [{ type: 'SAVE' }]);
+  assert.deepEqual(parseOdontogramaVoiceTranscript('Pausar agente', 'caries').actions, [{ type: 'PAUSE' }]);
+
+  const invalid = parseOdontogramaVoiceTranscript('Pieza 19 caries', 'caries');
+  assert.equal(invalid.actions.length, 0);
+  assert.deepEqual(invalid.ignoredNumbers, ['19']);
+});
+
+test('detects Apolonia activar / desactivar wake words including phonetic variants and remainder', () => {
+  assert.deepEqual(detectWakeWordCommand('Apolonia activar'), { kind: 'ACTIVATE', remainder: '' });
+  assert.deepEqual(detectWakeWordCommand('Polonia activar'), { kind: 'ACTIVATE', remainder: '' });
+  assert.deepEqual(detectWakeWordCommand('Activar Apolonia'), { kind: 'ACTIVATE', remainder: '' });
+  assert.deepEqual(detectWakeWordCommand('Apolonia activar, pieza 16 caries'), {
+    kind: 'ACTIVATE',
+    remainder: 'pieza 16 caries',
+  });
+
+  assert.deepEqual(detectWakeWordCommand('Apolonia desactivar'), { kind: 'DEACTIVATE' });
+  assert.deepEqual(detectWakeWordCommand('Desactivar Apolonia'), { kind: 'DEACTIVATE' });
+  assert.deepEqual(detectWakeWordCommand('Apolonia pausar'), { kind: 'DEACTIVATE' });
+  assert.deepEqual(detectWakeWordCommand('Apolonia deactivate'), { kind: 'DEACTIVATE' });
+
+  // Normal clinical conversation should NOT trigger wake/sleep
+  assert.equal(detectWakeWordCommand('Abre la boca por favor'), null);
+  assert.equal(detectWakeWordCommand('Pieza 16 caries'), null);
+});

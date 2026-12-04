@@ -733,3 +733,128 @@ export interface ExpedienteCompleto {
   odontogramaHistorial?: OdontogramaHistorialItem[];
   consentimientos?: ConsentimientoInformado[];
 }
+
+// =============================================================================
+// Reportes y Estadísticas
+// =============================================================================
+export interface ReporteFiltros {
+  desde?: string;
+  hasta?: string;
+  odontologoId?: string;
+  sexo?: string;
+}
+
+export interface LabelCountItem {
+  codigo?: string | null;
+  label: string;
+  count: number;
+  monto: number;
+}
+
+export interface SerieMensualItem {
+  periodo: string;
+  valor1: number;
+  valor2: number;
+  monto: number;
+}
+
+export interface GrupoEtarioSexoItem {
+  rangoEdad: string;
+  femenino: number;
+  masculino: number;
+  otro: number;
+}
+
+export interface DeudorResumenItem {
+  pacienteId: string;
+  numeroExpediente: string;
+  pacienteNombre: string;
+  telefono: string;
+  presupuestado: number;
+  pagado: number;
+  saldoPendiente: number;
+}
+
+export interface AtencionReporte {
+  totalConsultas: number;
+  totalCitas: number;
+  citasCompletadas: number;
+  citasCanceladas: number;
+  citasNoAsistio: number;
+  pacientesUnicosAtendidos: number;
+  citasPrimeraVez: number;
+  citasSubsecuentes: number;
+  tasaAsistenciaPct: number;
+  tasaInasistenciaPct: number;
+  tendenciaMensual: SerieMensualItem[];
+  citasPorEstado: LabelCountItem[];
+  consultasPorOdontologo: LabelCountItem[];
+  citasPorConsultorio: LabelCountItem[];
+  citasPorOrigen: LabelCountItem[];
+}
+
+export interface EpidemiologiaReporte {
+  totalConsultasConCie10: number;
+  totalOdontogramasEvaluados: number;
+  totalHallazgosOdontograma: number;
+  promedioHallazgosPorPaciente: number;
+  pacientesConCariesPct: number;
+  casosUrgencia: number;
+  topDiagnosticosCie10: LabelCountItem[];
+  hallazgosPorTipo: LabelCountItem[];
+  topPiezasFdiAfectadas: LabelCountItem[];
+}
+
+export interface DemografiaRiesgoReporte {
+  totalPacientesActivos: number;
+  pacientesNuevosPeriodo: number;
+  edadPromedio: number;
+  pacientesConComorbilidadPct: number;
+  pacientesConAlergiasPct: number;
+  distribucionEdadSexo: GrupoEtarioSexoItem[];
+  prevalenciaPatologias: LabelCountItem[];
+  topAlergias: LabelCountItem[];
+  distribucionAseguradoras: LabelCountItem[];
+}
+
+export interface FinanzasReporte {
+  totalCobradoPeriodo: number;
+  totalPresupuestadoPeriodo: number;
+  saldoPendienteTotal: number;
+  ticketPromedioPago: number;
+  totalPagosPeriodo: number;
+  presupuestosEmitidos: number;
+  presupuestosAprobados: number;
+  tasaAceptacionPct: number;
+  ingresosMensuales: SerieMensualItem[];
+  ingresosPorMetodoPago: LabelCountItem[];
+  ingresosPorOdontologo: LabelCountItem[];
+  carteraPendiente: DeudorResumenItem[];
+}
+
+export interface TratamientosReporte {
+  totalItemsPlaneados: number;
+  itemsCompletados: number;
+  itemsPendientes: number;
+  itemsEnProgreso: number;
+  tasaCompletadoPct: number;
+  montoTotalPlaneado?: number | null;
+  incluyeMontos: boolean;
+  topTratamientos: LabelCountItem[];
+  porCategoriaProcedimiento: LabelCountItem[];
+  porEstadoItem: LabelCountItem[];
+}
+
+export interface FarmacoLegalReporte {
+  totalRecetas: number;
+  totalMedicamentosPrescritos: number;
+  totalConsentimientos: number;
+  consentimientosFirmados: number;
+  consentimientosEmitidos: number;
+  consentimientosAnulados: number;
+  tasaFirmaPct: number;
+  topMedicamentos: LabelCountItem[];
+  recetasPorVia: LabelCountItem[];
+  consentimientosPorEstado: LabelCountItem[];
+  consentimientosPorProcedimiento: LabelCountItem[];
+}

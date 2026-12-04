@@ -82,7 +82,7 @@ export function printReceta(rx: RecetaMedica, pacienteNombre: string, expediente
     <html lang="es">
     <head>
       <meta charset="UTF-8" />
-      <title>Receta ${esc(rx.folio)} — Muluc Clinic EHR</title>
+      <title>Receta ${esc(rx.folio)} — Apolonia</title>
       <style>
         body { font-family: 'Segoe UI', Arial, sans-serif; color: #0f172a; padding: 28px; max-width: 760px; margin: 0 auto; font-size: 13px; }
         .head { display:flex; justify-content:space-between; border-bottom: 2px solid #0284c7; padding-bottom: 12px; margin-bottom: 16px; }
@@ -96,7 +96,7 @@ export function printReceta(rx: RecetaMedica, pacienteNombre: string, expediente
     <body>
       <div class="head">
         <div>
-          <h2 style="margin:0;color:#0f172a">Muluc Clinic EHR</h2>
+          <h2 style="margin:0;color:#0f172a">Apolonia</h2>
           <p style="margin:2px 0 0;font-size:12px;color:#475569">Receta Médica Odontológica</p>
         </div>
         <div style="text-align:right">

@@ -1,0 +1,372 @@
+import { useState, type FormEvent } from 'react';
+import {
+  HelpCircle,
+  Keyboard,
+  Mic,
+  MicOff,
+  Send,
+  Sparkles,
+  Undo2,
+  Volume2,
+  VolumeX,
+  Zap,
+} from 'lucide-react';
+import type { Lang } from '../i18n/translations';
+import type { MicPermissionState, VoiceAgentStatus } from '../hooks/useOdontogramaVoiceAgent';
+
+export interface VoiceCommandLogEntry {
+  id: string;
+  label: string;
+  color: string;
+  timestamp: string;
+}
+
+interface Props {
+  lang: Lang;
+  supported: boolean;
+  status: VoiceAgentStatus;
+  isListening: boolean;
+  isStandby: boolean;
+  isMicOpen: boolean;
+  permissionState: MicPermissionState;
+  interimTranscript: string;
+  lastFinalTranscript: string;
+  errorMessage: string | null;
+  autoStart: boolean;
+  voiceFeedback: boolean;
+  undoCount: number;
+  recentLogs: VoiceCommandLogEntry[];
+  onToggleListening: () => void;
+  onTurnOffMic: () => void;
+  onToggleAutoStart: (v: boolean) => void;
+  onToggleVoiceFeedback: (v: boolean) => void;
+  onUndo: () => void;
+  onManualCommand: (text: string) => void;
+}
+
+export function OdontogramaVoiceBar({
+  lang,
+  supported,
+  status,
+  isListening,
+  isStandby,
+  isMicOpen,
+  permissionState,
+  interimTranscript,
+  lastFinalTranscript,
+  errorMessage,
+  autoStart,
+  voiceFeedback,
+  undoCount,
+  recentLogs,
+  onToggleListening,
+  onTurnOffMic,
+  onToggleAutoStart,
+  onToggleVoiceFeedback,
+  onUndo,
+  onManualCommand,
+}: Props) {
+  const isEs = lang === 'es';
+  const [showGuide, setShowGuide] = useState(false);
+  const [showTextInput, setShowTextInput] = useState(!supported);
+  const [textCmd, setTextCmd] = useState('');
+
+  function handleTextSubmit(e: FormEvent) {
+    e.preventDefault();
+    const cleaned = textCmd.trim();
+    if (!cleaned) return;
+    onManualCommand(cleaned);
+    setTextCmd('');
+  }
+
+  return (
+    <div
+      className={`p-3.5 rounded-2xl border transition-all space-y-2.5 ${
+        isListening
+          ? 'bg-emerald-500/10 border-emerald-400/50 shadow-[0_0_24px_rgba(16,185,129,0.14)]'
+          : isStandby
+            ? 'bg-cyanBrand/5 border-cyanBrand/40'
+            : status === 'error'
+              ? 'bg-rose-500/10 border-rose-400/40'
+              : 'bg-obsidian/90 border-cyanBrand/30'
+      }`}
+    >
+      {/* Top Row: Main Mic Button + Status + Controls */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            disabled={!supported}
+            onClick={onToggleListening}
+            title={
+              isEs
+                ? 'Activar o desactivar agente de voz (Alt+V · o di "Apolonia activar" / "Apolonia desactivar")'
+                : 'Toggle voice agent (Alt+V · or say "Apolonia activate" / "Apolonia deactivate")'
+            }
+            className={`relative inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all shrink-0 ${
+              !supported
+                ? 'bg-white/5 border border-white/10 text-slate-500 cursor-not-allowed'
+                : isListening
+                  ? 'bg-emerald-500 hover:bg-emerald-400 text-obsidian cursor-pointer shadow-lg'
+                  : 'bg-cyanBrand hover:bg-sky-300 text-obsidian cursor-pointer shadow-cyan-glow'
+            }`}
+          >
+            {isListening && (
+              <span className="absolute -top-1 -right-1 flex h-3 w-3">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-300 opacity-80" />
+                <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-200" />
+              </span>
+            )}
+            {isStandby && (
+              <span className="absolute -top-1 -right-1 flex h-2.5 w-2.5">
+                <span className="animate-pulse relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-300" />
+              </span>
+            )}
+            {isListening ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4" />}
+            <span>
+              {!supported
+                ? isEs
+                  ? 'Voz no soportada'
+                  : 'Voice unsupported'
+                : status === 'speaking'
+                  ? isEs
+                    ? 'Confirmando...'
+                    : 'Confirming...'
+                  : isListening
+                    ? isEs
+                      ? 'Agente Activo'
+                      : 'Agent Active'
+                    : isEs
+                      ? 'Activar Agente de Voz'
+                      : 'Start Voice Agent'}
+            </span>
+            {supported && <span className="hidden sm:inline opacity-70 font-mono text-[10px]">Alt+V</span>}
+          </button>
+
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold text-white">
+              <Sparkles className="w-3.5 h-3.5 text-cyanBrand shrink-0" />
+              <span className="truncate">
+                {isEs ? 'Agente de Voz Apolonia (FDI)' : 'Apolonia Voice Agent (FDI)'}
+              </span>
+              {isStandby && (
+                <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold shrink-0">
+                  {isEs ? 'En espera' : 'Standby'}
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-slate-300 truncate">
+              {errorMessage ? (
+                <span className="text-rose-300 font-semibold">{errorMessage}</span>
+              ) : !supported ? (
+                isEs
+                  ? 'Usa Chrome o Edge para dictado por voz, o escribe comandos aquí.'
+                  : 'Use Chrome/Edge for voice dictation, or type commands below.'
+              ) : interimTranscript ? (
+                <span className="text-emerald-300 italic">“{interimTranscript}”</span>
+              ) : isListening ? (
+                isEs
+                  ? 'Dicta pieza y herramienta · Di “Apolonia desactivar” para poner en espera.'
+                  : 'Dictate tooth & tool · Say “Apolonia deactivate” to return to standby.'
+              ) : isStandby ? (
+                isEs
+                  ? 'Di “Apolonia activar” para empezar a dictar (o haz clic en el botón).'
+                  : 'Say “Apolonia activate” to start dictating (or click the button).'
+              ) : permissionState === 'prompt' ? (
+                isEs
+                  ? 'Haz clic una vez para autorizar el micrófono; luego responde a “Apolonia activar”.'
+                  : 'Click once to grant mic permission; then say “Apolonia activate”.'
+              ) : lastFinalTranscript ? (
+                <span>
+                  {isEs ? 'Último dictado:' : 'Last heard:'}{' '}
+                  <span className="text-cyanBrand">“{lastFinalTranscript}”</span>
+                </span>
+              ) : (
+                isEs
+                  ? 'Micrófono apagado · Haz clic o presiona Alt+V para iniciar.'
+                  : 'Microphone off · Click or press Alt+V to start.'
+              )}
+            </p>
+          </div>
+        </div>
+
+        {/* Right Controls */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {supported && isMicOpen && (
+            <button
+              type="button"
+              onClick={onTurnOffMic}
+              title={isEs ? 'Apagar micrófono completamente' : 'Turn off microphone completely'}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border bg-rose-500/10 hover:bg-rose-500/20 border-rose-400/35 text-rose-200 cursor-pointer transition-all"
+            >
+              <MicOff className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline">{isEs ? 'Apagar mic' : 'Mic off'}</span>
+            </button>
+          )}
+          {supported && (
+            <>
+              <button
+                type="button"
+                onClick={() => onToggleVoiceFeedback(!voiceFeedback)}
+                title={
+                  isEs
+                    ? 'Activar o silenciar confirmación hablada'
+                    : 'Mute or unmute spoken confirmation'
+                }
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border cursor-pointer transition-all ${
+                  voiceFeedback
+                    ? 'bg-cyanBrand/15 border-cyanBrand/45 text-cyanBrand'
+                    : 'bg-white/5 border-white/10 text-slate-400 hover:text-white'
+                }`}
+              >
+                {voiceFeedback ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+                <span className="hidden md:inline">{voiceFeedback ? (isEs ? 'Voz ON' : 'Voice ON') : (isEs ? 'Silencio' : 'Muted')}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onToggleAutoStart(!autoStart)}
+                title={
+                  isEs
+                    ? 'Activar escucha automáticamente al abrir el odontograma'
+                    : 'Auto-start listening when opening odontogram'
+                }
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border cursor-pointer transition-all ${
+                  autoStart
+                    ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-300'
+                    : 'bg-white/5 border-white/10 text-slate-400 hover:text-white'
+                }`}
+              >
+                <Zap className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">{isEs ? 'Auto' : 'Auto'}</span>
+              </button>
+            </>
+          )}
+
+          <button
+            type="button"
+            disabled={undoCount === 0}
+            onClick={onUndo}
+            title={isEs ? 'Deshacer último cambio (o dicta "deshacer")' : 'Undo last change'}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border bg-white/5 hover:bg-white/15 border-white/15 text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+            <span>{isEs ? 'Deshacer' : 'Undo'}</span>
+            {undoCount > 0 && (
+              <span className="px-1.5 py-0.2 rounded bg-white/10 text-[10px] font-mono">{undoCount}</span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowTextInput((v) => !v)}
+            title={isEs ? 'Escribir comando rápido (sin micrófono)' : 'Type quick command'}
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border cursor-pointer ${
+              showTextInput
+                ? 'bg-cyanBrand/15 border-cyanBrand/45 text-cyanBrand'
+                : 'bg-white/5 border-white/10 text-slate-300 hover:text-white'
+            }`}
+          >
+            <Keyboard className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowGuide((v) => !v)}
+            title={isEs ? 'Ver guía de comandos de voz' : 'Show voice command guide'}
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border cursor-pointer ${
+              showGuide
+                ? 'bg-cyanBrand/15 border-cyanBrand/45 text-cyanBrand'
+                : 'bg-white/5 border-white/10 text-slate-300 hover:text-white'
+            }`}
+          >
+            <HelpCircle className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{isEs ? 'Guía' : 'Guide'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Recent executed voice commands */}
+      {recentLogs.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-white/10">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">
+            {isEs ? 'Aplicados:' : 'Applied:'}
+          </span>
+          {recentLogs.map((entry) => (
+            <span
+              key={entry.id}
+              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-card border border-white/10 text-[11px] text-slate-200"
+            >
+              <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: entry.color }} />
+              <span className="font-semibold">{entry.label}</span>
+              <span className="text-[9px] text-slate-500 font-mono">{entry.timestamp}</span>
+            </span>
+          ))}
+        </div>
+      )}
+
+      {/* Optional text command bar (fallback or quick testing) */}
+      {showTextInput && (
+        <form onSubmit={handleTextSubmit} className="flex items-center gap-2 pt-1 border-t border-white/10">
+          <input
+            type="text"
+            value={textCmd}
+            onChange={(e) => setTextCmd(e.target.value)}
+            placeholder={
+              isEs
+                ? 'Escribe comando: ej. "pieza 16 caries mesial y oclusal, pieza 36 endodoncia"'
+                : 'Type command: e.g. "tooth 16 caries mesial occlusal, tooth 36 root canal"'
+            }
+            className="flex-1 px-3 py-1.5 rounded-xl bg-card border border-white/15 text-white text-xs"
+          />
+          <button
+            type="submit"
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-cyanBrand hover:bg-sky-300 text-obsidian text-xs font-extrabold cursor-pointer"
+          >
+            <Send className="w-3.5 h-3.5" />
+            <span>{isEs ? 'Aplicar' : 'Run'}</span>
+          </button>
+        </form>
+      )}
+
+      {/* Collapsible quick command cheat sheet */}
+      {showGuide && (
+        <div className="p-3 rounded-xl bg-card/90 border border-white/10 grid grid-cols-1 md:grid-cols-3 gap-2.5 text-[11px] text-slate-300">
+          <div>
+            <p className="font-bold text-cyanBrand mb-1">
+              {isEs ? 'Superficies (por defecto: Oclusal/Incisal)' : 'Surfaces (default: Occlusal/Incisal)'}
+            </p>
+            <ul className="space-y-0.5 text-slate-300">
+              <li>• “Pieza 16 caries”</li>
+              <li>• “Pieza 26 resina en mesial y oclusal”</li>
+              <li>• “Diente 14 fractura MOD”</li>
+              <li>• “Pieza 46 caries todas las caras”</li>
+            </ul>
+          </div>
+          <div>
+            <p className="font-bold text-cyanBrand mb-1">
+              {isEs ? 'Pieza completa y flujo continuo' : 'Whole tooth & continuous mode'}
+            </p>
+            <ul className="space-y-0.5 text-slate-300">
+              <li>• “Pieza 36 endodoncia” / “11 corona”</li>
+              <li>• “48 extracción indicada” / “38 ausente”</li>
+              <li>• “24 implante” / “25 prótesis”</li>
+              <li>• “Herramienta caries” → “16” → “26 distal”</li>
+            </ul>
+          </div>
+          <div>
+            <p className="font-bold text-cyanBrand mb-1">
+              {isEs ? 'Control, notas y dentición' : 'Control, notes & dentition'}
+            </p>
+            <ul className="space-y-0.5 text-slate-300">
+              <li>• “Apolonia activar” / “Apolonia desactivar”</li>
+              <li>• “Limpiar pieza 16” / “Nota en pieza 26 ...”</li>
+              <li>• “Deshacer” / “Guardar odontograma”</li>
+              <li>• “Dentición infantil” / “Dentición mixta”</li>
+            </ul>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

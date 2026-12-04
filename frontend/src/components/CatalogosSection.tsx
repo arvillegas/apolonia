@@ -707,7 +707,7 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
       <div className="p-6 rounded-3xl bg-card border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyanBrand/15 text-cyanBrand text-xs font-bold uppercase tracking-wider mb-2">
-            <span>Muluc Clinic EHR</span> • <span>{isEs ? 'Administración de Catálogos' : 'Catalog Management'}</span>
+            <span>Apolonia</span> • <span>{isEs ? 'Administración de Catálogos' : 'Catalog Management'}</span>
           </div>
           <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-white">
             {isEs ? 'Catálogos Maestros del Consultorio' : 'Dental Clinic Master Catalogs'}

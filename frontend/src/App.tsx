@@ -2,17 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
-  Calendar,
-  CalendarClock,
   CheckCircle2,
-  CreditCard,
-  Database,
-  Globe,
-  Home,
-  LogOut,
-  MessageCircle,
-  RefreshCw,
-  Shield,
   Users,
 } from 'lucide-react';
 import {
@@ -43,6 +33,7 @@ import type {
   Personal,
   UserProfile,
 } from './types/clinic';
+import { AppHeader, type ActiveSection } from './components/AppHeader';
 import { CatalogosSection } from './components/CatalogosSection';
 import { GoogleCalendarSection } from './components/GoogleCalendarSection';
 import { HomeDashboardSection } from './components/HomeDashboardSection';
@@ -53,10 +44,10 @@ import { PatientDetailPanel } from './components/PatientDetailPanel';
 import { PatientSearchBar } from './components/PatientSearchBar';
 import { PublicBookingConfigSection } from './components/PublicBookingConfigSection';
 import { PublicBookingPage } from './components/PublicBookingPage';
+import { ReportesSection } from './components/ReportesSection';
 import { StaffAndSecurityModal } from './components/StaffAndSecurityModal';
 import { WhatsappSection } from './components/WhatsappSection';
 
-type ActiveSection = 'inicio' | 'expedientes' | 'pagos' | 'catalogos' | 'google_calendar' | 'whatsapp' | 'portal_citas';
 type ThemeMode = 'dark' | 'light';
 
 const THEME_STORAGE_KEY = 'muluc_ehr_theme';
@@ -357,9 +348,9 @@ export default function App() {
       <div className="min-h-screen flex items-center justify-center bg-obsidian text-slate-300 circuit-bg">
         <div className="flex flex-col items-center gap-3">
           <img
-            src="/muluc-logo.jpg"
-            alt="Muluc Tech"
-            className="w-16 h-16 rounded-2xl border border-cyanBrand/40 shadow-cyan-glow animate-pulse"
+            src="/apolonia-logo.png"
+            alt="Apolonia"
+            className="w-24 h-24 rounded-2xl bg-white p-1.5 object-contain border border-cyanBrand/40 shadow-cyan-glow animate-pulse"
           />
           <p className="text-sm font-medium">{lang === 'es' ? 'Verificando sesión segura...' : 'Checking session...'}</p>
         </div>
@@ -389,224 +380,19 @@ export default function App() {
       </a>
 
       {/* ==================== HEADER ==================== */}
-      <header className="sticky top-0 z-40 bg-obsidian/95 backdrop-blur-md border-b border-white/10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-20 gap-3">
-            {/* Official Muluc Tech Logo (click returns to Home) */}
-            <button
-              type="button"
-              onClick={() => setActiveSection('inicio')}
-              className="flex items-center gap-3 text-left cursor-pointer"
-            >
-              <img
-                src="/muluc-logo.jpg"
-                alt="Muluc Tech Logo Oficial"
-                className="w-12 h-12 rounded-xl object-cover border border-cyanBrand/40 shadow-cyan-glow shrink-0"
-              />
-              <div className="flex flex-col leading-none">
-                <div className="flex items-center gap-2">
-                  <span className="font-display font-extrabold text-xl sm:text-2xl tracking-tight text-white">
-                    Muluc
-                  </span>
-                  <span className="hidden xl:inline-block px-2 py-0.5 rounded-full bg-cyanBrand/15 text-cyanBrand text-[10px] font-bold uppercase tracking-wider">
-                    {t.liveBadge}
-                  </span>
-                </div>
-                <span className="font-display font-bold text-[11px] tracking-[0.32em] text-cyanBrand uppercase mt-0.5">
-                  CLINIC EHR
-                </span>
-              </div>
-            </button>
-
-            {/* Navigation Pills */}
-            <nav className="hidden md:flex items-center gap-1 p-1 rounded-2xl bg-card border border-white/10">
-              <button
-                type="button"
-                onClick={() => setActiveSection('inicio')}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                  activeSection === 'inicio'
-                    ? 'bg-cyanBrand/20 text-cyanBrand border border-cyanBrand/50'
-                    : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                <Home className="w-3.5 h-3.5" />
-                <span>{lang === 'es' ? 'Inicio' : 'Home'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveSection('expedientes')}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                  activeSection === 'expedientes'
-                    ? 'bg-cyanBrand/20 text-cyanBrand border border-cyanBrand/50'
-                    : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                <Users className="w-3.5 h-3.5" />
-                <span>{lang === 'es' ? 'Expedientes' : 'Patients'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveSection('pagos')}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                  activeSection === 'pagos'
-                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/50'
-                    : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                <CreditCard className="w-3.5 h-3.5" />
-                <span>{lang === 'es' ? 'Pagos' : 'Payments'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveSection('catalogos')}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                  activeSection === 'catalogos'
-                    ? 'bg-cyanBrand/20 text-cyanBrand border border-cyanBrand/50'
-                    : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                <Database className="w-3.5 h-3.5" />
-                <span>{lang === 'es' ? 'Catálogos' : 'Catalogs'}</span>
-              </button>
-              {currentUser.rol === 'administrador' && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setActiveSection('google_calendar')}
-                    className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                      activeSection === 'google_calendar'
-                        ? 'bg-cyanBrand/20 text-cyanBrand border border-cyanBrand/50'
-                        : 'text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    <Calendar className="w-3.5 h-3.5" />
-                    <span>Google Calendar</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveSection('whatsapp')}
-                    className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                      activeSection === 'whatsapp'
-                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/50'
-                        : 'text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    <MessageCircle className="w-3.5 h-3.5" />
-                    <span>WhatsApp</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveSection('portal_citas')}
-                    className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                      activeSection === 'portal_citas'
-                        ? 'bg-cyanBrand/20 text-cyanBrand border border-cyanBrand/50'
-                        : 'text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    <CalendarClock className="w-3.5 h-3.5" />
-                    <span>Portal Citas</span>
-                  </button>
-                </>
-              )}
-            </nav>
-
-            {/* Right Controls */}
-            <div className="flex items-center gap-2">
-              <div className="hidden xl:flex flex-col items-end mr-1">
-                <span className="text-xs font-bold text-white">
-                  {currentUser.nombre} {currentUser.apellidos}
-                </span>
-                <span className="text-[11px] text-cyanBrand">
-                  {currentUser.especialidad || currentUser.rol}
-                </span>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setSecurityModalOpen(true)}
-                title={lang === 'es' ? 'Seguridad y personal' : 'Security & staff'}
-                className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-card border border-white/15 hover:border-cyanBrand/60 text-xs font-semibold text-slate-200 hover:text-cyanBrand transition-all cursor-pointer"
-              >
-                <Shield className="w-4 h-4 text-cyanBrand" />
-                <span className="hidden sm:inline">
-                  {currentUser.rol === 'administrador'
-                    ? lang === 'es'
-                      ? 'Configuración'
-                      : 'Settings'
-                    : lang === 'es'
-                      ? 'Configuración'
-                      : 'Settings'}
-                </span>
-              </button>
-
-              {/* Theme Color Swatch Buttons: Negro (Dark) & Blanco (Light) */}
-              <div
-                className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-card border border-white/15"
-                role="group"
-                aria-label={lang === 'es' ? 'Cambiar tema de color' : 'Switch color theme'}
-              >
-                <button
-                  type="button"
-                  onClick={() => setTheme('dark')}
-                  title={lang === 'es' ? 'Tema oscuro (Negro)' : 'Dark theme (Black)'}
-                  aria-label={lang === 'es' ? 'Tema oscuro (Negro)' : 'Dark theme (Black)'}
-                  aria-pressed={theme === 'dark'}
-                  className={`w-5 h-5 rounded-full bg-[#090D16] border transition-all cursor-pointer ${
-                    theme === 'dark'
-                      ? 'border-cyanBrand ring-2 ring-cyanBrand/60 scale-110'
-                      : 'border-slate-500 hover:border-cyanBrand'
-                  }`}
-                />
-                <button
-                  type="button"
-                  onClick={() => setTheme('light')}
-                  title={lang === 'es' ? 'Tema claro (Blanco)' : 'Light theme (White)'}
-                  aria-label={lang === 'es' ? 'Tema claro (Blanco)' : 'Light theme (White)'}
-                  aria-pressed={theme === 'light'}
-                  className={`w-5 h-5 rounded-full bg-white border transition-all cursor-pointer ${
-                    theme === 'light'
-                      ? 'border-cyanBrand ring-2 ring-cyanBrand/60 scale-110'
-                      : 'border-slate-300 hover:border-cyanBrand'
-                  }`}
-                />
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setLang((prev) => (prev === 'es' ? 'en' : 'es'))}
-                className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-card border border-white/15 hover:border-cyanBrand/60 text-xs font-semibold tracking-wider transition-all cursor-pointer"
-                aria-label="Cambiar idioma / Switch language"
-              >
-                <Globe className="w-4 h-4 text-cyanBrand" />
-                <span className={lang === 'es' ? 'text-cyanBrand font-bold' : 'text-slate-300'}>ES</span>
-                <span className="text-slate-500">|</span>
-                <span className={lang === 'en' ? 'text-cyanBrand font-bold' : 'text-slate-300'}>EN</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleRefreshAll}
-                title={lang === 'es' ? 'Sincronizar datos' : 'Refresh data'}
-                aria-label={lang === 'es' ? 'Sincronizar datos' : 'Refresh data'}
-                className="p-2.5 rounded-xl bg-card border border-white/15 hover:border-cyanBrand/60 text-slate-300 hover:text-cyanBrand transition-all cursor-pointer"
-              >
-                <RefreshCw className={`w-4 h-4 ${loadingList ? 'animate-spin' : ''}`} />
-              </button>
-
-              <button
-                type="button"
-                onClick={handleLogout}
-                title={lang === 'es' ? 'Cerrar sesión' : 'Sign out'}
-                aria-label={lang === 'es' ? 'Cerrar sesión' : 'Sign out'}
-                className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-rose-500/15 border border-rose-400/35 hover:bg-rose-500/30 text-rose-200 text-xs font-bold transition-all cursor-pointer"
-              >
-                <LogOut className="w-4 h-4" />
-                <span className="hidden sm:inline">{lang === 'es' ? 'Salir' : 'Logout'}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </header>
+      <AppHeader
+        activeSection={activeSection}
+        onSelectSection={setActiveSection}
+        currentUser={currentUser}
+        lang={lang}
+        theme={theme}
+        loadingList={loadingList}
+        onToggleLang={() => setLang((prev) => (prev === 'es' ? 'en' : 'es'))}
+        onSetTheme={setTheme}
+        onOpenSettings={() => setSecurityModalOpen(true)}
+        onRefresh={handleRefreshAll}
+        onLogout={handleLogout}
+      />
 
       {/* ==================== MAIN CONTENT ==================== */}
       <main id="main-content" className="flex-1 py-5 sm:py-7 circuit-bg" aria-labelledby="clinic-heading">
@@ -614,86 +400,6 @@ export default function App() {
           <h1 id="clinic-heading" className="sr-only">
             {t.clinicTitle}
           </h1>
-
-          {/* Mobile Section Switcher */}
-          <div className="flex md:hidden items-center gap-1.5 overflow-x-auto pb-1">
-            <button
-              type="button"
-              onClick={() => setActiveSection('inicio')}
-              className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border shrink-0 cursor-pointer ${
-                activeSection === 'inicio'
-                  ? 'bg-cyanBrand/20 text-cyanBrand border-cyanBrand/50'
-                  : 'bg-card text-slate-300 border-white/10'
-              }`}
-            >
-              <Home className="w-3.5 h-3.5" />
-              <span>{lang === 'es' ? 'Inicio' : 'Home'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveSection('expedientes')}
-              className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border shrink-0 cursor-pointer ${
-                activeSection === 'expedientes'
-                  ? 'bg-cyanBrand/20 text-cyanBrand border-cyanBrand/50'
-                  : 'bg-card text-slate-300 border-white/10'
-              }`}
-            >
-              <Users className="w-3.5 h-3.5" />
-              <span>{lang === 'es' ? 'Expedientes' : 'Patients'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveSection('pagos')}
-              className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border shrink-0 cursor-pointer ${
-                activeSection === 'pagos'
-                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/50'
-                  : 'bg-card text-slate-300 border-white/10'
-              }`}
-            >
-              <CreditCard className="w-3.5 h-3.5" />
-              <span>{lang === 'es' ? 'Pagos' : 'Payments'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveSection('catalogos')}
-              className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border shrink-0 cursor-pointer ${
-                activeSection === 'catalogos'
-                  ? 'bg-cyanBrand/20 text-cyanBrand border-cyanBrand/50'
-                  : 'bg-card text-slate-300 border-white/10'
-              }`}
-            >
-              <Database className="w-3.5 h-3.5" />
-              <span>{lang === 'es' ? 'Catálogos' : 'Catalogs'}</span>
-            </button>
-            {currentUser.rol === 'administrador' && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setActiveSection('google_calendar')}
-                  className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border shrink-0 cursor-pointer ${
-                    activeSection === 'google_calendar'
-                      ? 'bg-cyanBrand/20 text-cyanBrand border-cyanBrand/50'
-                      : 'bg-card text-slate-300 border-white/10'
-                  }`}
-                >
-                  <Calendar className="w-3.5 h-3.5" />
-                  <span>Google</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveSection('whatsapp')}
-                  className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border shrink-0 cursor-pointer ${
-                    activeSection === 'whatsapp'
-                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/50'
-                      : 'bg-card text-slate-300 border-white/10'
-                  }`}
-                >
-                  <MessageCircle className="w-3.5 h-3.5" />
-                  <span>WhatsApp</span>
-                </button>
-              </>
-            )}
-          </div>
 
           {apiError && (
             <div className="p-4 rounded-2xl bg-rose-500/15 border border-rose-400/40 text-rose-100 text-sm flex items-center gap-3">
@@ -710,6 +416,17 @@ export default function App() {
               lang={lang}
               onPaymentRecorded={handleRefreshAll}
               onOpenPatientRecord={handleSelectPatient}
+              onToast={showToast}
+            />
+          ) : activeSection === 'reportes' &&
+            (currentUser.rol === 'administrador' ||
+              currentUser.rol === 'odontologo' ||
+              currentUser.rol === 'especialista') ? (
+            <ReportesSection
+              currentUser={currentUser}
+              personal={personal}
+              configClinica={configClinica}
+              lang={lang}
               onToast={showToast}
             />
           ) : activeSection === 'catalogos' ? (
@@ -840,7 +557,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className={`fixed bottom-5 right-5 left-5 sm:left-auto sm:max-w-sm z-[70] p-4 rounded-2xl bg-card border shadow-2xl text-white text-xs sm:text-sm flex items-start gap-3 ${
+          className={`no-print fixed bottom-5 right-5 left-5 sm:left-auto sm:max-w-sm z-[70] p-4 rounded-2xl bg-card border shadow-2xl text-white text-xs sm:text-sm flex items-start gap-3 ${
             toast.isError ? 'border-rose-400/60' : 'border-cyanBrand/50'
           }`}
         >
@@ -858,13 +575,13 @@ export default function App() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-400">
           <div className="flex items-center gap-2.5">
             <img
-              src="/muluc-logo.jpg"
-              alt="Muluc Tech"
-              className="w-7 h-7 rounded-lg object-cover border border-white/15"
+              src="/apolonia-icon.png"
+              alt="Apolonia"
+              className="w-7 h-7 rounded-lg bg-white p-0.5 object-contain border border-white/15"
             />
             <p>{t.footerRights}</p>
           </div>
-          <p>www.muluctech.com • quote@muluctech.com • Facebook &amp; Instagram: @muluctech</p>
+          <p>{lang === 'es' ? 'Apolonia • Sistema para Clínicas Dentales' : 'Apolonia • Dental Clinic Management System'}</p>
         </div>
       </footer>
     </div>

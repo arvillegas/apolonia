@@ -96,7 +96,8 @@ html[data-theme='light'] .bg-obsidian\/75,
 html[data-theme='light'] .bg-obsidian\/80,
 html[data-theme='light'] .bg-obsidian\/85,
 html[data-theme='light'] .bg-obsidian\/90,
-html[data-theme='light'] .bg-obsidian\/95 {
+html[data-theme='light'] .bg-obsidian\/95,
+html[data-theme='light'] .bg-obsidian\/98 {
   background-color: #f8fafc !important;
 }
 
@@ -405,4 +406,66 @@ html[data-theme='light'] ::-webkit-scrollbar-thumb {
 }
 html[data-theme='light'] ::-webkit-scrollbar-thumb:hover {
   background: #64748b;
+}
+
+/* ============================================================================
+   Executive Print Stylesheet (@media print) for Apolonia Reports
+   ============================================================================ */
+.print-only {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: letter portrait;
+    margin: 12mm;
+  }
+
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body,
+  html,
+  .min-h-screen,
+  .circuit-bg {
+    background: #ffffff !important;
+    background-image: none !important;
+    color: #0f172a !important;
+  }
+
+  .no-print,
+  header,
+  footer {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  main {
+    padding: 0 !important;
+  }
+
+  .print-card {
+    background: #ffffff !important;
+    border: 1px solid #cbd5e1 !important;
+    box-shadow: none !important;
+    color: #0f172a !important;
+  }
+
+  .print-dark {
+    color: #0f172a !important;
+  }
+
+  .print-track {
+    background-color: #e2e8f0 !important;
+  }
+
+  .break-inside-avoid {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
 }

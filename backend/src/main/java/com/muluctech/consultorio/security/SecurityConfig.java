@@ -103,6 +103,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PATCH, "/api/plan-items/*/estado").hasAnyRole("ODONTOLOGO", "ESPECIALISTA", "ADMINISTRADOR")
                         .requestMatchers(HttpMethod.PUT, "/api/configuracion/clinica").hasAnyRole("ODONTOLOGO", "ESPECIALISTA", "ADMINISTRADOR")
                         .requestMatchers(HttpMethod.PUT, "/api/configuracion/plantilla-receta").hasAnyRole("ODONTOLOGO", "ESPECIALISTA", "ADMINISTRADOR")
+                        // Reportes y estadísticas: Finanzas exclusivo Administrador; Clínicos/Epidemiología para Admin, Odontólogo y Especialista
+                        .requestMatchers(HttpMethod.GET, "/api/reportes/finanzas").hasRole("ADMINISTRADOR")
+                        .requestMatchers(HttpMethod.GET, "/api/reportes/**").hasAnyRole("ODONTOLOGO", "ESPECIALISTA", "ADMINISTRADOR")
                         // El resto de la API requiere autenticación válida
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().permitAll()

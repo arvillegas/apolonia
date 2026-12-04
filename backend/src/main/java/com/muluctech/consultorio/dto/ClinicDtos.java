@@ -100,7 +100,7 @@ public final class ClinicDtos {
                     true,
                     true,
                     "Este documento es personal e intransferible. No se automedique y respete las dosis, horarios y duración indicados por su odontólogo.",
-                    "Muluc Clinic EHR · Conserve esta receta para su seguimiento clínico",
+                    "Apolonia · Conserve esta receta para su seguimiento clínico",
                     "Firma del Médico Prescriptor",
                     "ABRIR"
             );

@@ -256,7 +256,7 @@ public class GoogleCalendarService {
             if (!isBlank(cita.notas())) {
                 desc.append("\nNotas: ").append(cita.notas());
             }
-            desc.append("\n\nSincronizado desde Muluc Clinic EHR");
+            desc.append("\n\nSincronizado desde Apolonia");
 
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("summary", summary);

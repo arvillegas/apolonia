@@ -69,7 +69,7 @@ public class PdfDocumentService {
     String buildConsentimientoXhtml(ConsentimientoInformadoDto doc,
                                     ConfiguracionClinicaDto clinica,
                                     PacienteDetalleDto paciente) {
-        String clinicaNombre = firstNonBlank(doc.clinicaNombre(), clinica != null ? clinica.nombreEstablecimiento() : null, "Muluc Clinic EHR");
+        String clinicaNombre = firstNonBlank(doc.clinicaNombre(), clinica != null ? clinica.nombreEstablecimiento() : null, "Apolonia");
         String clinicaDomicilio = firstNonBlank(doc.clinicaDomicilio(), clinica != null ? clinica.domicilioCompleto() : null, "");
         String clinicaTelefono = clinica != null ? safeStr(clinica.telefonoEstablecimiento()) : "";
         String logo = clinica != null ? clinica.logoBase64() : null;
@@ -245,7 +245,7 @@ public class PdfDocumentService {
     public PdfFile generarRecetaPreviewPdf(PlantillaRecetaConfigDto overrideConfig) {
         ConfiguracionClinicaDto clinica = repo != null
                 ? repo.obtenerConfiguracionClinica()
-                : new ConfiguracionClinicaDto("Muluc Clinic EHR · Consultorio Dental", "Av. Reforma #123, Col. Juárez, CDMX", "55 1234 5678", null);
+                : new ConfiguracionClinicaDto("Apolonia · Clínica Dental", "Av. Reforma #123, Col. Juárez, CDMX", "55 1234 5678", null);
         PlantillaRecetaConfigDto plantilla = overrideConfig != null
                 ? overrideConfig
                 : (repo != null ? repo.obtenerPlantillaRecetaConfig() : PlantillaRecetaConfigDto.defaults());
@@ -305,7 +305,7 @@ public class PdfDocumentService {
         String subtitulo = tpl.subtituloEncabezado();
         String posLogo = firstNonBlank(tpl.posicionLogo(), "IZQUIERDA").toUpperCase(Locale.ROOT);
 
-        String clinicaNombre = clinica != null ? firstNonBlank(clinica.nombreEstablecimiento(), "Muluc Clinic EHR") : "Muluc Clinic EHR";
+        String clinicaNombre = clinica != null ? firstNonBlank(clinica.nombreEstablecimiento(), "Apolonia") : "Apolonia";
         String domicilio = firstNonBlank(rx.domicilioEstablecimiento(), clinica != null ? clinica.domicilioCompleto() : null, "");
         String clinicaTel = clinica != null ? safeStr(clinica.telefonoEstablecimiento()) : "";
         String logo = tpl.mostrarLogo() && clinica != null ? clinica.logoBase64() : null;
@@ -478,7 +478,7 @@ public class PdfDocumentService {
 
         String footerText = hasText(tpl.textoPiePagina())
                 ? tpl.textoPiePagina().trim()
-                : ("Receta Folio: " + safeStr(rx.folio()) + " · Muluc Clinic EHR");
+                : ("Receta Folio: " + safeStr(rx.folio()) + " · Apolonia");
 
         return wrapRecetaXhtml(
                 tituloDoc + " · " + safeStr(rx.folio()),
@@ -754,7 +754,7 @@ public class PdfDocumentService {
                              Map<String, String> cie10Map) {
         PacienteDetalleDto p = exp.paciente();
         HistorialClinicoDto h = exp.historialClinico();
-        String clinicaNombre = clinica != null ? firstNonBlank(clinica.nombreEstablecimiento(), "Muluc Clinic EHR") : "Muluc Clinic EHR";
+        String clinicaNombre = clinica != null ? firstNonBlank(clinica.nombreEstablecimiento(), "Apolonia") : "Apolonia";
         String clinicaDomicilio = clinica != null ? safeStr(clinica.domicilioCompleto()) : "";
         String clinicaTel = clinica != null ? safeStr(clinica.telefonoEstablecimiento()) : "";
         String logo = clinica != null ? clinica.logoBase64() : null;
@@ -1042,7 +1042,7 @@ public class PdfDocumentService {
                 + "  size: letter;\n"
                 + "  margin: 14mm 14mm 17mm 14mm;\n"
                 + "  @bottom-left {\n"
-                + "    content: \"" + safeFooter + " · Muluc Clinic EHR\";\n"
+                + "    content: \"" + safeFooter + " · Apolonia\";\n"
                 + "    font-family: Helvetica, Arial, sans-serif;\n"
                 + "    font-size: 8pt;\n"
                 + "    color: #64748b;\n"

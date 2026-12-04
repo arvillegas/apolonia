@@ -1,9 +1,9 @@
 openapi: 3.0.3
 info:
-  title: Muluc Clinic EHR API
+  title: Apolonia API — Sistema para Clínicas Dentales
   version: 1.0.0
   description: |
-    Especificación OpenAPI 3.0 (Swagger) completa del backend de **Muluc Clinic EHR** (Consultorio Dental en Spring Boot 3.5.7 + PostgreSQL 18).
+    Especificación OpenAPI 3.0 (Swagger) completa del backend de **Apolonia** (Sistema para Clínicas Dentales en Spring Boot 3.5.7 + PostgreSQL 18).
 
     ### Autenticación y Roles
     - La mayoría de los endpoints requieren un token **JWT Bearer** obtenido en `POST /api/auth/login` (`Authorization: Bearer <accessToken>`).
@@ -44,6 +44,8 @@ tags:
     description: Configuración OAuth2, listado de calendarios y pruebas de conexión (solo Administrador).
   - name: Integración WhatsApp
     description: Configuración de WhatsApp Cloud API (Meta), envíos de prueba, ejecución de recordatorios y bitácora (solo Administrador).
+  - name: Reportes y Estadísticas
+    description: Reportes estadísticos clínicos, epidemiológicos, demográficos, de tratamientos, farmacovigilancia/legal y financieros (Finanzas exclusivo Administrador).
 
 security:
   - bearerAuth: []
@@ -2557,6 +2559,137 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  # ============================================================================
+  # REPORTES Y ESTADÍSTICAS
+  # ============================================================================
+  /api/reportes/atencion:
+    get:
+      tags: [Reportes y Estadísticas]
+      summary: Reporte de atención de pacientes, citas y productividad clínica
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      parameters:
+        - $ref: '#/components/parameters/ReporteDesde'
+        - $ref: '#/components/parameters/ReporteHasta'
+        - $ref: '#/components/parameters/ReporteOdontologoId'
+        - $ref: '#/components/parameters/ReporteSexo'
+      responses:
+        '200':
+          description: Estadísticas de atención de pacientes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AtencionReporteDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/reportes/epidemiologia:
+    get:
+      tags: [Reportes y Estadísticas]
+      summary: Reporte de epidemiología bucal (Top CIE-10, hallazgos de odontograma y piezas FDI)
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      parameters:
+        - $ref: '#/components/parameters/ReporteDesde'
+        - $ref: '#/components/parameters/ReporteHasta'
+        - $ref: '#/components/parameters/ReporteOdontologoId'
+        - $ref: '#/components/parameters/ReporteSexo'
+      responses:
+        '200':
+          description: Estadísticas epidemiológicas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EpidemiologiaReporteDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/reportes/demografia-riesgo:
+    get:
+      tags: [Reportes y Estadísticas]
+      summary: Reporte de perfil demográfico, antecedentes patológicos, alergias y aseguradoras
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      parameters:
+        - $ref: '#/components/parameters/ReporteDesde'
+        - $ref: '#/components/parameters/ReporteHasta'
+        - $ref: '#/components/parameters/ReporteSexo'
+      responses:
+        '200':
+          description: Estadísticas demográficas y de riesgo sistémico
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemografiaRiesgoReporteDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/reportes/finanzas:
+    get:
+      tags: [Reportes y Estadísticas]
+      summary: Reporte financiero, ingresos cobrados, presupuestos y cartera pendiente
+      description: Exclusivo para rol `ADMINISTRADOR`.
+      parameters:
+        - $ref: '#/components/parameters/ReporteDesde'
+        - $ref: '#/components/parameters/ReporteHasta'
+        - $ref: '#/components/parameters/ReporteOdontologoId'
+      responses:
+        '200':
+          description: Estadísticas financieras y cartera por cobrar
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FinanzasReporteDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/reportes/tratamientos:
+    get:
+      tags: [Reportes y Estadísticas]
+      summary: Reporte de tratamientos y procedimientos más demandados
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR` (los montos económicos solo se incluyen para `ADMINISTRADOR`).
+      parameters:
+        - $ref: '#/components/parameters/ReporteDesde'
+        - $ref: '#/components/parameters/ReporteHasta'
+        - $ref: '#/components/parameters/ReporteOdontologoId'
+      responses:
+        '200':
+          description: Estadísticas de tratamientos y avance clínico
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TratamientosReporteDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/reportes/farmaco-legal:
+    get:
+      tags: [Reportes y Estadísticas]
+      summary: Reporte de farmacovigilancia (medicamentos prescritos) y cumplimiento de consentimientos informados
+      description: Requiere rol `ODONTOLOGO`, `ESPECIALISTA` o `ADMINISTRADOR`.
+      parameters:
+        - $ref: '#/components/parameters/ReporteDesde'
+        - $ref: '#/components/parameters/ReporteHasta'
+        - $ref: '#/components/parameters/ReporteOdontologoId'
+      responses:
+        '200':
+          description: Estadísticas de recetas y consentimientos informados
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FarmacoLegalReporteDto'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -2590,6 +2723,38 @@ components:
       schema:
         type: boolean
         default: false
+    ReporteDesde:
+      name: desde
+      in: query
+      required: false
+      description: Fecha inicial del filtro (ISO `YYYY-MM-DD`).
+      schema:
+        type: string
+        format: date
+    ReporteHasta:
+      name: hasta
+      in: query
+      required: false
+      description: Fecha final del filtro (ISO `YYYY-MM-DD`, inclusive).
+      schema:
+        type: string
+        format: date
+    ReporteOdontologoId:
+      name: odontologoId
+      in: query
+      required: false
+      description: Filtra las estadísticas a un odontólogo específico.
+      schema:
+        type: string
+        format: uuid
+    ReporteSexo:
+      name: sexo
+      in: query
+      required: false
+      description: Filtra por sexo del paciente (`femenino`, `masculino`, `otro`, `no_especificado`).
+      schema:
+        type: string
+        enum: [femenino, masculino, otro, no_especificado]
 
   responses:
     BadRequest:
@@ -5713,3 +5878,296 @@ components:
         enviadoEn:
           type: string
           format: date-time
+
+    LabelCountDto:
+      type: object
+      properties:
+        codigo:
+          type: string
+          nullable: true
+        label:
+          type: string
+        count:
+          type: integer
+          format: int64
+        monto:
+          type: number
+
+    SerieMensualDto:
+      type: object
+      properties:
+        periodo:
+          type: string
+          example: '2026-12'
+        valor1:
+          type: integer
+          format: int64
+        valor2:
+          type: integer
+          format: int64
+        monto:
+          type: number
+
+    GrupoEtarioSexoDto:
+      type: object
+      properties:
+        rangoEdad:
+          type: string
+        femenino:
+          type: integer
+          format: int64
+        masculino:
+          type: integer
+          format: int64
+        otro:
+          type: integer
+          format: int64
+
+    DeudorResumenDto:
+      type: object
+      properties:
+        pacienteId:
+          type: string
+          format: uuid
+        numeroExpediente:
+          type: string
+        pacienteNombre:
+          type: string
+        telefono:
+          type: string
+        presupuestado:
+          type: number
+        pagado:
+          type: number
+        saldoPendiente:
+          type: number
+
+    AtencionReporteDto:
+      type: object
+      properties:
+        totalConsultas:
+          type: integer
+          format: int64
+        totalCitas:
+          type: integer
+          format: int64
+        citasCompletadas:
+          type: integer
+          format: int64
+        citasCanceladas:
+          type: integer
+          format: int64
+        citasNoAsistio:
+          type: integer
+          format: int64
+        pacientesUnicosAtendidos:
+          type: integer
+          format: int64
+        citasPrimeraVez:
+          type: integer
+          format: int64
+        citasSubsecuentes:
+          type: integer
+          format: int64
+        tasaAsistenciaPct:
+          type: number
+        tasaInasistenciaPct:
+          type: number
+        tendenciaMensual:
+          type: array
+          items:
+            $ref: '#/components/schemas/SerieMensualDto'
+        citasPorEstado:
+          type: array
+          items:
+            $ref: '#/components/schemas/LabelCountDto'
+        consultasPorOdontologo:
+          type: array
+          items:
+            $ref: '#/components/schemas/LabelCountDto'
+        citasPorConsultorio:
+          type: array
+          items:
+            $ref: '#/components/schemas/LabelCountDto'
+        citasPorOrigen:
+          type: array
+          items:
+            $ref: '#/components/schemas/LabelCountDto'
+
+    EpidemiologiaReporteDto:
+      type: object
+      properties:
+        totalConsultasConCie10:
+          type: integer
+          format: int64
+        totalOdontogramasEvaluados:
+          type: integer
+          format: int64
+        totalHallazgosOdontograma:
+          type: integer
+          format: int64
+        promedioHallazgosPorPaciente:
+          type: number
+        pacientesConCariesPct:
+          type: number
+        casosUrgencia:
+          type: integer
+          format: int64
+        topDiagnosticosCie10:
+          type: array
+          items:
+            $ref: '#/components/schemas/LabelCountDto'
+        hallazgosPorTipo:
+          type: array
+          items:
+            $ref: '#/components/schemas/LabelCountDto'
+        topPiezasFdiAfectadas:
+          type: array
+          items:
+            $ref: '#/components/schemas/LabelCountDto'
+
+    DemografiaRiesgoReporteDto:
+      type: object
+      properties:
+        totalPacientesActivos:
+          type: integer
+          format: int64
+        pacientesNuevosPeriodo:
+          type: integer
+          format: int64
+        edadPromedio:
+          type: number
+        pacientesConComorbilidadPct:
+          type: number
+        pacientesConAlergiasPct:
+          type: number
+        distribucionEdadSexo:
+          type: array
+          items:
+            $ref: '#/components/schemas/GrupoEtarioSexoDto'
+        prevalenciaPatologias:
+          type: array
+          items:
+            $ref: '#/components/schemas/LabelCountDto'
+        topAlergias:
+          type: array
+          items:
+            $ref: '#/components/schemas/LabelCountDto'
+        distribucionAseguradoras:
+          type: array
+          items:
+            $ref: '#/components/schemas/LabelCountDto'
+
+    FinanzasReporteDto:
+      type: object
+      properties:
+        totalCobradoPeriodo:
+          type: number
+        totalPresupuestadoPeriodo:
+          type: number
+        saldoPendienteTotal:
+          type: number
+        ticketPromedioPago:
+          type: number
+        totalPagosPeriodo:
+          type: integer
+          format: int64
+        presupuestosEmitidos:
+          type: integer
+          format: int64
+        presupuestosAprobados:
+          type: integer
+          format: int64
+        tasaAceptacionPct:
+          type: number
+        ingresosMensuales:
+          type: array
+          items:
+            $ref: '#/components/schemas/SerieMensualDto'
+        ingresosPorMetodoPago:
+          type: array
+          items:
+            $ref: '#/components/schemas/LabelCountDto'
+        ingresosPorOdontologo:
+          type: array
+          items:
+            $ref: '#/components/schemas/LabelCountDto'
+        carteraPendiente:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeudorResumenDto'
+
+    TratamientosReporteDto:
+      type: object
+      properties:
+        totalItemsPlaneados:
+          type: integer
+          format: int64
+        itemsCompletados:
+          type: integer
+          format: int64
+        itemsPendientes:
+          type: integer
+          format: int64
+        itemsEnProgreso:
+          type: integer
+          format: int64
+        tasaCompletadoPct:
+          type: number
+        montoTotalPlaneado:
+          type: number
+          nullable: true
+        incluyeMontos:
+          type: boolean
+        topTratamientos:
+          type: array
+          items:
+            $ref: '#/components/schemas/LabelCountDto'
+        porCategoriaProcedimiento:
+          type: array
+          items:
+            $ref: '#/components/schemas/LabelCountDto'
+        porEstadoItem:
+          type: array
+          items:
+            $ref: '#/components/schemas/LabelCountDto'
+
+    FarmacoLegalReporteDto:
+      type: object
+      properties:
+        totalRecetas:
+          type: integer
+          format: int64
+        totalMedicamentosPrescritos:
+          type: integer
+          format: int64
+        totalConsentimientos:
+          type: integer
+          format: int64
+        consentimientosFirmados:
+          type: integer
+          format: int64
+        consentimientosEmitidos:
+          type: integer
+          format: int64
+        consentimientosAnulados:
+          type: integer
+          format: int64
+        tasaFirmaPct:
+          type: number
+        topMedicamentos:
+          type: array
+          items:
+            $ref: '#/components/schemas/LabelCountDto'
+        recetasPorVia:
+          type: array
+          items:
+            $ref: '#/components/schemas/LabelCountDto'
+        consentimientosPorEstado:
+          type: array
+          items:
+            $ref: '#/components/schemas/LabelCountDto'
+        consentimientosPorProcedimiento:
+          type: array
+          items:
+            $ref: '#/components/schemas/LabelCountDto'

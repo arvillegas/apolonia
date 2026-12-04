@@ -24,7 +24,7 @@ class PdfDocumentServiceTest {
     @Test
     void rendersConsentimientoRecetaAndResumenToValidPdfBytes() {
         ConfiguracionClinicaDto clinica = new ConfiguracionClinicaDto(
-                "Muluc Clinic & Odontología Especializada",
+                "Apolonia · Odontología Especializada",
                 "Av. Reforma #123, Col. Juárez, CDMX, C.P. 06600",
                 "55 1234 5678",
                 SAMPLE_LOGO
@@ -93,7 +93,7 @@ class PdfDocumentServiceTest {
                 "HALF_LETTER", "PORTRAIT", 10,
                 true, true, true, true, true,
                 "Aviso legal: surta únicamente en farmacias autorizadas.",
-                "Muluc Clinic · Receta Media Carta",
+                "Apolonia · Receta Media Carta",
                 "Firma y Sello del Especialista",
                 "ABRIR_Y_DESCARGAR"
         );

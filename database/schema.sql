@@ -879,7 +879,7 @@ CREATE TABLE configuracion_plantilla_receta (
     mostrar_peso_edad           BOOLEAN NOT NULL DEFAULT TRUE,
     mostrar_vigencia            BOOLEAN NOT NULL DEFAULT TRUE,
     texto_legal                 TEXT DEFAULT 'Este documento es personal e intransferible. No se automedique y respete las dosis, horarios y duración indicados por su odontólogo.',
-    texto_pie_pagina            VARCHAR(240) DEFAULT 'Muluc Clinic EHR · Conserve esta receta para su seguimiento clínico',
+    texto_pie_pagina            VARCHAR(240) DEFAULT 'Apolonia · Conserve esta receta para su seguimiento clínico',
     etiqueta_firma              VARCHAR(120) NOT NULL DEFAULT 'Firma del Médico Prescriptor',
     accion_al_emitir            VARCHAR(24) NOT NULL DEFAULT 'ABRIR'
         CHECK (accion_al_emitir IN ('ABRIR', 'DESCARGAR', 'ABRIR_Y_DESCARGAR', 'NINGUNA')),

@@ -33,7 +33,7 @@ public class ClinicController {
     // -------------------------------------------------------------------------
     @GetMapping("/health")
     public Map<String, String> health() {
-        return Map.of("status", "UP", "service", "muluc-clinic-ehr");
+        return Map.of("status", "UP", "service", "apolonia-dental-api");
     }
 
     @GetMapping("/dashboard/kpis")

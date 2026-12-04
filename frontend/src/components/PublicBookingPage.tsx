@@ -204,19 +204,19 @@ export function PublicBookingPage({ lang, onToggleLang, onGoToLogin }: Props) {
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-20 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <img
-              src="/muluc-logo.jpg"
-              alt="Muluc Tech"
-              className="w-11 h-11 rounded-xl object-cover border border-cyanBrand/40 shadow-cyan-glow shrink-0"
+              src="/apolonia-icon.png"
+              alt="Apolonia"
+              className="w-11 h-11 rounded-xl bg-white p-1 object-contain border border-cyanBrand/40 shadow-cyan-glow shrink-0"
             />
             <div className="flex flex-col leading-none">
               <div className="flex items-center gap-2">
-                <span className="font-display font-extrabold text-xl tracking-tight text-white">Muluc</span>
+                <span className="font-display font-extrabold text-xl tracking-tight text-white">Apolonia</span>
                 <span className="hidden sm:inline-block px-2 py-0.5 rounded-full bg-cyanBrand/15 text-cyanBrand text-[10px] font-bold uppercase tracking-wider">
                   {isEs ? 'Agenda en Línea' : 'Online Booking'}
                 </span>
               </div>
-              <span className="font-display font-bold text-[11px] tracking-[0.32em] text-cyanBrand uppercase mt-0.5">
-                CLINIC EHR
+              <span className="font-display font-bold text-[10px] tracking-[0.18em] text-cyanBrand uppercase mt-0.5">
+                {isEs ? 'CLÍNICAS DENTALES' : 'DENTAL CLINICS'}
               </span>
             </div>
           </div>
@@ -696,7 +696,7 @@ export function PublicBookingPage({ lang, onToggleLang, onGoToLogin }: Props) {
       </main>
 
       <footer className="bg-card/85 border-t border-white/10 py-5 text-center text-xs text-slate-400">
-        © 2026 Muluc Tech · Muluc Clinic EHR · www.muluctech.com
+        © 2026 Apolonia · {isEs ? 'Sistema para Clínicas Dentales' : 'Dental Clinic Management System'}
       </footer>
     </div>
   );

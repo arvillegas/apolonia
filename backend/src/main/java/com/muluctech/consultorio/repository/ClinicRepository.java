@@ -83,7 +83,7 @@ public class ClinicRepository {
                 .query(Boolean.class)
                 .single();
         if (!Boolean.TRUE.equals(exists)) {
-            return new ConfiguracionClinicaDto("Muluc Clinic EHR · Consultorio Dental", "", "", null);
+            return new ConfiguracionClinicaDto("Apolonia · Clínica Dental", "", "", null);
         }
         Boolean hasLogoCol = jdbc.sql("""
                 SELECT EXISTS (
@@ -106,7 +106,7 @@ public class ClinicRepository {
                             rs.getString("logo_base64")
                     ))
                     .optional()
-                    .orElse(new ConfiguracionClinicaDto("Muluc Clinic EHR · Consultorio Dental", "", "", null));
+                    .orElse(new ConfiguracionClinicaDto("Apolonia · Clínica Dental", "", "", null));
         }
         return jdbc.sql("""
                 SELECT nombre_establecimiento, domicilio_completo, telefono_establecimiento
@@ -120,7 +120,7 @@ public class ClinicRepository {
                         null
                 ))
                 .optional()
-                .orElse(new ConfiguracionClinicaDto("Muluc Clinic EHR · Consultorio Dental", "", "", null));
+                .orElse(new ConfiguracionClinicaDto("Apolonia · Clínica Dental", "", "", null));
     }
 
     public ConfiguracionClinicaDto guardarConfiguracionClinica(ActualizarConfiguracionClinicaRequest req) {

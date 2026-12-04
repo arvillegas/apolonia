@@ -41,7 +41,7 @@ export const DEFAULT_PLANTILLA_RECETA: PlantillaRecetaConfig = {
   mostrarVigencia: true,
   textoLegal:
     'Este documento es personal e intransferible. No se automedique y respete las dosis, horarios y duración indicados por su odontólogo.',
-  textoPiePagina: 'Muluc Clinic EHR · Conserve esta receta para su seguimiento clínico',
+  textoPiePagina: 'Apolonia · Conserve esta receta para su seguimiento clínico',
   etiquetaFirma: 'Firma del Médico Prescriptor',
   accionAlEmitir: 'ABRIR',
 };
@@ -198,7 +198,7 @@ export function PlantillaRecetaEditor({ canEdit, lang, onToast, onSaved }: Props
 
   const isCompactPaper = form.tamanoPapel === 'HALF_LETTER' || form.tamanoPapel === 'A5';
   const isLandscape = form.orientacion === 'LANDSCAPE';
-  const clinicName = clinica?.nombreEstablecimiento || 'Muluc Clinic EHR · Consultorio Dental';
+  const clinicName = clinica?.nombreEstablecimiento || 'Apolonia · Clínica Dental';
   const clinicAddr = clinica?.domicilioCompleto || 'Av. Reforma #123, Col. Juárez, CDMX';
   const clinicTel = clinica?.telefonoEstablecimiento || '55 1234 5678';
   const clinicLogo = clinica?.logoBase64 || null;
@@ -565,7 +565,7 @@ export function PlantillaRecetaEditor({ canEdit, lang, onToast, onSaved }: Props
                 disabled={!canEdit}
                 value={form.textoPiePagina || ''}
                 onChange={(e) => setForm((f) => ({ ...f, textoPiePagina: e.target.value }))}
-                placeholder="Muluc Clinic EHR · Conserve esta receta..."
+                placeholder="Apolonia · Conserve esta receta..."
                 className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs"
               />
             </div>
@@ -833,7 +833,7 @@ export function PlantillaRecetaEditor({ canEdit, lang, onToast, onSaved }: Props
 
             {/* Footer */}
             <div className="mt-3 pt-1.5 border-t border-slate-200 flex items-center justify-between text-[7.5px] text-slate-400">
-              <span className="truncate">{form.textoPiePagina || 'Muluc Clinic EHR'}</span>
+              <span className="truncate">{form.textoPiePagina || 'Apolonia'}</span>
               <span className="shrink-0 ml-2">Página 1 de 1</span>
             </div>
           </div>

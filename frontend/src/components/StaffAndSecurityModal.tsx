@@ -28,7 +28,7 @@ export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated
 
   // Clinic establishment config (Domicilio Completo y Logo para PDFs)
   const [clinicForm, setClinicForm] = useState({
-    nombreEstablecimiento: 'Muluc Clinic EHR · Consultorio Dental',
+    nombreEstablecimiento: 'Apolonia · Clínica Dental',
     domicilioCompleto: '',
     telefonoEstablecimiento: '',
     logoBase64: '',
@@ -91,7 +91,7 @@ export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated
     try {
       const cfg = await api.getConfiguracionClinica();
       setClinicForm({
-        nombreEstablecimiento: cfg.nombreEstablecimiento || 'Muluc Clinic EHR · Consultorio Dental',
+        nombreEstablecimiento: cfg.nombreEstablecimiento || 'Apolonia · Clínica Dental',
         domicilioCompleto: cfg.domicilioCompleto || '',
         telefonoEstablecimiento: cfg.telefonoEstablecimiento || '',
         logoBase64: cfg.logoBase64 || '',
@@ -978,7 +978,7 @@ export function StaffAndSecurityModal({ open, user, lang, onClose, onUserCreated
                 required
                 value={clinicForm.nombreEstablecimiento}
                 onChange={(e) => setClinicForm({ ...clinicForm, nombreEstablecimiento: e.target.value })}
-                placeholder="Ej. Muluc Clinic · Consultorio Dental"
+                placeholder="Ej. Apolonia · Clínica Dental"
                 className="w-full px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 text-white text-sm"
               />
             </div>

@@ -346,9 +346,9 @@ export function PatientDetailPanel({
             <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <img
-                  src="/muluc-logo.jpg"
-                  alt="Muluc Clinic EHR"
-                  className="w-9 h-9 rounded-xl object-cover border border-cyanBrand/40 shrink-0"
+                  src="/apolonia-icon.png"
+                  alt="Apolonia"
+                  className="w-9 h-9 rounded-xl bg-white p-0.5 object-contain border border-cyanBrand/40 shrink-0"
                 />
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">

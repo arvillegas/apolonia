@@ -115,7 +115,7 @@ public class WhatsappService {
                     cfg.idiomaPlantilla(),
                     "Paciente de Prueba",
                     "Mañana a las 10:00",
-                    "Dr(a). Muluc Clinic",
+                    "Dr(a). Apolonia",
                     "Sillón 1"
             );
         }

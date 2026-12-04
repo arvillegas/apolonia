@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calendar,
   CheckCircle2,
@@ -14,6 +14,15 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../services/api';
+import { useOdontogramaVoiceAgent } from '../hooks/useOdontogramaVoiceAgent';
+import {
+  detectWakeWordCommand,
+  isAdultFdi,
+  isChildFdi,
+  parseOdontogramaVoiceTranscript,
+  type OdontogramaVoiceAction,
+} from '../utils/odontogramaVoiceParser';
+import { OdontogramaVoiceBar, type VoiceCommandLogEntry } from './OdontogramaVoiceBar';
 import type { Lang } from '../i18n/translations';
 import type {
   Odontograma,
@@ -333,6 +342,82 @@ export function OdontogramaEditor({
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
 
+  // --- Voice agent & Undo state ---
+  const [undoStack, setUndoStack] = useState<
+    Array<{ piezas: Record<string, OdontogramaPieza>; tipoDenticion: 'adulto' | 'infantil' | 'mixta' }>
+  >([]);
+  const [voiceHighlightedTooth, setVoiceHighlightedTooth] = useState<string | null>(null);
+  const [voiceLogs, setVoiceLogs] = useState<VoiceCommandLogEntry[]>([]);
+  const voiceHighlightTimerRef = useRef<number | null>(null);
+  const piezasRef = useRef(piezas);
+  const tipoDenticionRef = useRef(tipoDenticion);
+  const activeToolRef = useRef(activeTool);
+
+  useEffect(() => {
+    piezasRef.current = piezas;
+  }, [piezas]);
+
+  useEffect(() => {
+    tipoDenticionRef.current = tipoDenticion;
+  }, [tipoDenticion]);
+
+  useEffect(() => {
+    activeToolRef.current = activeTool;
+  }, [activeTool]);
+
+  useEffect(() => {
+    return () => {
+      if (voiceHighlightTimerRef.current !== null) {
+        window.clearTimeout(voiceHighlightTimerRef.current);
+      }
+    };
+  }, []);
+
+  function clonePiezasMap(map: Record<string, OdontogramaPieza>): Record<string, OdontogramaPieza> {
+    const out: Record<string, OdontogramaPieza> = {};
+    for (const [k, v] of Object.entries(map)) {
+      out[k] = {
+        estado: v.estado,
+        superficies: v.superficies ? { ...v.superficies } : {},
+        nota: v.nota || '',
+      };
+    }
+    return out;
+  }
+
+  const pushUndoSnapshot = useCallback(
+    (snapshotPiezas: Record<string, OdontogramaPieza>, snapshotDenticion: 'adulto' | 'infantil' | 'mixta') => {
+      setUndoStack((prev) => [
+        ...prev.slice(-24),
+        { piezas: clonePiezasMap(snapshotPiezas), tipoDenticion: snapshotDenticion },
+      ]);
+    },
+    []
+  );
+
+  const flashVoiceTooth = useCallback((fdi: string) => {
+    setVoiceHighlightedTooth(fdi);
+    if (voiceHighlightTimerRef.current !== null) {
+      window.clearTimeout(voiceHighlightTimerRef.current);
+    }
+    voiceHighlightTimerRef.current = window.setTimeout(() => {
+      setVoiceHighlightedTooth(null);
+      voiceHighlightTimerRef.current = null;
+    }, 1800);
+  }, []);
+
+  const pushVoiceLog = useCallback((label: string, color: string) => {
+    const time = new Date().toLocaleTimeString(isEs ? 'es-MX' : 'en-US', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    setVoiceLogs((prev) => [
+      { id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, label, color, timestamp: time },
+      ...prev.slice(0, 3),
+    ]);
+  }, [isEs]);
+
   // --- History tab state ---
   const [historyList, setHistoryList] = useState<OdontogramaHistorialItem[]>(odontogramaHistorial);
   const [selectedHistoryId, setSelectedHistoryId] = useState<string>(odontogramaHistorial[0]?.id || '');
@@ -346,6 +431,9 @@ export function OdontogramaEditor({
     setObservaciones(odontograma?.observaciones || '');
     setSelectedTooth(null);
     setFindingFilter('todos');
+    setUndoStack([]);
+    setVoiceLogs([]);
+    setVoiceHighlightedTooth(null);
     setDirty(false);
   }, [pacienteId, odontograma?.id, odontograma?.actualizadoEn]);
 
@@ -467,6 +555,7 @@ export function OdontogramaEditor({
     const toolMeta = TOOL_CONFIG.find((t) => t.id === activeTool);
     if (!toolMeta) return;
 
+    pushUndoSnapshot(piezasRef.current, tipoDenticionRef.current);
     setPiezas((prev) => {
       const current: OdontogramaPieza = prev[fdi]
         ? {
@@ -533,6 +622,7 @@ export function OdontogramaEditor({
 
   function clearTooth(fdi: string) {
     if (readOnly) return;
+    pushUndoSnapshot(piezasRef.current, tipoDenticionRef.current);
     setPiezas((prev) => {
       const next = { ...prev };
       delete next[fdi];
@@ -543,10 +633,26 @@ export function OdontogramaEditor({
 
   function resetAll() {
     if (readOnly) return;
+    pushUndoSnapshot(piezasRef.current, tipoDenticionRef.current);
     setPiezas({});
     setObservaciones('');
     setDirty(true);
   }
+
+  const handleUndo = useCallback((): boolean => {
+    if (readOnly) return false;
+    let restored = false;
+    setUndoStack((prev) => {
+      if (prev.length === 0) return prev;
+      const last = prev[prev.length - 1];
+      setPiezas(last.piezas);
+      setTipoDenticion(last.tipoDenticion);
+      setDirty(true);
+      restored = true;
+      return prev.slice(0, -1);
+    });
+    return restored;
+  }, [readOnly]);
 
   async function handleSave() {
     if (readOnly) return;
@@ -582,6 +688,257 @@ export function OdontogramaEditor({
     }
   }
 
+  const handleSaveRef = useRef(handleSave);
+  useEffect(() => {
+    handleSaveRef.current = handleSave;
+  });
+
+  const voiceAgentRef = useRef<{
+    speakConfirmation: (text: string) => void;
+    activateAgent: () => void;
+    deactivateToStandby: () => void;
+  } | null>(null);
+
+  const handleVoiceTranscript = useCallback(
+    (transcript: string) => {
+      if (readOnly) return;
+      const parsed = parseOdontogramaVoiceTranscript(transcript, activeToolRef.current);
+
+      if (parsed.actions.length === 0) {
+        if (parsed.ignoredNumbers.length > 0) {
+          const bad = parsed.ignoredNumbers[0];
+          const msg = isEs
+            ? `El número ${bad} no corresponde a una pieza FDI válida.`
+            : `Number ${bad} is not a valid FDI tooth.`;
+          onToast?.(msg, true);
+          voiceAgentRef.current?.speakConfirmation(msg);
+        }
+        return;
+      }
+
+      // Check if any action mutates chart state -> push one Undo snapshot for the batch
+      const mutatesChart = parsed.actions.some(
+        (a) =>
+          a.type === 'PAINT_SURFACE' ||
+          a.type === 'SET_TOOTH_STATE' ||
+          a.type === 'CLEAR_TOOTH' ||
+          a.type === 'ADD_NOTE' ||
+          a.type === 'SET_DENTITION'
+      );
+
+      let workingPiezas = clonePiezasMap(piezasRef.current);
+      let workingDenticion = tipoDenticionRef.current;
+      if (mutatesChart) {
+        pushUndoSnapshot(workingPiezas, workingDenticion);
+      }
+
+      const spokenSummaries: string[] = [];
+      let lastTouchedFdi: string | null = null;
+      let shouldSave = false;
+      let shouldPause = false;
+
+      const ensureDentitionForFdi = (fdi: string) => {
+        if (isChildFdi(fdi) && workingDenticion === 'adulto') {
+          workingDenticion = 'mixta';
+        } else if (isAdultFdi(fdi) && workingDenticion === 'infantil') {
+          workingDenticion = 'mixta';
+        }
+      };
+
+      const applyAction = (action: OdontogramaVoiceAction) => {
+        switch (action.type) {
+          case 'PAINT_SURFACE': {
+            ensureDentitionForFdi(action.fdi);
+            const cur = workingPiezas[action.fdi] || { estado: 'normal', superficies: {}, nota: '' };
+            if (cur.estado === 'ausente') cur.estado = 'normal';
+            const sups = { ...(cur.superficies || {}) };
+            for (const s of action.surfaces) {
+              sups[s] = action.tool;
+            }
+            workingPiezas[action.fdi] = { ...cur, superficies: sups };
+            setActiveTool(action.tool);
+            lastTouchedFdi = action.fdi;
+
+            const toolMeta = TOOL_CONFIG.find((t) => t.id === action.tool);
+            const toolLabel = isEs ? toolMeta?.labelEs || action.tool : toolMeta?.labelEn || action.tool;
+            const surfText =
+              action.surfaces.length === SURFACE_KEYS.length
+                ? isEs
+                  ? 'todas las caras'
+                  : 'all surfaces'
+                : (isEs ? action.surfaceLabelsEs : action.surfaceLabelsEn).join(', ');
+            pushVoiceLog(`#${action.fdi} · ${toolLabel} (${surfText})`, toolMeta?.color || '#06B6D4');
+            spokenSummaries.push(
+              isEs
+                ? `Pieza ${action.fdi}, ${toolLabel}, ${surfText}`
+                : `Tooth ${action.fdi}, ${toolLabel}, ${surfText}`
+            );
+            break;
+          }
+          case 'SET_TOOTH_STATE': {
+            ensureDentitionForFdi(action.fdi);
+            const cur = workingPiezas[action.fdi] || { estado: 'normal', superficies: {}, nota: '' };
+            workingPiezas[action.fdi] = { ...cur, estado: action.tool };
+            setActiveTool(action.tool);
+            lastTouchedFdi = action.fdi;
+
+            const toolMeta = TOOL_CONFIG.find((t) => t.id === action.tool);
+            const toolLabel = isEs ? toolMeta?.labelEs || action.tool : toolMeta?.labelEn || action.tool;
+            pushVoiceLog(`#${action.fdi} · ${toolLabel}`, toolMeta?.color || '#A855F7');
+            spokenSummaries.push(isEs ? `Pieza ${action.fdi}, ${toolLabel}` : `Tooth ${action.fdi}, ${toolLabel}`);
+            break;
+          }
+          case 'CLEAR_TOOTH': {
+            delete workingPiezas[action.fdi];
+            setActiveTool('sano');
+            lastTouchedFdi = action.fdi;
+            pushVoiceLog(`#${action.fdi} · ${isEs ? 'Limpia / Sano' : 'Cleared'}`, '#CBD5E1');
+            spokenSummaries.push(isEs ? `Pieza ${action.fdi} limpia` : `Tooth ${action.fdi} cleared`);
+            break;
+          }
+          case 'ADD_NOTE': {
+            ensureDentitionForFdi(action.fdi);
+            const cur = workingPiezas[action.fdi] || { estado: 'normal', superficies: {}, nota: '' };
+            workingPiezas[action.fdi] = { ...cur, nota: action.note };
+            lastTouchedFdi = action.fdi;
+            pushVoiceLog(`#${action.fdi} · ${isEs ? 'Nota' : 'Note'}`, '#FBBF24');
+            spokenSummaries.push(isEs ? `Nota agregada en pieza ${action.fdi}` : `Note added on tooth ${action.fdi}`);
+            break;
+          }
+          case 'SET_ACTIVE_TOOL': {
+            setActiveTool(action.tool);
+            const toolMeta = TOOL_CONFIG.find((t) => t.id === action.tool);
+            const toolLabel = isEs ? toolMeta?.labelEs || action.tool : toolMeta?.labelEn || action.tool;
+            pushVoiceLog(`${isEs ? 'Herramienta' : 'Tool'}: ${toolLabel}`, toolMeta?.color || '#06B6D4');
+            spokenSummaries.push(isEs ? `Herramienta ${toolLabel}` : `Tool ${toolLabel}`);
+            break;
+          }
+          case 'SET_DENTITION': {
+            workingDenticion = action.denticion;
+            const dLabel =
+              action.denticion === 'infantil'
+                ? isEs
+                  ? 'Infantil'
+                  : 'Primary'
+                : action.denticion === 'mixta'
+                  ? isEs
+                    ? 'Mixta'
+                    : 'Mixed'
+                  : isEs
+                    ? 'Permanente'
+                    : 'Adult';
+            pushVoiceLog(`${isEs ? 'Dentición' : 'Dentition'}: ${dLabel}`, '#06B6D4');
+            spokenSummaries.push(isEs ? `Dentición ${dLabel}` : `${dLabel} dentition`);
+            break;
+          }
+          case 'UNDO': {
+            const didUndo = handleUndo();
+            if (didUndo) {
+              pushVoiceLog(isEs ? 'Deshacer aplicado' : 'Undo applied', '#F59E0B');
+              spokenSummaries.push(isEs ? 'Último cambio deshecho' : 'Undone');
+            } else {
+              spokenSummaries.push(isEs ? 'No hay cambios para deshacer' : 'Nothing to undo');
+            }
+            break;
+          }
+          case 'SAVE': {
+            shouldSave = true;
+            pushVoiceLog(isEs ? 'Guardando odontograma' : 'Saving odontogram', '#10B981');
+            spokenSummaries.push(isEs ? 'Guardando odontograma' : 'Saving odontogram');
+            break;
+          }
+          case 'PAUSE': {
+            shouldPause = true;
+            pushVoiceLog(isEs ? 'Agente pausado' : 'Agent paused', '#94A3B8');
+            spokenSummaries.push(isEs ? 'Agente pausado' : 'Agent paused');
+            break;
+          }
+        }
+      };
+
+      for (const act of parsed.actions) {
+        applyAction(act);
+      }
+
+      if (mutatesChart) {
+        setPiezas(workingPiezas);
+        if (workingDenticion !== tipoDenticionRef.current) {
+          setTipoDenticion(workingDenticion);
+        }
+        setDirty(true);
+      }
+
+      if (lastTouchedFdi) {
+        setSelectedTooth(lastTouchedFdi);
+        flashVoiceTooth(lastTouchedFdi);
+      }
+
+      if (spokenSummaries.length > 0) {
+        voiceAgentRef.current?.speakConfirmation(spokenSummaries.join('. '));
+      }
+
+      if (shouldPause) {
+        voiceAgentRef.current?.deactivateToStandby();
+      }
+      if (shouldSave) {
+        window.setTimeout(() => {
+          handleSaveRef.current();
+        }, 50);
+      }
+    },
+    [readOnly, isEs, onToast, pushUndoSnapshot, pushVoiceLog, flashVoiceTooth, handleUndo]
+  );
+
+  const handleManualVoiceCommand = useCallback(
+    (rawText: string) => {
+      const wake = detectWakeWordCommand(rawText);
+      if (wake?.kind === 'ACTIVATE') {
+        voiceAgentRef.current?.activateAgent();
+        if (wake.remainder) {
+          handleVoiceTranscript(wake.remainder);
+        }
+        return;
+      }
+      if (wake?.kind === 'DEACTIVATE') {
+        voiceAgentRef.current?.deactivateToStandby();
+        return;
+      }
+      handleVoiceTranscript(rawText);
+    },
+    [handleVoiceTranscript]
+  );
+
+  const handleVoiceActivationChange = useCallback(
+    (active: boolean) => {
+      pushVoiceLog(
+        active
+          ? isEs
+            ? 'Apolonia activada'
+            : 'Apolonia activated'
+          : isEs
+            ? 'Apolonia desactivada (En espera)'
+            : 'Apolonia deactivated (Standby)',
+        active ? '#10B981' : '#F59E0B'
+      );
+    },
+    [isEs, pushVoiceLog]
+  );
+
+  const voiceAgent = useOdontogramaVoiceAgent({
+    enabled: !readOnly && activeTab === 'actual',
+    lang,
+    onFinalTranscript: handleVoiceTranscript,
+    onActivationChange: handleVoiceActivationChange,
+  });
+
+  useEffect(() => {
+    voiceAgentRef.current = {
+      speakConfirmation: voiceAgent.speakConfirmation,
+      activateAgent: voiceAgent.activateAgent,
+      deactivateToStandby: voiceAgent.deactivateToStandby,
+    };
+  }, [voiceAgent.speakConfirmation, voiceAgent.activateAgent, voiceAgent.deactivateToStandby]);
+
   function loadHistoryIntoEditor(item: OdontogramaHistorialItem) {
     if (readOnly) return;
     setTipoDenticion(item.tipoDenticion || 'adulto');
@@ -613,6 +970,7 @@ export function OdontogramaEditor({
     const estado = data?.estado || 'normal';
     const sup = data?.superficies || {};
     const isSelected = opts.currentSelected === fdi;
+    const isVoiceFlashed = !opts.isReadOnlyChart && voiceHighlightedTooth === fdi;
     const isMissing = estado === 'ausente';
     const hasNote = Boolean(data?.nota?.trim());
     const matchesFilter = opts.activeFilter === 'todos' ? true : matchesFindingFilter(data, opts.activeFilter);
@@ -639,13 +997,15 @@ export function OdontogramaEditor({
         className={`flex flex-col items-center gap-0.5 p-1 rounded-xl transition-all ${
           dimmed ? 'opacity-25' : ''
         } ${
-          isSelected
-            ? 'bg-cyanBrand/15 ring-1 ring-cyanBrand'
-            : opts.highlightChanged
-              ? 'bg-amber-500/15 ring-1 ring-amber-400/70'
-              : opts.activeFilter !== 'todos' && matchesFilter
-                ? 'bg-cyanBrand/10 ring-1 ring-cyanBrand/55'
-                : 'hover:bg-white/5'
+          isVoiceFlashed
+            ? 'bg-emerald-500/25 ring-2 ring-emerald-400 animate-pulse'
+            : isSelected
+              ? 'bg-cyanBrand/15 ring-1 ring-cyanBrand'
+              : opts.highlightChanged
+                ? 'bg-amber-500/15 ring-1 ring-amber-400/70'
+                : opts.activeFilter !== 'todos' && matchesFilter
+                  ? 'bg-cyanBrand/10 ring-1 ring-cyanBrand/55'
+                  : 'hover:bg-white/5'
         }`}
       >
         {!isLower && (
@@ -981,6 +1341,37 @@ export function OdontogramaEditor({
               )}
             </div>
           </div>
+
+          {/* Hands-Free Voice Agent Bar (only when editable) */}
+          {!readOnly && (
+            <OdontogramaVoiceBar
+              lang={lang}
+              supported={voiceAgent.supported}
+              status={voiceAgent.status}
+              isListening={voiceAgent.isListening}
+              isStandby={voiceAgent.isStandby}
+              isMicOpen={voiceAgent.isMicOpen}
+              permissionState={voiceAgent.permissionState}
+              interimTranscript={voiceAgent.interimTranscript}
+              lastFinalTranscript={voiceAgent.lastFinalTranscript}
+              errorMessage={voiceAgent.errorMessage}
+              autoStart={voiceAgent.autoStart}
+              voiceFeedback={voiceAgent.voiceFeedback}
+              undoCount={undoStack.length}
+              recentLogs={voiceLogs}
+              onToggleListening={voiceAgent.toggleListening}
+              onTurnOffMic={() => voiceAgent.turnOffMic('paused')}
+              onToggleAutoStart={voiceAgent.setAutoStart}
+              onToggleVoiceFeedback={voiceAgent.setVoiceFeedback}
+              onUndo={() => {
+                const ok = handleUndo();
+                if (ok) {
+                  pushVoiceLog(isEs ? 'Deshacer aplicado' : 'Undo applied', '#F59E0B');
+                }
+              }}
+              onManualCommand={handleManualVoiceCommand}
+            />
+          )}
 
           {/* Tool Palette (only when editable) */}
           {!readOnly && (

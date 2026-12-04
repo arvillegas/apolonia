@@ -25,7 +25,7 @@ export const translations = {
     modalTitle: 'Registrar Nuevo Paciente',
     cancel: 'Cancelar',
     savePatient: 'Guardar Paciente',
-    footerRights: '© 2026 Muluc Tech. Todos los derechos reservados.',
+    footerRights: '© 2026 Apolonia. Todos los derechos reservados.',
     connectionError:
       'No se pudo conectar con la API de Spring Boot (http://localhost:8080). Verifica que el backend y PostgreSQL estén activos.',
   },
@@ -53,7 +53,7 @@ export const translations = {
     modalTitle: 'Register New Patient',
     cancel: 'Cancel',
     savePatient: 'Save Patient',
-    footerRights: '© 2026 Muluc Tech. All rights reserved.',
+    footerRights: '© 2026 Apolonia. All rights reserved.',
     connectionError:
       'Could not reach Spring Boot API (http://localhost:8080). Verify that the backend and PostgreSQL are running.',
   },

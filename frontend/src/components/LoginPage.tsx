@@ -75,14 +75,14 @@ export function LoginPage({ lang, onToggleLang, onLoginSuccess, onOpenPublicBook
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <img
-              src="/muluc-logo.jpg"
-              alt="Muluc Tech Logo Oficial"
-              className="w-11 h-11 rounded-xl object-cover border border-cyanBrand/40 shadow-cyan-glow shrink-0"
+              src="/apolonia-icon.png"
+              alt="Apolonia Logo"
+              className="w-11 h-11 rounded-xl bg-white p-1 object-contain border border-cyanBrand/40 shadow-cyan-glow shrink-0"
             />
             <div className="flex flex-col leading-none">
-              <span className="font-display font-extrabold text-xl tracking-tight text-white">Muluc</span>
-              <span className="font-display font-bold text-[11px] tracking-[0.32em] text-cyanBrand uppercase mt-0.5">
-                CLINIC EHR
+              <span className="font-display font-extrabold text-xl tracking-tight text-white">Apolonia</span>
+              <span className="font-display font-bold text-[10px] tracking-[0.18em] text-cyanBrand uppercase mt-0.5">
+                {isEs ? 'CLÍNICAS DENTALES' : 'DENTAL CLINICS'}
               </span>
             </div>
           </div>
@@ -108,9 +108,9 @@ export function LoginPage({ lang, onToggleLang, onLoginSuccess, onOpenPublicBook
             <div className="text-center space-y-3">
               <div className="inline-flex justify-center">
                 <img
-                  src="/muluc-logo.jpg"
-                  alt="Muluc Tech"
-                  className="w-20 h-20 rounded-2xl object-cover border border-cyanBrand/40 shadow-cyan-glow"
+                  src="/apolonia-logo.png"
+                  alt="Apolonia — Sistema para Clínicas Dentales"
+                  className="w-28 h-28 rounded-2xl bg-white p-2 object-contain border border-cyanBrand/40 shadow-cyan-glow"
                 />
               </div>
               <div>
@@ -246,7 +246,7 @@ export function LoginPage({ lang, onToggleLang, onLoginSuccess, onOpenPublicBook
           </button>
 
           <p className="text-center text-xs text-slate-500">
-            Muluc Tech • {isEs ? 'Sesiones protegidas con BCrypt + JWT + Auditoría' : 'Protected with BCrypt + JWT + Audit Log'}
+            Apolonia • {isEs ? 'Sesiones protegidas con BCrypt + JWT + Auditoría' : 'Protected with BCrypt + JWT + Audit Log'}
           </p>
         </div>
       </main>

@@ -17,6 +17,13 @@ import type {
   CitaPublicaConfirmada,
   ConfiguracionClinica,
   PlantillaRecetaConfig,
+  AtencionReporte,
+  DemografiaRiesgoReporte,
+  EpidemiologiaReporte,
+  FarmacoLegalReporte,
+  FinanzasReporte,
+  ReporteFiltros,
+  TratamientosReporte,
   ConsentimientoInformado,
   CrearCitaResponse,
   DashboardKpis,
@@ -717,4 +724,28 @@ export const api = {
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
   },
+
+  // Reportes y Estadísticas
+  getReporteAtencion: (filtros: ReporteFiltros) =>
+    request<AtencionReporte>(`/reportes/atencion${buildQuery(filtros)}`),
+  getReporteEpidemiologia: (filtros: ReporteFiltros) =>
+    request<EpidemiologiaReporte>(`/reportes/epidemiologia${buildQuery(filtros)}`),
+  getReporteDemografiaRiesgo: (filtros: ReporteFiltros) =>
+    request<DemografiaRiesgoReporte>(`/reportes/demografia-riesgo${buildQuery(filtros)}`),
+  getReporteFinanzas: (filtros: ReporteFiltros) =>
+    request<FinanzasReporte>(`/reportes/finanzas${buildQuery(filtros)}`),
+  getReporteTratamientos: (filtros: ReporteFiltros) =>
+    request<TratamientosReporte>(`/reportes/tratamientos${buildQuery(filtros)}`),
+  getReporteFarmacoLegal: (filtros: ReporteFiltros) =>
+    request<FarmacoLegalReporte>(`/reportes/farmaco-legal${buildQuery(filtros)}`),
 };
+
+function buildQuery(filtros: ReporteFiltros): string {
+  const params = new URLSearchParams();
+  if (filtros.desde) params.set('desde', filtros.desde);
+  if (filtros.hasta) params.set('hasta', filtros.hasta);
+  if (filtros.odontologoId) params.set('odontologoId', filtros.odontologoId);
+  if (filtros.sexo && filtros.sexo !== 'todos') params.set('sexo', filtros.sexo);
+  const qs = params.toString();
+  return qs ? `?${qs}` : '';
+}

@@ -114,7 +114,7 @@ export function ConsentimientoModal({
   const doctorNombre = `Dr(a). ${currentUser.nombre} ${currentUser.apellidos}`;
   const doctorProfesion = doctorRecord?.profesion || 'Cirujano Dentista';
   const doctorCedula = doctorRecord?.cedulaProfesional || '';
-  const clinicaNombre = configClinica?.nombreEstablecimiento || 'Muluc Clinic EHR · Consultorio Dental';
+  const clinicaNombre = configClinica?.nombreEstablecimiento || 'Apolonia · Clínica Dental';
   const clinicaDomicilio = configClinica?.domicilioCompleto || '';
   const pacienteNombre = `${paciente.nombre} ${paciente.apellidos}`;
   const pacienteEdad = `${paciente.edad} años`;
