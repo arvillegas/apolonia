@@ -4,10 +4,10 @@ import {
   AlertTriangle,
   Coffee,
   HeartPulse,
+  Lock,
   Pill,
   Plus,
   Save,
-  ShieldAlert,
   Siren,
   Smile,
   Stethoscope,
@@ -22,6 +22,7 @@ import type {
   CatalogoAntecedentePatologico,
   CatalogoAseguradora,
   CatalogoClasificacionMedicamento,
+  CatalogoMedicamento,
   ExpedienteCompleto,
   HabitosBucales,
   HabitosPersonales,
@@ -32,6 +33,8 @@ import type {
 } from '../types/clinic';
 import { AntecedentesPatologicosSelector } from './AntecedentesPatologicosSelector';
 import { AseguradoraCombobox } from './AseguradoraCombobox';
+import { MedicamentoCombobox } from './MedicamentoCombobox';
+import { deriveMedicalAlertsFromPathological } from '../utils/medicalAlerts';
 
 interface Props {
   expediente: ExpedienteCompleto;
@@ -39,6 +42,7 @@ interface Props {
   aseguradoras: CatalogoAseguradora[];
   antecedentesPatologicos: CatalogoAntecedentePatologico[];
   clasificacionMedicamentos: CatalogoClasificacionMedicamento[];
+  medicamentos: CatalogoMedicamento[];
   currentUser: UserProfile;
   lang: Lang;
   onRefresh: () => Promise<void>;
@@ -121,6 +125,7 @@ export function PreRegistroSection({
   aseguradoras,
   antecedentesPatologicos,
   clasificacionMedicamentos,
+  medicamentos,
   currentUser,
   lang,
   onRefresh,
@@ -168,7 +173,6 @@ export function PreRegistroSection({
 
   // --- Clinical history / intake anamnesis form ---
   const [savingHist, setSavingHist] = useState(false);
-  const [alertaOtro, setAlertaOtro] = useState<boolean>(Boolean(historialClinico?.alertaMedica));
   const [hist, setHist] = useState({
     motivoConsultaInicial: historialClinico?.motivoConsultaInicial || '',
     antecedentesMedicos: historialClinico?.antecedentesMedicos || '',
@@ -195,7 +199,8 @@ export function PreRegistroSection({
   });
 
   // --- Selectors for Medicamentos Actuales (Catálogo) & Antecedentes Familiares ---
-  const [selectedMedClasif, setSelectedMedClasif] = useState('');
+  const [selectedMedClasifId, setSelectedMedClasifId] = useState('');
+  const [selectedMedActualId, setSelectedMedActualId] = useState('');
   const [medDetalle, setMedDetalle] = useState('');
   const [selectedFamiliar, setSelectedFamiliar] = useState<string>(ANTECEDENTES_FAMILIARES_OPCIONES[0]);
   const [familiarDetalle, setFamiliarDetalle] = useState('');
@@ -203,13 +208,46 @@ export function PreRegistroSection({
   const medEntries = useMemo(() => parseEntries(hist.medicamentosActuales || ''), [hist.medicamentosActuales]);
   const famEntries = useMemo(() => parseEntries(hist.antecedentesFamiliares || ''), [hist.antecedentesFamiliares]);
 
-  const effectiveMedClasif = selectedMedClasif || medClassOptions[0]?.nombre || '';
+  // Alerta médica destacada (solo lectura — derivada automáticamente de Antecedentes Patológicos)
+  const {
+    hasCancer: alertaCancer,
+    hasDiabetes: alertaDiabetes,
+    hasHipertension: alertaHipertension,
+    hasOtro: alertaOtro,
+    hasAny: hasActiveMedicalAlert,
+    alertaMedicaTexto,
+  } = useMemo(
+    () => deriveMedicalAlertsFromPathological(hist.antecedentesMedicos),
+    [hist.antecedentesMedicos]
+  );
+
+  const selectedMedActualClasif = useMemo(
+    () => medClassOptions.find((c) => c.id === selectedMedClasifId) || null,
+    [medClassOptions, selectedMedClasifId]
+  );
+
+  const medsActualesFiltered = useMemo(() => {
+    if (!selectedMedClasifId) return [];
+    return medicamentos.filter((m) => m.activo !== false && m.clasificacionId === selectedMedClasifId);
+  }, [medicamentos, selectedMedClasifId]);
 
   // --- Allergy quick form ---
-  const [alergiaSustancia, setAlergiaSustancia] = useState('');
   const [alergiaTipo, setAlergiaTipo] = useState('medicamento');
+  const [alergiaMedClasifId, setAlergiaMedClasifId] = useState('');
+  const [alergiaMedicamentoId, setAlergiaMedicamentoId] = useState('');
+  const [alergiaSustancia, setAlergiaSustancia] = useState('');
   const [alergiaSeveridad, setAlergiaSeveridad] = useState('moderada');
   const [alergiaReaccion, setAlergiaReaccion] = useState('');
+
+  const selectedAlergiaClasif = useMemo(
+    () => medClassOptions.find((c) => c.id === alergiaMedClasifId) || null,
+    [medClassOptions, alergiaMedClasifId]
+  );
+
+  const alergiaMedsFiltered = useMemo(() => {
+    if (!alergiaMedClasifId) return [];
+    return medicamentos.filter((m) => m.activo !== false && m.clasificacionId === alergiaMedClasifId);
+  }, [medicamentos, alergiaMedClasifId]);
 
   useEffect(() => {
     setDemo({
@@ -236,7 +274,6 @@ export function PreRegistroSection({
   }, [paciente]);
 
   useEffect(() => {
-    setAlertaOtro(Boolean(historialClinico?.alertaMedica));
     setHist({
       motivoConsultaInicial: historialClinico?.motivoConsultaInicial || '',
       antecedentesMedicos: historialClinico?.antecedentesMedicos || '',
@@ -264,9 +301,32 @@ export function PreRegistroSection({
   }, [historialClinico, paciente.id]);
 
   function handleAddMedicamentoActual() {
-    if (!canEditClinical || !effectiveMedClasif) return;
-    const formatted = medDetalle.trim() ? `${effectiveMedClasif} (${medDetalle.trim()})` : effectiveMedClasif;
+    if (!canEditClinical) return;
+    if (!selectedMedClasifId) {
+      onToast(
+        isEs
+          ? 'Selecciona primero la clasificación del medicamento.'
+          : 'Please select a medication classification first.',
+        true
+      );
+      return;
+    }
+    const foundMed = medsActualesFiltered.find((m) => m.id === selectedMedActualId);
+    if (!foundMed) {
+      onToast(
+        isEs
+          ? 'Selecciona un medicamento del catálogo.'
+          : 'Please select a medication from the catalog.',
+        true
+      );
+      return;
+    }
+    const baseLabel = selectedMedActualClasif
+      ? `${foundMed.nombre} [${selectedMedActualClasif.nombre}]`
+      : foundMed.nombre;
+    const formatted = medDetalle.trim() ? `${baseLabel} (${medDetalle.trim()})` : baseLabel;
     if (medEntries.some((item) => item.toLowerCase() === formatted.toLowerCase())) {
+      setSelectedMedActualId('');
       setMedDetalle('');
       return;
     }
@@ -274,6 +334,7 @@ export function PreRegistroSection({
       ...prev,
       medicamentosActuales: [...medEntries, formatted].join(', '),
     }));
+    setSelectedMedActualId('');
     setMedDetalle('');
   }
 
@@ -335,11 +396,11 @@ export function PreRegistroSection({
         antecedentesOdontologicos: hist.primeraVezOdontologia ? null : hist.antecedentesOdontologicos || null,
         primeraVezOdontologia: hist.primeraVezOdontologia,
         medicamentosActuales: hist.medicamentosActuales || null,
-        esDiabetico: hist.esDiabetico,
-        detalleAtencionDiabetes: hist.esDiabetico ? hist.detalleAtencionDiabetes || null : null,
-        enAtencionCancer: hist.enAtencionCancer,
-        detalleAtencionCancer: hist.enAtencionCancer ? hist.detalleAtencionCancer || null : null,
-        esHipertenso: hist.esHipertenso,
+        esDiabetico: alertaDiabetes,
+        detalleAtencionDiabetes: alertaDiabetes ? hist.detalleAtencionDiabetes || null : null,
+        enAtencionCancer: alertaCancer,
+        detalleAtencionCancer: alertaCancer ? hist.detalleAtencionCancer || null : null,
+        esHipertenso: alertaHipertension,
         tieneCardiopatia: hist.tieneCardiopatia,
         tieneProblemasCoagulacion: hist.tieneProblemasCoagulacion,
         estaEmbarazada: hist.estaEmbarazada,
@@ -350,7 +411,7 @@ export function PreRegistroSection({
         ultimaVisitaDental: hist.ultimaVisitaDental || null,
         atencionUrgencia: hist.atencionUrgencia,
         sintomaUrgencia: hist.atencionUrgencia ? hist.sintomaUrgencia : null,
-        alertaMedica: alertaOtro && hist.alertaMedica.trim() ? hist.alertaMedica.trim() : null,
+        alertaMedica: alertaMedicaTexto.trim() || null,
         observacionesGenerales: hist.observacionesGenerales || null,
         habitosPersonales: hist.habitosPersonales,
         habitosBucales: hist.habitosBucales,
@@ -367,16 +428,45 @@ export function PreRegistroSection({
   }
 
   async function handleAddAllergy() {
-    if (!alergiaSustancia.trim()) return;
+    if (alergiaTipo === 'medicamento') {
+      if (!alergiaMedClasifId) {
+        onToast(
+          isEs
+            ? 'Selecciona primero la clasificación del medicamento.'
+            : 'Please select the medication classification first.',
+          true
+        );
+        return;
+      }
+      if (!alergiaMedicamentoId) {
+        onToast(
+          isEs
+            ? 'Selecciona un medicamento registrado en el catálogo.'
+            : 'Please select a medication from the catalog.',
+          true
+        );
+        return;
+      }
+    } else if (!alergiaSustancia.trim()) {
+      onToast(
+        isEs ? 'Escribe el nombre de la alergia.' : 'Please enter the allergy name.',
+        true
+      );
+      return;
+    }
+
     try {
       await api.crearAlergia(paciente.id, {
         tipo: alergiaTipo,
-        sustancia: alergiaSustancia,
+        medicamentoId: alergiaTipo === 'medicamento' ? alergiaMedicamentoId : null,
+        sustancia: alergiaTipo === 'medicamento' ? null : alergiaSustancia.trim(),
         reaccion: alergiaReaccion || null,
         severidad: alergiaSeveridad,
         registradoPor: defaultOdontologoId || null,
       });
       setAlergiaSustancia('');
+      setAlergiaMedicamentoId('');
+      setAlergiaMedClasifId('');
       setAlergiaReaccion('');
       await onRefresh();
       onToast(isEs ? 'Alergia registrada.' : 'Allergy recorded.');
@@ -736,147 +826,132 @@ export function PreRegistroSection({
             )}
           </div>
 
-          {/* Alerta médica destacada seleccionable (Cáncer, Diabetes, Hipertensión, Otro) */}
-          <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-400/35 space-y-3">
-            <p className="text-xs font-bold uppercase tracking-wider text-rose-300 flex items-center gap-1.5">
-              <ShieldAlert className="w-4 h-4" />
-              {isEs ? 'Alerta Médica Destacada (Cáncer, Diabetes, Hipertensión u Otro)' : 'Key Medical Alerts'}
-            </p>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              <label
-                className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer ${
-                  hist.enAtencionCancer
-                    ? 'bg-rose-500/20 border-rose-400/60 text-rose-100'
-                    : 'bg-card border-white/15 text-slate-300'
-                }`}
-              >
-                <input
-                  type="checkbox"
-                  disabled={!canEditClinical}
-                  checked={hist.enAtencionCancer}
-                  onChange={(e) => setHist({ ...hist, enAtencionCancer: e.target.checked })}
-                  className="accent-rose-500"
-                />
-                <span>{isEs ? 'Cáncer' : 'Cancer'}</span>
-              </label>
+          {/* Antecedentes Patológicos (Catálogo configurable — activa Alerta Médica automáticamente) */}
+          <AntecedentesPatologicosSelector
+            catalogo={antecedentesPatologicos}
+            value={hist.antecedentesMedicos}
+            onChange={(val) => setHist({ ...hist, antecedentesMedicos: val })}
+            lang={lang}
+            disabled={!canEditClinical}
+          />
 
-              <label
-                className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer ${
-                  hist.esDiabetico
-                    ? 'bg-amber-500/20 border-amber-400/60 text-amber-100'
-                    : 'bg-card border-white/15 text-slate-300'
-                }`}
-              >
-                <input
-                  type="checkbox"
-                  disabled={!canEditClinical}
-                  checked={hist.esDiabetico}
-                  onChange={(e) => setHist({ ...hist, esDiabetico: e.target.checked })}
-                  className="accent-amber-500"
-                />
-                <span>Diabetes</span>
-              </label>
-
-              <label
-                className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer ${
-                  hist.esHipertenso
-                    ? 'bg-amber-500/20 border-amber-400/60 text-amber-100'
-                    : 'bg-card border-white/15 text-slate-300'
-                }`}
-              >
-                <input
-                  type="checkbox"
-                  disabled={!canEditClinical}
-                  checked={hist.esHipertenso}
-                  onChange={(e) => setHist({ ...hist, esHipertenso: e.target.checked })}
-                  className="accent-amber-500"
-                />
-                <span>{isEs ? 'Hipertensión' : 'Hypertension'}</span>
-              </label>
-
-              <label
-                className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer ${
-                  alertaOtro
-                    ? 'bg-rose-500/20 border-rose-400/60 text-rose-100'
-                    : 'bg-card border-white/15 text-slate-300'
-                }`}
-              >
-                <input
-                  type="checkbox"
-                  disabled={!canEditClinical}
-                  checked={alertaOtro}
-                  onChange={(e) => {
-                    setAlertaOtro(e.target.checked);
-                    if (!e.target.checked) {
-                      setHist({ ...hist, alertaMedica: '' });
-                    }
-                  }}
-                  className="accent-rose-500"
-                />
-                <span>{isEs ? 'Otro' : 'Other'}</span>
-              </label>
+          {/* Alerta médica destacada (deshabilitada / solo lectura — se activa desde Antecedentes Patológicos) */}
+          <fieldset
+            disabled
+            aria-label={isEs ? 'Alerta Médica (solo lectura)' : 'Medical Alert (read-only)'}
+            className={`p-4 rounded-2xl border space-y-3 transition-all select-none ${
+              hasActiveMedicalAlert
+                ? 'bg-rose-500/10 border-rose-400/60 shadow-[0_0_20px_rgba(244,63,94,0.12)]'
+                : 'bg-obsidian/50 border-white/10 opacity-75'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-bold uppercase tracking-wider text-rose-300 flex items-center gap-1.5">
+                <AlertTriangle className="w-4 h-4" />
+                {isEs ? 'Alerta Médica' : 'Medical Alert'}
+              </p>
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/5 border border-white/10 text-slate-400">
+                  <Lock className="w-2.5 h-2.5" />
+                  {isEs ? 'Automática · Solo lectura' : 'Automatic · Read-only'}
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider ${
+                    hasActiveMedicalAlert
+                      ? 'bg-rose-500/25 border border-rose-400/60 text-rose-100'
+                      : 'bg-white/5 border border-white/10 text-slate-400'
+                  }`}
+                >
+                  {hasActiveMedicalAlert
+                    ? isEs
+                      ? 'Activa'
+                      : 'Active'
+                    : isEs
+                      ? 'Inactiva'
+                      : 'Inactive'}
+                </span>
+              </div>
             </div>
 
-            {alertaOtro && (
-              <div>
-                <label className="block text-[11px] font-semibold text-rose-200 mb-1">
-                  {isEs ? 'Especificar otra alerta médica' : 'Specify other medical alert'}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {(
+                [
+                  ['cancer', alertaCancer, isEs ? 'Cáncer' : 'Cancer'],
+                  ['diabetes', alertaDiabetes, 'Diabetes'],
+                  ['hipertension', alertaHipertension, isEs ? 'Hipertensión' : 'Hypertension'],
+                  ['otro', alertaOtro, isEs ? 'Otro' : 'Other'],
+                ] as const
+              ).map(([flag, checked, label]) => (
+                <label
+                  key={flag}
+                  className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold cursor-not-allowed transition-all ${
+                    checked
+                      ? 'bg-rose-500/20 border-rose-400/60 text-rose-100'
+                      : 'bg-card/60 border-white/10 text-slate-500'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    disabled
+                    readOnly
+                    className="accent-rose-500 pointer-events-none"
+                  />
+                  <span>{label}</span>
                 </label>
-                <input
-                  type="text"
-                  disabled={!canEditClinical}
-                  value={hist.alertaMedica}
-                  onChange={(e) => setHist({ ...hist, alertaMedica: e.target.value })}
-                  placeholder={isEs ? 'Ej. Anticoagulado, marcapasos, asma...' : 'e.g. Blood thinners...'}
-                  className="w-full px-3 py-2 rounded-xl bg-card border border-rose-400/40 text-white text-xs sm:text-sm disabled:opacity-60"
-                />
-              </div>
-            )}
+              ))}
+            </div>
 
-            {(hist.enAtencionCancer || hist.esDiabetico) && (
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+                {isEs
+                  ? 'Se activa automáticamente al agregar Cáncer, Diabetes, Hipertensión u Otro en Antecedentes Patológicos.'
+                  : 'Automatically activated when adding Cancer, Diabetes, Hypertension or Other in Pathological History.'}
+              </label>
+              <textarea
+                rows={2}
+                disabled
+                readOnly
+                value={alertaMedicaTexto}
+                placeholder={isEs ? 'Sin alertas médicas activas...' : 'No active medical alerts...'}
+                className="w-full px-3.5 py-2 rounded-xl bg-card/50 border border-white/10 text-slate-300 text-xs sm:text-sm cursor-not-allowed resize-none disabled:opacity-80"
+              />
+            </div>
+
+            {((alertaCancer && hist.detalleAtencionCancer) || (alertaDiabetes && hist.detalleAtencionDiabetes)) && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-                {hist.enAtencionCancer && (
+                {alertaCancer && hist.detalleAtencionCancer && (
                   <div className="space-y-1">
                     <label className="block text-[11px] font-semibold text-rose-200">
                       {isEs ? 'Detalle de atención por Cáncer' : 'Cancer care details'}
                     </label>
                     <textarea
                       rows={2}
-                      disabled={!canEditClinical}
+                      disabled
+                      readOnly
                       value={hist.detalleAtencionCancer}
-                      onChange={(e) => setHist({ ...hist, detalleAtencionCancer: e.target.value })}
-                      placeholder={
-                        isEs
-                          ? 'Tipo de cáncer, quimioterapia/radioterapia, bifosfonatos, autorización oncológica...'
-                          : 'Cancer type, chemo/radiotherapy, bisphosphonates...'
-                      }
-                      className="w-full px-3 py-2 rounded-xl bg-card border border-rose-400/35 text-white text-xs"
+                      className="w-full px-3 py-2 rounded-xl bg-card/50 border border-rose-400/25 text-slate-300 text-xs cursor-not-allowed resize-none"
                     />
                   </div>
                 )}
 
-                {hist.esDiabetico && (
+                {alertaDiabetes && hist.detalleAtencionDiabetes && (
                   <div className="space-y-1">
                     <label className="block text-[11px] font-semibold text-amber-200">
                       {isEs ? 'Detalle de atención por Diabetes' : 'Diabetes care details'}
                     </label>
                     <textarea
                       rows={2}
-                      disabled={!canEditClinical}
+                      disabled
+                      readOnly
                       value={hist.detalleAtencionDiabetes}
-                      onChange={(e) => setHist({ ...hist, detalleAtencionDiabetes: e.target.value })}
-                      placeholder={
-                        isEs
-                          ? 'Tipo 1/2, última glucosa o HbA1c, insulina / hipoglucemiantes...'
-                          : 'Type 1/2, latest glucose/HbA1c, medications...'
-                      }
-                      className="w-full px-3 py-2 rounded-xl bg-card border border-amber-400/35 text-white text-xs"
+                      className="w-full px-3 py-2 rounded-xl bg-card/50 border border-amber-400/25 text-slate-300 text-xs cursor-not-allowed resize-none"
                     />
                   </div>
                 )}
               </div>
             )}
-          </div>
+          </fieldset>
 
           {/* Alergias registradas */}
           <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-400/30 space-y-2.5">
@@ -909,46 +984,128 @@ export function PreRegistroSection({
                 NO REFIERE
               </span>
             )}
-            <div className="grid grid-cols-1 sm:grid-cols-5 gap-2">
-              <input
-                type="text"
-                value={alergiaSustancia}
-                onChange={(e) => setAlergiaSustancia(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    handleAddAllergy();
-                  }
-                }}
-                placeholder={isEs ? '+ Nueva alergia (ej. Lidocaína)' : '+ New allergy'}
-                className="sm:col-span-2 px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs"
-              />
-              <select
-                value={alergiaTipo}
-                onChange={(e) => setAlergiaTipo(e.target.value)}
-                className="px-2.5 py-2 rounded-xl bg-card border border-white/15 text-white text-xs"
-              >
-                <option value="medicamento">{isEs ? 'Medicamento' : 'Drug'}</option>
-                <option value="anestesia">{isEs ? 'Anestesia' : 'Anesthesia'}</option>
-                <option value="latex">{isEs ? 'Látex' : 'Latex'}</option>
-                <option value="material_dental">{isEs ? 'Material dental' : 'Dental material'}</option>
-              </select>
-              <select
-                value={alergiaSeveridad}
-                onChange={(e) => setAlergiaSeveridad(e.target.value)}
-                className="px-2.5 py-2 rounded-xl bg-card border border-white/15 text-white text-xs"
-              >
-                <option value="leve">{isEs ? 'Leve' : 'Mild'}</option>
-                <option value="moderada">{isEs ? 'Moderada' : 'Moderate'}</option>
-                <option value="severa">{isEs ? 'Severa' : 'Severe'}</option>
-              </select>
-              <button
-                type="button"
-                onClick={handleAddAllergy}
-                className="px-3 py-2 rounded-xl bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/40 text-rose-100 font-bold text-xs cursor-pointer"
-              >
-                + {isEs ? 'Alergia' : 'Allergy'}
-              </button>
+            <div
+              className={`grid grid-cols-1 gap-2 items-end ${
+                alergiaTipo === 'medicamento'
+                  ? 'sm:grid-cols-2 lg:grid-cols-12'
+                  : 'sm:grid-cols-2 lg:grid-cols-12'
+              }`}
+            >
+              {/* 1. Tipo de Alergia */}
+              <div className="lg:col-span-2">
+                <label className="block text-[10px] font-semibold text-rose-200/80 mb-1">
+                  {isEs ? 'Tipo de alergia' : 'Allergy type'}
+                </label>
+                <select
+                  value={alergiaTipo}
+                  onChange={(e) => {
+                    setAlergiaTipo(e.target.value);
+                    setAlergiaMedClasifId('');
+                    setAlergiaMedicamentoId('');
+                    setAlergiaSustancia('');
+                  }}
+                  aria-label={isEs ? 'Tipo de alergia' : 'Allergy type'}
+                  className="w-full px-2.5 py-2 rounded-xl bg-card border border-white/15 text-white text-xs font-semibold"
+                >
+                  <option value="medicamento">{isEs ? 'Medicamento' : 'Drug'}</option>
+                  <option value="anestesia">{isEs ? 'Anestesia' : 'Anesthesia'}</option>
+                  <option value="latex">{isEs ? 'Látex' : 'Latex'}</option>
+                  <option value="material_dental">{isEs ? 'Material dental' : 'Dental material'}</option>
+                  <option value="otro">{isEs ? 'Otro' : 'Other'}</option>
+                </select>
+              </div>
+
+              {/* 2. Si es Medicamento -> Clasificación + Medicamento (estricto del catálogo, habilitado tras seleccionar clasificación) */}
+              {alergiaTipo === 'medicamento' ? (
+                <>
+                  <div className="lg:col-span-3">
+                    <label className="block text-[10px] font-semibold text-rose-200/80 mb-1">
+                      {isEs ? 'Clasificación de medicamentos' : 'Medication class'}
+                    </label>
+                    <select
+                      value={alergiaMedClasifId}
+                      onChange={(e) => {
+                        setAlergiaMedClasifId(e.target.value);
+                        setAlergiaMedicamentoId('');
+                      }}
+                      aria-label={isEs ? 'Clasificación de medicamentos' : 'Medication classification'}
+                      className="w-full px-2.5 py-2 rounded-xl bg-card border border-cyanBrand/40 text-white text-xs font-semibold"
+                    >
+                      <option value="">
+                        {isEs ? 'Seleccionar clasificación...' : 'Select classification...'}
+                      </option>
+                      {medClassOptions.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.nombre} ({item.codigo})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="lg:col-span-3">
+                    <label className="block text-[10px] font-semibold text-rose-200/80 mb-1">
+                      {isEs ? 'Medicamento del catálogo (buscar / seleccionar)' : 'Catalog medication (search / select)'}
+                    </label>
+                    <MedicamentoCombobox
+                      medicamentos={alergiaMedsFiltered}
+                      selectedId={alergiaMedicamentoId}
+                      onSelect={(med) => setAlergiaMedicamentoId(med?.id || '')}
+                      onEnter={handleAddAllergy}
+                      lang={lang}
+                      disabled={!alergiaMedClasifId}
+                      clasificacionNombre={selectedAlergiaClasif?.nombre}
+                    />
+                  </div>
+                </>
+              ) : (
+                /* 2b. Otro tipo de alergia -> Campo de texto Nombre */
+                <div className="lg:col-span-6">
+                  <label className="block text-[10px] font-semibold text-rose-200/80 mb-1">
+                    {isEs ? 'Nombre de la alergia / sustancia' : 'Allergy / substance name'}
+                  </label>
+                  <input
+                    type="text"
+                    value={alergiaSustancia}
+                    onChange={(e) => setAlergiaSustancia(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddAllergy();
+                      }
+                    }}
+                    placeholder={isEs ? '+ Nombre de la alergia (ej. Lidocaína, Látex)' : '+ Allergy name'}
+                    className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs"
+                  />
+                </div>
+              )}
+
+              {/* 3. Grado (Severidad) */}
+              <div className="lg:col-span-2">
+                <label className="block text-[10px] font-semibold text-rose-200/80 mb-1">
+                  {isEs ? 'Grado' : 'Severity'}
+                </label>
+                <select
+                  value={alergiaSeveridad}
+                  onChange={(e) => setAlergiaSeveridad(e.target.value)}
+                  aria-label={isEs ? 'Grado de alergia' : 'Allergy severity'}
+                  className="w-full px-2.5 py-2 rounded-xl bg-card border border-white/15 text-white text-xs"
+                >
+                  <option value="leve">{isEs ? 'Leve' : 'Mild'}</option>
+                  <option value="moderada">{isEs ? 'Moderada' : 'Moderate'}</option>
+                  <option value="severa">{isEs ? 'Severa' : 'Severe'}</option>
+                </select>
+              </div>
+
+              {/* 4. Botón Agregar */}
+              <div className="lg:col-span-2">
+                <button
+                  type="button"
+                  onClick={handleAddAllergy}
+                  className="w-full px-3 py-2 rounded-xl bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/40 text-rose-100 font-bold text-xs cursor-pointer whitespace-nowrap"
+                >
+                  + {isEs ? 'Alergia' : 'Allergy'}
+                </button>
+              </div>
             </div>
           </div>
 
@@ -1078,15 +1235,6 @@ export function PreRegistroSection({
             </div>
           </div>
 
-          {/* Antecedentes Patológicos (Catálogo configurable) */}
-          <AntecedentesPatologicosSelector
-            catalogo={antecedentesPatologicos}
-            value={hist.antecedentesMedicos}
-            onChange={(val) => setHist({ ...hist, antecedentesMedicos: val })}
-            lang={lang}
-            disabled={!canEditClinical}
-          />
-
           {/* Antecedentes Odontológicos (con opción Primera Vez) */}
           <div className="p-3.5 rounded-2xl bg-obsidian/70 border border-white/15 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1168,32 +1316,62 @@ export function PreRegistroSection({
             )}
 
             {canEditClinical && (
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                <select
-                  value={effectiveMedClasif}
-                  onChange={(e) => setSelectedMedClasif(e.target.value)}
-                  aria-label={isEs ? 'Clasificación general de medicamento' : 'Medication general class'}
-                  className="sm:col-span-5 px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm font-semibold"
-                >
-                  {medClassOptions.map((item) => (
-                    <option key={item.id} value={item.nombre}>
-                      {item.nombre}
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                <div className="sm:col-span-3">
+                  <label className="block text-[10px] text-slate-400 mb-1">
+                    {isEs ? 'Clasificación' : 'Classification'}
+                  </label>
+                  <select
+                    value={selectedMedClasifId}
+                    onChange={(e) => {
+                      setSelectedMedClasifId(e.target.value);
+                      setSelectedMedActualId('');
+                    }}
+                    aria-label={isEs ? 'Clasificación general de medicamento' : 'Medication general class'}
+                    className="w-full px-3 py-2 rounded-xl bg-card border border-cyanBrand/40 text-white text-xs font-semibold"
+                  >
+                    <option value="">
+                      {isEs ? 'Seleccionar clasificación...' : 'Select classification...'}
                     </option>
-                  ))}
-                </select>
-                <input
-                  type="text"
-                  value={medDetalle}
-                  onChange={(e) => setMedDetalle(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleAddMedicamentoActual();
-                    }
-                  }}
-                  placeholder={isEs ? 'Nombre / dosis opcional (ej. Metformina 850mg)' : 'Optional name / dose'}
-                  className="sm:col-span-5 px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                />
+                    {medClassOptions.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.nombre} ({item.codigo})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="sm:col-span-4">
+                  <label className="block text-[10px] text-slate-400 mb-1">
+                    {isEs ? 'Medicamento del catálogo' : 'Catalog medication'}
+                  </label>
+                  <MedicamentoCombobox
+                    medicamentos={medsActualesFiltered}
+                    selectedId={selectedMedActualId}
+                    onSelect={(med) => setSelectedMedActualId(med?.id || '')}
+                    onEnter={handleAddMedicamentoActual}
+                    lang={lang}
+                    disabled={!selectedMedClasifId}
+                    clasificacionNombre={selectedMedActualClasif?.nombre}
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <label className="block text-[10px] text-slate-400 mb-1">
+                    {isEs ? 'Dosis / nota (opcional)' : 'Dose / note (optional)'}
+                  </label>
+                  <input
+                    type="text"
+                    value={medDetalle}
+                    onChange={(e) => setMedDetalle(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddMedicamentoActual();
+                      }
+                    }}
+                    placeholder={isEs ? 'Ej. 1 tableta c/12h' : 'e.g. 1 tab q12h'}
+                    className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs"
+                  />
+                </div>
                 <button
                   type="button"
                   onClick={handleAddMedicamentoActual}
@@ -1241,36 +1419,46 @@ export function PreRegistroSection({
             )}
 
             {canEditClinical && (
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                <select
-                  value={selectedFamiliar}
-                  onChange={(e) => setSelectedFamiliar(e.target.value)}
-                  aria-label={isEs ? 'Parentesco familiar' : 'Family member'}
-                  className="sm:col-span-5 px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm font-semibold"
-                >
-                  {ANTECEDENTES_FAMILIARES_OPCIONES.map((opt) => (
-                    <option key={opt} value={opt}>
-                      {opt}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="text"
-                  value={familiarDetalle}
-                  onChange={(e) => setFamiliarDetalle(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleAddAntecedenteFamiliar();
-                    }
-                  }}
-                  placeholder={isEs ? 'Padecimiento opcional (ej. Diabetes, Hipertensión...)' : 'Optional condition'}
-                  className="sm:col-span-5 px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                <div className="sm:col-span-5">
+                  <label className="block text-[10px] font-semibold text-slate-400 mb-1">
+                    {isEs ? 'Parentesco familiar' : 'Family member'}
+                  </label>
+                  <select
+                    value={selectedFamiliar}
+                    onChange={(e) => setSelectedFamiliar(e.target.value)}
+                    aria-label={isEs ? 'Parentesco familiar' : 'Family member'}
+                    className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm font-semibold"
+                  >
+                    {ANTECEDENTES_FAMILIARES_OPCIONES.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="sm:col-span-5">
+                  <label className="block text-[10px] font-semibold text-slate-400 mb-1">
+                    {isEs ? 'Padecimiento (opcional)' : 'Condition (optional)'}
+                  </label>
+                  <input
+                    type="text"
+                    value={familiarDetalle}
+                    onChange={(e) => setFamiliarDetalle(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddAntecedenteFamiliar();
+                      }
+                    }}
+                    placeholder={isEs ? 'Ej. Diabetes, Hipertensión...' : 'e.g. Diabetes, Hypertension...'}
+                    className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                  />
+                </div>
                 <button
                   type="button"
                   onClick={handleAddAntecedenteFamiliar}
-                  className="sm:col-span-2 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-cyanBrand/20 hover:bg-cyanBrand/35 border border-cyanBrand/45 text-cyanBrand font-bold text-xs cursor-pointer"
+                  className="sm:col-span-2 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-cyanBrand/20 hover:bg-cyanBrand/35 border border-cyanBrand/45 text-cyanBrand font-bold text-xs cursor-pointer h-[38px]"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>{isEs ? 'Agregar' : 'Add'}</span>

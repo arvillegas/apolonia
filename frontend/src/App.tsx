@@ -538,6 +538,8 @@ export default function App() {
         open={modalOpen}
         aseguradoras={aseguradoras}
         antecedentesPatologicos={antecedentesPatologicos}
+        clasificacionMedicamentos={clasificacionMedicamentos}
+        medicamentos={medicamentos}
         lang={lang}
         onClose={() => setModalOpen(false)}
         onSubmit={handleCreatePatient}

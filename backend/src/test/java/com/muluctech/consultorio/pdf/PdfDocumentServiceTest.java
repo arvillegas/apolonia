@@ -40,7 +40,7 @@ class PdfDocumentServiceTest {
                 "Arquitecta", "O+", null, null, null, "GNP Seguros", "POL-123", null
         );
         List<AlergiaDto> alergias = List.of(
-                new AlergiaDto(UUID.randomUUID(), pacId, "medicamento", "Penicilina", "Urticaria", "severa", true, OffsetDateTime.now())
+                new AlergiaDto(UUID.randomUUID(), pacId, "medicamento", null, null, null, null, null, "Penicilina", "Urticaria", "severa", true, OffsetDateTime.now())
         );
 
         // 1. Consentimiento Informado

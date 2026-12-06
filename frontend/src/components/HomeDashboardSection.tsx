@@ -532,18 +532,24 @@ export function HomeDashboardSection({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <select
-                value={doctorFilter}
-                onChange={(e) => setDoctorFilter(e.target.value)}
-                className="px-3 py-2 rounded-xl bg-obsidian border border-white/15 text-xs text-white"
-              >
-                <option value="todos">{isEs ? 'Todos los odontólogos' : 'All dentists'}</option>
-                {odontologos.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    Dr(a). {o.nombre} {o.apellidos}
-                  </option>
-                ))}
-              </select>
+              <div className="inline-flex items-center gap-1.5">
+                <label className="text-[11px] font-semibold text-slate-400 shrink-0">
+                  {isEs ? 'Odontólogo:' : 'Dentist:'}
+                </label>
+                <select
+                  value={doctorFilter}
+                  onChange={(e) => setDoctorFilter(e.target.value)}
+                  aria-label={isEs ? 'Filtrar agenda por odontólogo' : 'Filter schedule by dentist'}
+                  className="px-3 py-2 rounded-xl bg-obsidian border border-white/15 text-xs text-white"
+                >
+                  <option value="todos">{isEs ? 'Todos los odontólogos' : 'All dentists'}</option>
+                  {odontologos.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      Dr(a). {o.nombre} {o.apellidos}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
               <div className="inline-flex p-1 rounded-xl bg-obsidian border border-white/10">
                 {(

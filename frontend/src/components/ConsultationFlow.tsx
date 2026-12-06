@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   Activity,
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Calendar,
@@ -49,6 +50,7 @@ import type {
 import { Cie10Combobox } from './Cie10Combobox';
 import { ClinicalImageGallery } from './ClinicalImageGallery';
 import { ConsentimientoModal } from './ConsentimientoModal';
+import { MedicamentoCombobox } from './MedicamentoCombobox';
 import { RequiredMark } from './RequiredMark';
 import { OdontogramaEditor } from './OdontogramaEditor';
 import { PatientSummarySection } from './PatientSummarySection';
@@ -656,8 +658,13 @@ export function ConsultationFlow({
   }
 
   function addMedToRxDraft() {
-    if (!rxMedNombre.trim()) {
-      onToast(isEs ? 'Ingresa la denominación genérica del medicamento.' : 'Enter the generic medication name.', true);
+    if (!rxSelectedMedId || !rxMedNombre.trim()) {
+      onToast(
+        isEs
+          ? 'Selecciona un medicamento del catálogo para agregarlo a la receta.'
+          : 'Select a medication from the catalog to add it to the prescription.',
+        true
+      );
       return;
     }
     setRxDraftMeds((prev) => [
@@ -681,7 +688,7 @@ export function ConsultationFlow({
     e.preventDefault();
     if (issuingRx) return;
     const medsPayload = [...rxDraftMeds];
-    if (rxMedNombre.trim()) {
+    if (rxSelectedMedId && rxMedNombre.trim()) {
       medsPayload.push({
         medicamento: rxMedNombre.trim(),
         presentacion: rxMedPres.trim() || null,
@@ -692,7 +699,12 @@ export function ConsultationFlow({
       });
     }
     if (medsPayload.length === 0) {
-      onToast(isEs ? 'Agrega al menos un medicamento a la receta.' : 'Add at least one medication.', true);
+      onToast(
+        isEs
+          ? 'Selecciona y agrega al menos un medicamento del catálogo a la receta.'
+          : 'Select and add at least one catalog medication.',
+        true
+      );
       return;
     }
 
@@ -1217,33 +1229,43 @@ export function ConsultationFlow({
                   />
                 </div>
               </div>
-              <div className="flex flex-col sm:flex-row items-center gap-2.5">
+              <div className="flex flex-col sm:flex-row sm:items-end gap-2.5">
                 {consultas.length > 0 && (
-                  <select
-                    value={fileConsultaId}
-                    onChange={(e) => setFileConsultaId(e.target.value)}
-                    aria-label={isEs ? 'Asociar a consulta' : 'Link to consultation'}
-                    className="w-full sm:w-72 px-2.5 py-2 rounded-lg bg-obsidian border border-white/15 text-white text-xs shrink-0"
-                  >
-                    <option value="">
-                      {isEs ? 'Consulta actual / Fecha de hoy' : 'Current visit / Today'}
-                    </option>
-                    {consultas.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {formatDateTime(c.fechaConsulta)} — {c.motivoConsulta || c.diagnostico}
+                  <div className="w-full sm:w-72 shrink-0">
+                    <label className="block text-[11px] text-slate-400 mb-1">
+                      {isEs ? 'Asociar a consulta' : 'Link to consultation'}
+                    </label>
+                    <select
+                      value={fileConsultaId}
+                      onChange={(e) => setFileConsultaId(e.target.value)}
+                      aria-label={isEs ? 'Asociar a consulta' : 'Link to consultation'}
+                      className="w-full px-2.5 py-2 rounded-lg bg-obsidian border border-white/15 text-white text-xs"
+                    >
+                      <option value="">
+                        {isEs ? 'Consulta actual / Fecha de hoy' : 'Current visit / Today'}
                       </option>
-                    ))}
-                  </select>
+                      {consultas.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {formatDateTime(c.fechaConsulta)} — {c.motivoConsulta || c.diagnostico}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 )}
-                <input
-                  type="file"
-                  accept="image/*,.pdf"
-                  onChange={(e) => setFileObj(e.target.files?.[0] || null)}
-                  className="flex-1 w-full text-xs text-slate-300 file:mr-2.5 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-cyanBrand/20 file:text-cyanBrand file:font-bold"
-                />
+                <div className="flex-1 w-full">
+                  <label className="block text-[11px] text-slate-400 mb-1">
+                    {isEs ? 'Archivo clínico (imagen o PDF)' : 'Clinical file (image or PDF)'}
+                  </label>
+                  <input
+                    type="file"
+                    accept="image/*,.pdf"
+                    onChange={(e) => setFileObj(e.target.files?.[0] || null)}
+                    className="w-full text-xs text-slate-300 file:mr-2.5 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-cyanBrand/20 file:text-cyanBrand file:font-bold"
+                  />
+                </div>
                 <button
                   type="submit"
-                  className="w-full sm:w-auto px-4 py-2 rounded-xl bg-cyanBrand hover:bg-sky-300 text-obsidian font-bold text-xs cursor-pointer shrink-0"
+                  className="w-full sm:w-auto px-4 py-2 rounded-xl bg-cyanBrand hover:bg-sky-300 text-obsidian font-bold text-xs cursor-pointer shrink-0 h-[34px]"
                 >
                   {isEs ? 'Subir archivo' : 'Upload'}
                 </button>
@@ -1336,14 +1358,19 @@ export function ConsultationFlow({
                 <p className="text-[11px] font-bold uppercase tracking-wider text-cyanBrand">
                   {isEs ? 'Signos Vitales (Editables por cita / consulta)' : 'Vital Signs (Editable per visit)'}
                 </p>
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-                  <input
-                    type="text"
-                    value={noteMotivo}
-                    onChange={(e) => setNoteMotivo(e.target.value)}
-                    placeholder={isEs ? 'Motivo de la consulta' : 'Chief complaint'}
-                    className="px-3 py-2 rounded-xl bg-obsidian border border-white/15 text-white text-xs sm:text-sm"
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end">
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-400 mb-0.5">
+                      {isEs ? 'Motivo de la consulta' : 'Chief complaint'}
+                    </label>
+                    <input
+                      type="text"
+                      value={noteMotivo}
+                      onChange={(e) => setNoteMotivo(e.target.value)}
+                      placeholder={isEs ? 'Ej. Dolor molar, revisión...' : 'e.g. Toothache, checkup...'}
+                      className="w-full px-3 py-2 rounded-xl bg-obsidian border border-white/15 text-white text-xs sm:text-sm"
+                    />
+                  </div>
                   <div>
                     <label className="block text-[10px] font-semibold text-slate-400 mb-0.5">
                       {isEs ? 'Saturación de Oxígeno (SpO₂ %)' : 'Oxygen Saturation (SpO₂ %)'}
@@ -1383,13 +1410,18 @@ export function ConsultationFlow({
                 </div>
               </div>
 
-              <textarea
-                rows={2}
-                value={noteExploracion}
-                onChange={(e) => setNoteExploracion(e.target.value)}
-                placeholder={isEs ? 'Hallazgos de exploración intraoral / extraoral' : 'Clinical exam findings'}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-              />
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  {isEs ? 'Hallazgos de exploración intraoral / extraoral' : 'Clinical exam findings'}
+                </label>
+                <textarea
+                  rows={2}
+                  value={noteExploracion}
+                  onChange={(e) => setNoteExploracion(e.target.value)}
+                  placeholder={isEs ? 'Describe hallazgos clínicos...' : 'Describe clinical exam findings...'}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                />
+              </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
                 <div className="sm:col-span-4">
@@ -1443,13 +1475,18 @@ export function ConsultationFlow({
                 </div>
               </div>
 
-              <input
-                type="text"
-                value={noteIndicaciones}
-                onChange={(e) => setNoteIndicaciones(e.target.value)}
-                placeholder={isEs ? 'Indicaciones postoperatorias / plan para siguiente cita' : 'Post-op instructions'}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-              />
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  {isEs ? 'Indicaciones postoperatorias / plan para siguiente cita' : 'Post-op instructions / next visit plan'}
+                </label>
+                <input
+                  type="text"
+                  value={noteIndicaciones}
+                  onChange={(e) => setNoteIndicaciones(e.target.value)}
+                  placeholder={isEs ? 'Ej. Dieta blanda, control en 7 días...' : 'e.g. Soft diet, follow-up in 7 days...'}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                />
+              </div>
 
               <div className="flex justify-end">
                 <button
@@ -1926,36 +1963,52 @@ export function ConsultationFlow({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                <select
-                  value={planTratId || catalogo[0]?.id || ''}
-                  onChange={(e) => setPlanTratId(e.target.value)}
-                  className="sm:col-span-6 px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs"
-                >
-                  {catalogo.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.nombre} ({currency(c.precioBase)})
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="text"
-                  value={planPieza}
-                  onChange={(e) => setPlanPieza(e.target.value)}
-                  placeholder="Pieza FDI"
-                  className="sm:col-span-2 px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs"
-                />
-                <input
-                  type="number"
-                  min={1}
-                  value={planCantidad}
-                  onChange={(e) => setPlanCantidad(Number(e.target.value) || 1)}
-                  className="sm:col-span-2 px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                <div className="sm:col-span-6">
+                  <label className="block text-[11px] text-slate-400 mb-1">
+                    {isEs ? 'Tratamiento del catálogo' : 'Catalog treatment'}
+                  </label>
+                  <select
+                    value={planTratId || catalogo[0]?.id || ''}
+                    onChange={(e) => setPlanTratId(e.target.value)}
+                    aria-label={isEs ? 'Tratamiento del catálogo' : 'Catalog treatment'}
+                    className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs"
+                  >
+                    {catalogo.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.nombre} ({currency(c.precioBase)})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] text-slate-400 mb-1">
+                    {isEs ? 'Pieza FDI' : 'FDI Tooth'}
+                  </label>
+                  <input
+                    type="text"
+                    value={planPieza}
+                    onChange={(e) => setPlanPieza(e.target.value)}
+                    placeholder="Ej. 16"
+                    className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] text-slate-400 mb-1">
+                    {isEs ? 'Cantidad' : 'Qty'}
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={planCantidad}
+                    onChange={(e) => setPlanCantidad(Number(e.target.value) || 1)}
+                    className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs"
+                  />
+                </div>
                 <button
                   type="button"
                   onClick={addDraftTreatmentItem}
-                  className="sm:col-span-2 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold cursor-pointer"
+                  className="sm:col-span-2 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold cursor-pointer h-[34px]"
                 >
                   <Plus className="w-3.5 h-3.5" /> {isEs ? 'Añadir' : 'Add'}
                 </button>
@@ -2187,15 +2240,20 @@ export function ConsultationFlow({
                   )}
                 </div>
 
-                {medicamentos.length > 0 && (
-                  <select
-                    value={rxSelectedMedId}
-                    onChange={(e) => {
-                      const id = e.target.value;
-                      setRxSelectedMedId(id);
-                      const found = medicamentos.find((m) => m.id === id);
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] font-semibold text-cyanBrand">
+                    {isEs ? 'Seleccionar medicamento del catálogo (requerido)' : 'Select catalog medication (required)'}
+                    <RequiredMark />
+                  </label>
+                  <MedicamentoCombobox
+                    medicamentos={medicamentos.filter((m) => m.activo !== false)}
+                    selectedId={rxSelectedMedId}
+                    onSelect={(found) => {
+                      setRxSelectedMedId(found?.id || '');
                       if (found) {
-                        setRxMedNombre(found.principioActivo ? `${found.principioActivo} (${found.nombre})` : found.nombre);
+                        setRxMedNombre(
+                          found.principioActivo ? `${found.principioActivo} (${found.nombre})` : found.nombre
+                        );
                         setRxMedPres(found.presentacion || '');
                         setRxMedDosis(found.dosisSugerida || '');
                         setRxMedFrec(found.frecuenciaSugerida || 'Cada 8 horas');
@@ -2204,37 +2262,45 @@ export function ConsultationFlow({
                         if (found.indicacionesDefault && !rxInstruccionesAdmin) {
                           setRxInstruccionesAdmin(found.indicacionesDefault);
                         }
+                      } else {
+                        setRxMedNombre('');
+                        setRxMedPres('');
+                        setRxMedDosis('');
                       }
                     }}
-                    className="w-full px-3 py-2 rounded-xl bg-card border border-cyanBrand/40 text-cyanBrand text-xs font-semibold"
-                  >
-                    <option value="">
-                      {isEs
-                        ? '— Opcional: Seleccionar del Catálogo de Medicamentos (autocompleta) —'
-                        : '— Optional: Pick from Medication Catalog —'}
-                    </option>
-                    {medicamentos.map((m) => (
-                      <option key={m.id} value={m.id} className="text-white">
-                        {m.principioActivo ? `${m.principioActivo} (${m.nombre})` : m.nombre}{' '}
-                        {m.presentacion ? `— ${m.presentacion}` : ''} · {m.frecuenciaSugerida || ''} ·{' '}
-                        {m.duracionSugerida || ''}
-                      </option>
-                    ))}
-                  </select>
-                )}
+                    lang={lang}
+                    placeholder={
+                      isEs
+                        ? 'Buscar por nombre, clasificación o principio activo...'
+                        : 'Search by name, class or active ingredient...'
+                    }
+                    inputClassName="w-full pl-8 pr-14 py-2.5 rounded-xl bg-card border border-cyanBrand/40 focus:border-cyanBrand text-white text-xs sm:text-sm font-semibold"
+                  />
+                  {rxSelectedMedId &&
+                    expediente.alergias.some((a) => a.activa && a.medicamentoId === rxSelectedMedId) && (
+                      <div className="p-2.5 rounded-xl bg-rose-500/20 border border-rose-400/60 text-rose-100 text-xs font-bold flex items-center gap-2">
+                        <AlertTriangle className="w-4 h-4 text-rose-300 shrink-0" />
+                        <span>
+                          {isEs
+                            ? 'ALERTA CLÍNICA: El paciente tiene registrada una alergia activa a este medicamento.'
+                            : 'CLINICAL ALERT: Patient has a recorded active allergy to this medication.'}
+                        </span>
+                      </div>
+                    )}
+                </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 items-end">
                   <div>
                     <label className="block text-[11px] text-slate-400 mb-1">
-                      {isEs ? 'Denominación Genérica' : 'Generic Name'}
+                      {isEs ? 'Denominación Genérica (del catálogo)' : 'Generic Name (from catalog)'}
                       <RequiredMark />
                     </label>
                     <input
                       type="text"
+                      readOnly
                       value={rxMedNombre}
-                      onChange={(e) => setRxMedNombre(e.target.value)}
-                      placeholder="Ej. Amoxicilina 500 mg"
-                      className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                      placeholder={isEs ? 'Selecciona arriba un medicamento...' : 'Pick a medication above...'}
+                      className="w-full px-3 py-2 rounded-xl bg-card/60 border border-white/10 text-slate-300 text-xs sm:text-sm cursor-not-allowed"
                     />
                   </div>
                   <div>

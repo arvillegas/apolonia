@@ -259,7 +259,7 @@ public class PdfDocumentService {
                 "Arquitecta", "O+", null, null, null, null, null, null
         );
         List<AlergiaDto> sampleAlergias = List.of(
-                new AlergiaDto(UUID.randomUUID(), samplePacId, "medicamento", "Penicilina", "Urticaria", "severa", true, OffsetDateTime.now())
+                new AlergiaDto(UUID.randomUUID(), samplePacId, "medicamento", null, null, null, null, null, "Penicilina", "Urticaria", "severa", true, OffsetDateTime.now())
         );
         RecetaMedicaDto sampleRx = new RecetaMedicaDto(
                 UUID.randomUUID(), "REC-2026-0001", samplePacId, null, sampleDocId,

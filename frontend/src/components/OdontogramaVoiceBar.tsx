@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import {
+  AudioLines,
   HelpCircle,
   Keyboard,
   Mic,
@@ -12,7 +13,11 @@ import {
   Zap,
 } from 'lucide-react';
 import type { Lang } from '../i18n/translations';
-import type { MicPermissionState, VoiceAgentStatus } from '../hooks/useOdontogramaVoiceAgent';
+import type {
+  MicPermissionState,
+  VoiceAgentStatus,
+  VoiceOptionItem,
+} from '../hooks/useOdontogramaVoiceAgent';
 
 export interface VoiceCommandLogEntry {
   id: string;
@@ -34,12 +39,16 @@ interface Props {
   errorMessage: string | null;
   autoStart: boolean;
   voiceFeedback: boolean;
+  availableVoices: VoiceOptionItem[];
+  selectedVoiceName: string;
   undoCount: number;
   recentLogs: VoiceCommandLogEntry[];
   onToggleListening: () => void;
   onTurnOffMic: () => void;
   onToggleAutoStart: (v: boolean) => void;
   onToggleVoiceFeedback: (v: boolean) => void;
+  onSelectVoice: (name: string) => void;
+  onTestVoice: () => void;
   onUndo: () => void;
   onManualCommand: (text: string) => void;
 }
@@ -57,17 +66,22 @@ export function OdontogramaVoiceBar({
   errorMessage,
   autoStart,
   voiceFeedback,
+  availableVoices,
+  selectedVoiceName,
   undoCount,
   recentLogs,
   onToggleListening,
   onTurnOffMic,
   onToggleAutoStart,
   onToggleVoiceFeedback,
+  onSelectVoice,
+  onTestVoice,
   onUndo,
   onManualCommand,
 }: Props) {
   const isEs = lang === 'es';
   const [showGuide, setShowGuide] = useState(false);
+  const [showVoicePicker, setShowVoicePicker] = useState(false);
   const [showTextInput, setShowTextInput] = useState(!supported);
   const [textCmd, setTextCmd] = useState('');
 
@@ -166,8 +180,8 @@ export function OdontogramaVoiceBar({
                 <span className="text-emerald-300 italic">“{interimTranscript}”</span>
               ) : isListening ? (
                 isEs
-                  ? 'Dicta pieza y herramienta · Di “Apolonia desactivar” para poner en espera.'
-                  : 'Dictate tooth & tool · Say “Apolonia deactivate” to return to standby.'
+                  ? 'Di “Apolonia” antes de cada orden (ej. “Apolonia pieza 34 caries mesial”) · “Apolonia desactivar” para esperar.'
+                  : 'Say “Apolonia” before each command (e.g. “Apolonia tooth 34 caries mesial”) · “Apolonia deactivate” for standby.'
               ) : isStandby ? (
                 isEs
                   ? 'Di “Apolonia activar” para empezar a dictar (o haz clic en el botón).'
@@ -222,6 +236,22 @@ export function OdontogramaVoiceBar({
                 {voiceFeedback ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
                 <span className="hidden md:inline">{voiceFeedback ? (isEs ? 'Voz ON' : 'Voice ON') : (isEs ? 'Silencio' : 'Muted')}</span>
               </button>
+
+              {availableVoices.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowVoicePicker((v) => !v)}
+                  title={isEs ? 'Elegir voz del asistente' : 'Choose assistant voice'}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border cursor-pointer transition-all ${
+                    showVoicePicker
+                      ? 'bg-cyanBrand/15 border-cyanBrand/45 text-cyanBrand'
+                      : 'bg-white/5 border-white/10 text-slate-300 hover:text-white'
+                  }`}
+                >
+                  <AudioLines className="w-3.5 h-3.5" />
+                  <span className="hidden xl:inline">{isEs ? 'Cambiar voz' : 'Voice'}</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -286,6 +316,37 @@ export function OdontogramaVoiceBar({
         </div>
       </div>
 
+      {/* Voice selector panel */}
+      {showVoicePicker && availableVoices.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/10">
+          <label className="text-[11px] font-semibold text-slate-300 shrink-0">
+            {isEs ? 'Voz de Apolonia:' : 'Apolonia voice:'}
+          </label>
+          <select
+            value={selectedVoiceName}
+            onChange={(e) => onSelectVoice(e.target.value)}
+            className="flex-1 min-w-[200px] px-3 py-1.5 rounded-xl bg-card border border-white/15 text-white text-xs"
+          >
+            <option value="">
+              {isEs ? 'Automática (Voz femenina recomendada)' : 'Automatic (Recommended female voice)'}
+            </option>
+            {availableVoices.map((v) => (
+              <option key={v.name} value={v.name}>
+                {v.name} ({v.lang})
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={onTestVoice}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyanBrand/15 hover:bg-cyanBrand/25 border border-cyanBrand/45 text-cyanBrand text-xs font-bold cursor-pointer"
+          >
+            <Volume2 className="w-3.5 h-3.5" />
+            <span>{isEs ? 'Probar voz' : 'Test voice'}</span>
+          </button>
+        </div>
+      )}
+
       {/* Recent executed voice commands */}
       {recentLogs.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-white/10">
@@ -314,8 +375,8 @@ export function OdontogramaVoiceBar({
             onChange={(e) => setTextCmd(e.target.value)}
             placeholder={
               isEs
-                ? 'Escribe comando: ej. "pieza 16 caries mesial y oclusal, pieza 36 endodoncia"'
-                : 'Type command: e.g. "tooth 16 caries mesial occlusal, tooth 36 root canal"'
+                ? 'Escribe comando (“Apolonia” opcional aquí): ej. "Apolonia pieza 34 caries mesial" o "pieza 36 endodoncia"'
+                : 'Type command (“Apolonia” optional here): e.g. "Apolonia tooth 34 caries mesial" or "tooth 36 root canal"'
             }
             className="flex-1 px-3 py-1.5 rounded-xl bg-card border border-white/15 text-white text-xs"
           />
@@ -337,10 +398,10 @@ export function OdontogramaVoiceBar({
               {isEs ? 'Superficies (por defecto: Oclusal/Incisal)' : 'Surfaces (default: Occlusal/Incisal)'}
             </p>
             <ul className="space-y-0.5 text-slate-300">
-              <li>• “Pieza 16 caries”</li>
-              <li>• “Pieza 26 resina en mesial y oclusal”</li>
-              <li>• “Diente 14 fractura MOD”</li>
-              <li>• “Pieza 46 caries todas las caras”</li>
+              <li>• “Apolonia pieza 34 caries mesial”</li>
+              <li>• “Apolonia pieza 26 resina en mesial y oclusal”</li>
+              <li>• “Apolonia pieza 14 fractura MOD”</li>
+              <li>• “Apolonia pieza 46 caries todas las caras”</li>
             </ul>
           </div>
           <div>
@@ -348,10 +409,10 @@ export function OdontogramaVoiceBar({
               {isEs ? 'Pieza completa y flujo continuo' : 'Whole tooth & continuous mode'}
             </p>
             <ul className="space-y-0.5 text-slate-300">
-              <li>• “Pieza 36 endodoncia” / “11 corona”</li>
-              <li>• “48 extracción indicada” / “38 ausente”</li>
-              <li>• “24 implante” / “25 prótesis”</li>
-              <li>• “Herramienta caries” → “16” → “26 distal”</li>
+              <li>• “Apolonia pieza 36 endodoncia” / “Apolonia pieza 11 corona”</li>
+              <li>• “Apolonia pieza 48 extracción indicada” / “Apolonia pieza 38 ausente”</li>
+              <li>• “Apolonia pieza 24 implante” / “Apolonia pieza 25 prótesis”</li>
+              <li>• “Apolonia herramienta caries” → “Apolonia pieza 16 oclusal”</li>
             </ul>
           </div>
           <div>
@@ -360,9 +421,9 @@ export function OdontogramaVoiceBar({
             </p>
             <ul className="space-y-0.5 text-slate-300">
               <li>• “Apolonia activar” / “Apolonia desactivar”</li>
-              <li>• “Limpiar pieza 16” / “Nota en pieza 26 ...”</li>
-              <li>• “Deshacer” / “Guardar odontograma”</li>
-              <li>• “Dentición infantil” / “Dentición mixta”</li>
+              <li>• “Apolonia limpiar pieza 16” / “Apolonia nota en pieza 26 ...”</li>
+              <li>• “Apolonia deshacer” / “Apolonia guardar odontograma”</li>
+              <li>• “Apolonia dentición infantil” / “Apolonia dentición mixta”</li>
             </ul>
           </div>
         </div>

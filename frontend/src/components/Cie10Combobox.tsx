@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpenCheck, ChevronDown, Search, X } from 'lucide-react';
+import { BookOpenCheck, ChevronDown, Search, TrendingUp, X } from 'lucide-react';
 import type { Lang } from '../i18n/translations';
 import type { CatalogoCie10 } from '../types/clinic';
 
@@ -61,9 +61,17 @@ export function Cie10Combobox({
     return () => document.removeEventListener('mousedown', handleOutside);
   }, []);
 
+  const hasFrequentItems = useMemo(
+    () => catalogo.some((item) => (item.totalUsos || 0) > 0),
+    [catalogo]
+  );
+
   const filtered = useMemo(() => {
+    const byUsageDesc = (a: CatalogoCie10, b: CatalogoCie10) =>
+      (b.totalUsos || 0) - (a.totalUsos || 0) || a.codigo.localeCompare(b.codigo);
+
     const raw = query.trim();
-    if (!raw) return catalogo;
+    if (!raw) return [...catalogo].sort(byUsageDesc);
     const normQ = normalizeText(raw);
     const codeQ = normQ.replace(/\./g, '');
     const startsWithMatches: CatalogoCie10[] = [];
@@ -80,6 +88,8 @@ export function Cie10Combobox({
         containsMatches.push(item);
       }
     }
+    startsWithMatches.sort(byUsageDesc);
+    containsMatches.sort(byUsageDesc);
     return [...startsWithMatches, ...containsMatches];
   }, [catalogo, query]);
 
@@ -183,10 +193,15 @@ export function Cie10Combobox({
           role="listbox"
           className="absolute left-0 right-0 top-full mt-1.5 z-50 rounded-2xl bg-card border border-cyanBrand/40 shadow-2xl overflow-hidden min-w-[280px]"
         >
-          <div className="px-3 py-1.5 bg-obsidian/90 border-b border-white/10 flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider text-cyanBrand">
+          <div className="px-3 py-1.5 bg-obsidian/90 border-b border-white/10 flex flex-wrap items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider text-cyanBrand">
             <span className="inline-flex items-center gap-1">
               <BookOpenCheck className="w-3 h-3" />
               {isEs ? `Catálogo CIE-10 (${filtered.length})` : `ICD-10 Catalog (${filtered.length})`}
+              {hasFrequentItems && (
+                <span className="ml-1 px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-[9px] font-semibold normal-case">
+                  {isEs ? 'Más frecuentes primero' : 'Most used first'}
+                </span>
+              )}
             </span>
             {filtered.length > visibleItems.length && (
               <span className="text-[10px] text-slate-400 normal-case font-normal">
@@ -207,6 +222,7 @@ export function Cie10Combobox({
               visibleItems.map((item, idx) => {
                 const isSelected = selectedEntry?.id === item.id;
                 const isActive = idx === activeIndex;
+                const usos = item.totalUsos || 0;
                 return (
                   <button
                     key={item.id}
@@ -215,7 +231,7 @@ export function Cie10Combobox({
                     aria-selected={isSelected}
                     onMouseEnter={() => setActiveIndex(idx)}
                     onClick={() => selectItem(item)}
-                    className={`w-full text-left px-3 py-2 rounded-xl text-xs transition-all cursor-pointer flex items-start gap-2.5 ${
+                    className={`w-full text-left px-3 py-2 rounded-xl text-xs transition-all cursor-pointer flex items-start justify-between gap-2.5 ${
                       isSelected
                         ? 'bg-cyanBrand/20 text-cyanBrand font-bold border border-cyanBrand/50'
                         : isActive
@@ -223,10 +239,25 @@ export function Cie10Combobox({
                           : 'hover:bg-obsidian/70 text-slate-200 border border-transparent'
                     }`}
                   >
-                    <span className="px-1.5 py-0.5 rounded bg-indigoBrand/35 text-cyanBrand font-mono text-[11px] font-bold shrink-0 mt-0.5">
-                      {item.codigo}
-                    </span>
-                    <span className="leading-snug break-words">{item.nombre}</span>
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <span className="px-1.5 py-0.5 rounded bg-indigoBrand/35 text-cyanBrand font-mono text-[11px] font-bold shrink-0 mt-0.5">
+                        {item.codigo}
+                      </span>
+                      <span className="leading-snug break-words">{item.nombre}</span>
+                    </div>
+                    {usos > 0 && (
+                      <span
+                        title={
+                          isEs
+                            ? `Registrado ${usos} ${usos === 1 ? 'vez' : 'veces'} en la clínica`
+                            : `Used ${usos} time(s) in clinic`
+                        }
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-[10px] font-bold shrink-0 mt-0.5"
+                      >
+                        <TrendingUp className="w-2.5 h-2.5" />
+                        {usos}
+                      </span>
+                    )}
                   </button>
                 );
               })

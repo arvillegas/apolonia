@@ -1357,12 +1357,16 @@ export function OdontogramaEditor({
               errorMessage={voiceAgent.errorMessage}
               autoStart={voiceAgent.autoStart}
               voiceFeedback={voiceAgent.voiceFeedback}
+              availableVoices={voiceAgent.availableVoices}
+              selectedVoiceName={voiceAgent.selectedVoiceName}
               undoCount={undoStack.length}
               recentLogs={voiceLogs}
               onToggleListening={voiceAgent.toggleListening}
               onTurnOffMic={() => voiceAgent.turnOffMic('paused')}
               onToggleAutoStart={voiceAgent.setAutoStart}
               onToggleVoiceFeedback={voiceAgent.setVoiceFeedback}
+              onSelectVoice={voiceAgent.setSelectedVoiceName}
+              onTestVoice={voiceAgent.testVoice}
               onUndo={() => {
                 const ok = handleUndo();
                 if (ok) {
@@ -1595,21 +1599,26 @@ export function OdontogramaEditor({
               </div>
 
               {/* Filter by Finding Type */}
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative flex-1 min-w-[200px]">
-                  <Filter className="w-3.5 h-3.5 text-cyanBrand absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <select
-                    value={findingFilter}
-                    onChange={(e) => setFindingFilter(e.target.value as FindingFilter)}
-                    aria-label={isEs ? 'Filtrar hallazgos por tipo' : 'Filter findings by type'}
-                    className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-card border border-white/15 focus:border-cyanBrand text-white text-xs font-semibold"
-                  >
-                    {FINDING_FILTER_OPTIONS.map((opt) => (
-                      <option key={opt.id} value={opt.id}>
-                        {isEs ? opt.labelEs : opt.labelEn} ({filterCounts[opt.id]})
-                      </option>
-                    ))}
-                  </select>
+              <div className="flex flex-wrap items-end gap-2">
+                <div className="flex-1 min-w-[200px]">
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                    {isEs ? 'Filtrar hallazgos por tipo' : 'Filter findings by type'}
+                  </label>
+                  <div className="relative">
+                    <Filter className="w-3.5 h-3.5 text-cyanBrand absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <select
+                      value={findingFilter}
+                      onChange={(e) => setFindingFilter(e.target.value as FindingFilter)}
+                      aria-label={isEs ? 'Filtrar hallazgos por tipo' : 'Filter findings by type'}
+                      className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-card border border-white/15 focus:border-cyanBrand text-white text-xs font-semibold"
+                    >
+                      {FINDING_FILTER_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {isEs ? opt.labelEs : opt.labelEn} ({filterCounts[opt.id]})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
                 {findingFilter !== 'todos' && (
                   <button

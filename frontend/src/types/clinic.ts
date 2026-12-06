@@ -136,6 +136,9 @@ export interface CatalogoMedicamento {
   id: string;
   codigo: string;
   nombre: string;
+  clasificacionId?: string | null;
+  clasificacionCodigo?: string | null;
+  clasificacionNombre?: string | null;
   principioActivo?: string | null;
   presentacion?: string | null;
   dosisSugerida?: string | null;
@@ -202,6 +205,7 @@ export interface CatalogoCie10 {
   codigo: string;
   nombre: string;
   activo: boolean;
+  totalUsos?: number;
 }
 
 export interface CatalogoPlantillaConsentimiento {
@@ -320,6 +324,11 @@ export interface Alergia {
   id: string;
   pacienteId: string;
   tipo: string;
+  medicamentoId?: string | null;
+  medicamentoCodigo?: string | null;
+  medicamentoNombre?: string | null;
+  clasificacionMedicamentoId?: string | null;
+  clasificacionMedicamentoNombre?: string | null;
   sustancia: string;
   reaccion?: string | null;
   severidad: 'leve' | 'moderada' | 'severa';

@@ -193,20 +193,39 @@ public class CatalogosRepository {
     // -------------------------------------------------------------------------
     // 3. MEDICAMENTOS
     // -------------------------------------------------------------------------
-    public List<MedicamentoCatalogoDto> listarMedicamentos(boolean incluirInactivos) {
-        String sql = """
-                SELECT id, codigo, nombre, principio_activo, presentacion,
-                       dosis_sugerida, frecuencia_sugerida, duracion_sugerida,
-                       via_administracion, indicaciones_default, activo
-                FROM catalogo_medicamentos
-                """ + (incluirInactivos ? "" : " WHERE activo = TRUE ") + """
-                ORDER BY activo DESC, nombre
-                """;
-        return jdbc.sql(sql)
+    public List<MedicamentoCatalogoDto> listarMedicamentos(boolean incluirInactivos, UUID clasificacionId) {
+        StringBuilder sql = new StringBuilder("""
+                SELECT m.id, m.codigo, m.nombre,
+                       m.clasificacion_id,
+                       cm.codigo AS clasificacion_codigo,
+                       cm.nombre AS clasificacion_nombre,
+                       m.principio_activo, m.presentacion,
+                       m.dosis_sugerida, m.frecuencia_sugerida, m.duracion_sugerida,
+                       m.via_administracion, m.indicaciones_default, m.activo
+                FROM catalogo_medicamentos m
+                LEFT JOIN catalogo_clasificacion_medicamentos cm ON cm.id = m.clasificacion_id
+                WHERE 1 = 1
+                """);
+        if (!incluirInactivos) {
+            sql.append(" AND m.activo = TRUE ");
+        }
+        if (clasificacionId != null) {
+            sql.append(" AND m.clasificacion_id = :clasificacionId ");
+        }
+        sql.append(" ORDER BY m.activo DESC, cm.nombre NULLS LAST, m.nombre ");
+
+        var query = jdbc.sql(sql.toString());
+        if (clasificacionId != null) {
+            query = query.param("clasificacionId", clasificacionId);
+        }
+        return query
                 .query((rs, rowNum) -> new MedicamentoCatalogoDto(
                         rs.getObject("id", UUID.class),
                         rs.getString("codigo"),
                         rs.getString("nombre"),
+                        rs.getObject("clasificacion_id", UUID.class),
+                        rs.getString("clasificacion_codigo"),
+                        rs.getString("clasificacion_nombre"),
                         rs.getString("principio_activo"),
                         rs.getString("presentacion"),
                         rs.getString("dosis_sugerida"),
@@ -222,18 +241,19 @@ public class CatalogosRepository {
     public MedicamentoCatalogoDto crearMedicamento(MedicamentoRequest req) {
         UUID id = jdbc.sql("""
                 INSERT INTO catalogo_medicamentos (
-                    codigo, nombre, principio_activo, presentacion,
+                    codigo, nombre, clasificacion_id, principio_activo, presentacion,
                     dosis_sugerida, frecuencia_sugerida, duracion_sugerida,
                     via_administracion, indicaciones_default
                 )
                 VALUES (
-                    :codigo, :nombre, :principio, :presentacion,
+                    :codigo, :nombre, :clasificacionId, :principio, :presentacion,
                     :dosis, :frecuencia, :duracion, :via, :indicaciones
                 )
                 RETURNING id
                 """)
                 .param("codigo", req.codigo().trim().toUpperCase())
                 .param("nombre", req.nombre().trim())
+                .param("clasificacionId", req.clasificacionId())
                 .param("principio", blankToNull(req.principioActivo()))
                 .param("presentacion", blankToNull(req.presentacion()))
                 .param("dosis", blankToNull(req.dosisSugerida()))
@@ -251,6 +271,7 @@ public class CatalogosRepository {
                 UPDATE catalogo_medicamentos
                 SET codigo = :codigo,
                     nombre = :nombre,
+                    clasificacion_id = :clasificacionId,
                     principio_activo = :principio,
                     presentacion = :presentacion,
                     dosis_sugerida = :dosis,
@@ -263,6 +284,7 @@ public class CatalogosRepository {
                 .param("id", id)
                 .param("codigo", req.codigo().trim().toUpperCase())
                 .param("nombre", req.nombre().trim())
+                .param("clasificacionId", req.clasificacionId())
                 .param("principio", blankToNull(req.principioActivo()))
                 .param("presentacion", blankToNull(req.presentacion()))
                 .param("dosis", blankToNull(req.dosisSugerida()))
@@ -283,16 +305,25 @@ public class CatalogosRepository {
 
     private MedicamentoCatalogoDto obtenerMedicamento(UUID id) {
         return jdbc.sql("""
-                SELECT id, codigo, nombre, principio_activo, presentacion,
-                       dosis_sugerida, frecuencia_sugerida, duracion_sugerida,
-                       via_administracion, indicaciones_default, activo
-                FROM catalogo_medicamentos WHERE id = :id
+                SELECT m.id, m.codigo, m.nombre,
+                       m.clasificacion_id,
+                       cm.codigo AS clasificacion_codigo,
+                       cm.nombre AS clasificacion_nombre,
+                       m.principio_activo, m.presentacion,
+                       m.dosis_sugerida, m.frecuencia_sugerida, m.duracion_sugerida,
+                       m.via_administracion, m.indicaciones_default, m.activo
+                FROM catalogo_medicamentos m
+                LEFT JOIN catalogo_clasificacion_medicamentos cm ON cm.id = m.clasificacion_id
+                WHERE m.id = :id
                 """)
                 .param("id", id)
                 .query((rs, rowNum) -> new MedicamentoCatalogoDto(
                         rs.getObject("id", UUID.class),
                         rs.getString("codigo"),
                         rs.getString("nombre"),
+                        rs.getObject("clasificacion_id", UUID.class),
+                        rs.getString("clasificacion_codigo"),
+                        rs.getString("clasificacion_nombre"),
                         rs.getString("principio_activo"),
                         rs.getString("presentacion"),
                         rs.getString("dosis_sugerida"),
@@ -792,10 +823,20 @@ public class CatalogosRepository {
     // -------------------------------------------------------------------------
     public List<Cie10CatalogoDto> listarCie10(boolean incluirInactivos) {
         String sql = """
-                SELECT id, codigo, nombre, activo
-                FROM catalogo_cie10
-                """ + (incluirInactivos ? "" : " WHERE activo = TRUE ") + """
-                ORDER BY activo DESC, codigo ASC
+                WITH usos_cie10 AS (
+                    SELECT REPLACE(UPPER(TRIM(codigo_cie10)), '.', '') AS codigo_norm,
+                           COUNT(*)::BIGINT AS total_usos
+                    FROM consultas_evolucion
+                    WHERE codigo_cie10 IS NOT NULL AND TRIM(codigo_cie10) <> ''
+                    GROUP BY REPLACE(UPPER(TRIM(codigo_cie10)), '.', '')
+                )
+                SELECT c.id, c.codigo, c.nombre, c.activo,
+                       COALESCE(u.total_usos, 0) AS total_usos
+                FROM catalogo_cie10 c
+                LEFT JOIN usos_cie10 u
+                       ON u.codigo_norm = REPLACE(UPPER(TRIM(c.codigo)), '.', '')
+                """ + (incluirInactivos ? "" : " WHERE c.activo = TRUE ") + """
+                ORDER BY c.activo DESC, COALESCE(u.total_usos, 0) DESC, c.codigo ASC
                 """;
         try {
             return jdbc.sql(sql)
@@ -803,7 +844,8 @@ public class CatalogosRepository {
                             rs.getObject("id", UUID.class),
                             rs.getString("codigo"),
                             rs.getString("nombre"),
-                            rs.getBoolean("activo")
+                            rs.getBoolean("activo"),
+                            rs.getLong("total_usos")
                     ))
                     .list();
         } catch (Exception ignored) {
@@ -847,15 +889,23 @@ public class CatalogosRepository {
 
     private Cie10CatalogoDto obtenerCie10(UUID id) {
         return jdbc.sql("""
-                SELECT id, codigo, nombre, activo
-                FROM catalogo_cie10 WHERE id = :id
+                SELECT c.id, c.codigo, c.nombre, c.activo,
+                       (
+                           SELECT COUNT(*)::BIGINT
+                           FROM consultas_evolucion ce
+                           WHERE ce.codigo_cie10 IS NOT NULL
+                             AND REPLACE(UPPER(TRIM(ce.codigo_cie10)), '.', '') = REPLACE(UPPER(TRIM(c.codigo)), '.', '')
+                       ) AS total_usos
+                FROM catalogo_cie10 c
+                WHERE c.id = :id
                 """)
                 .param("id", id)
                 .query((rs, rowNum) -> new Cie10CatalogoDto(
                         rs.getObject("id", UUID.class),
                         rs.getString("codigo"),
                         rs.getString("nombre"),
-                        rs.getBoolean("activo")
+                        rs.getBoolean("activo"),
+                        rs.getLong("total_usos")
                 ))
                 .single();
     }

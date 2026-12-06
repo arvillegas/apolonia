@@ -1352,6 +1352,13 @@ paths:
       summary: Listar catálogo de medicamentos
       parameters:
         - $ref: '#/components/parameters/IncluirInactivos'
+        - name: clasificacionId
+          in: query
+          required: false
+          description: Filtrar por UUID del catálogo de clasificación de medicamentos
+          schema:
+            type: string
+            format: uuid
       responses:
         '200':
           description: Lista de medicamentos
@@ -3579,6 +3586,23 @@ components:
         tipo:
           type: string
           enum: [medicamento, latex, anestesia, material_dental, alimento, otro]
+        medicamentoId:
+          type: string
+          format: uuid
+          nullable: true
+        medicamentoCodigo:
+          type: string
+          nullable: true
+        medicamentoNombre:
+          type: string
+          nullable: true
+        clasificacionMedicamentoId:
+          type: string
+          format: uuid
+          nullable: true
+        clasificacionMedicamentoNombre:
+          type: string
+          nullable: true
         sustancia:
           type: string
         reaccion:
@@ -4321,6 +4345,11 @@ components:
           type: string
           nullable: true
           enum: [medicamento, latex, anestesia, material_dental, alimento, otro]
+        alergiaInicialMedicamentoId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Requerido cuando `alergiaInicialTipo` es `medicamento` (UUID de `catalogo_medicamentos`).
         alergiaInicialSeveridad:
           type: string
           nullable: true
@@ -4500,14 +4529,20 @@ components:
 
     CrearAlergiaRequest:
       type: object
-      required: [tipo, sustancia, severidad]
+      required: [tipo, severidad]
       properties:
         tipo:
           type: string
           enum: [medicamento, latex, anestesia, material_dental, alimento, otro]
+        medicamentoId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Requerido cuando `tipo` es `medicamento` (debe existir en `catalogo_medicamentos`).
         sustancia:
           type: string
-          minLength: 1
+          nullable: true
+          description: Requerido cuando `tipo` no es `medicamento`; si es `medicamento`, se deriva del catálogo.
         reaccion:
           type: string
           nullable: true
@@ -5016,6 +5051,16 @@ components:
           type: string
         nombre:
           type: string
+        clasificacionId:
+          type: string
+          format: uuid
+          nullable: true
+        clasificacionCodigo:
+          type: string
+          nullable: true
+        clasificacionNombre:
+          type: string
+          nullable: true
         principioActivo:
           type: string
           nullable: true
@@ -5042,7 +5087,7 @@ components:
 
     MedicamentoRequest:
       type: object
-      required: [codigo, nombre]
+      required: [codigo, nombre, clasificacionId]
       properties:
         codigo:
           type: string
@@ -5052,6 +5097,10 @@ components:
           type: string
           minLength: 1
           maxLength: 150
+        clasificacionId:
+          type: string
+          format: uuid
+          description: UUID de la clasificación de medicamento (`catalogo_clasificacion_medicamentos`)
         principioActivo:
           type: string
           maxLength: 150
@@ -5308,6 +5357,10 @@ components:
           example: CARIES DE LA DENTINA
         activo:
           type: boolean
+        totalUsos:
+          type: integer
+          format: int64
+          description: Frecuencia global de uso del código CIE-10 en `consultas_evolucion` de la clínica.
 
     Cie10CatalogoRequest:
       type: object

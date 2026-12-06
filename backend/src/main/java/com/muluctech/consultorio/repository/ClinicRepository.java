@@ -670,17 +670,30 @@ public class ClinicRepository {
 
     public List<AlergiaDto> listarAlergiasPaciente(UUID pacienteId) {
         return jdbc.sql("""
-                SELECT id, paciente_id, tipo::TEXT AS tipo, sustancia, reaccion,
-                       severidad::TEXT AS severidad, activa, creado_en
-                FROM alergias_paciente
-                WHERE paciente_id = :pacienteId AND activa = TRUE
-                ORDER BY severidad DESC, creado_en DESC
+                SELECT a.id, a.paciente_id, a.tipo::TEXT AS tipo,
+                       a.medicamento_id,
+                       m.codigo AS medicamento_codigo,
+                       m.nombre AS medicamento_nombre,
+                       cm.id AS clasificacion_medicamento_id,
+                       cm.nombre AS clasificacion_medicamento_nombre,
+                       a.sustancia, a.reaccion,
+                       a.severidad::TEXT AS severidad, a.activa, a.creado_en
+                FROM alergias_paciente a
+                LEFT JOIN catalogo_medicamentos m ON m.id = a.medicamento_id
+                LEFT JOIN catalogo_clasificacion_medicamentos cm ON cm.id = m.clasificacion_id
+                WHERE a.paciente_id = :pacienteId AND a.activa = TRUE
+                ORDER BY a.severidad DESC, a.creado_en DESC
                 """)
                 .param("pacienteId", pacienteId)
                 .query((rs, rowNum) -> new AlergiaDto(
                         rs.getObject("id", UUID.class),
                         rs.getObject("paciente_id", UUID.class),
                         rs.getString("tipo"),
+                        rs.getObject("medicamento_id", UUID.class),
+                        rs.getString("medicamento_codigo"),
+                        rs.getString("medicamento_nombre"),
+                        rs.getObject("clasificacion_medicamento_id", UUID.class),
+                        rs.getString("clasificacion_medicamento_nombre"),
                         rs.getString("sustancia"),
                         rs.getString("reaccion"),
                         rs.getString("severidad"),
@@ -691,14 +704,57 @@ public class ClinicRepository {
     }
 
     public UUID insertarAlergia(UUID pacienteId, CrearAlergiaRequest req) {
+        String tipoNorm = req.tipo() != null ? req.tipo().trim().toLowerCase() : "";
+        UUID medicamentoIdFinal = null;
+        String sustanciaFinal;
+
+        if ("medicamento".equals(tipoNorm)) {
+            if (req.medicamentoId() == null) {
+                throw new IllegalArgumentException(
+                        "Para alergias de tipo medicamento debes seleccionar un medicamento del catálogo.");
+            }
+            var medInfo = jdbc.sql("""
+                    SELECT m.nombre AS med_nombre, cm.nombre AS clasif_nombre
+                    FROM catalogo_medicamentos m
+                    LEFT JOIN catalogo_clasificacion_medicamentos cm ON cm.id = m.clasificacion_id
+                    WHERE m.id = :medId
+                    """)
+                    .param("medId", req.medicamentoId())
+                    .query((rs, rowNum) -> new String[] {
+                            rs.getString("med_nombre"),
+                            rs.getString("clasif_nombre")
+                    })
+                    .optional()
+                    .orElseThrow(() -> new IllegalArgumentException(
+                            "El medicamento seleccionado no existe en el catálogo."));
+
+            medicamentoIdFinal = req.medicamentoId();
+            String medNombre = medInfo[0];
+            String clasifNombre = medInfo[1];
+            sustanciaFinal = (clasifNombre != null && !clasifNombre.isBlank())
+                    ? medNombre + " (" + clasifNombre + ")"
+                    : medNombre;
+        } else {
+            if (req.sustancia() == null || req.sustancia().isBlank()) {
+                throw new IllegalArgumentException("Especifica la sustancia o nombre de la alergia.");
+            }
+            sustanciaFinal = req.sustancia().trim();
+        }
+
         return jdbc.sql("""
-                INSERT INTO alergias_paciente (paciente_id, tipo, sustancia, reaccion, severidad, registrado_por)
-                VALUES (:pacienteId, CAST(:tipo AS tipo_alergia), :sustancia, :reaccion, CAST(:severidad AS severidad_alergia), :registradoPor)
+                INSERT INTO alergias_paciente (
+                    paciente_id, tipo, medicamento_id, sustancia, reaccion, severidad, registrado_por
+                )
+                VALUES (
+                    :pacienteId, CAST(:tipo AS tipo_alergia), :medicamentoId, :sustancia,
+                    :reaccion, CAST(:severidad AS severidad_alergia), :registradoPor
+                )
                 RETURNING id
                 """)
                 .param("pacienteId", pacienteId)
-                .param("tipo", req.tipo())
-                .param("sustancia", req.sustancia().trim())
+                .param("tipo", tipoNorm)
+                .param("medicamentoId", medicamentoIdFinal)
+                .param("sustancia", sustanciaFinal)
                 .param("reaccion", blankToNull(req.reaccion()))
                 .param("severidad", req.severidad())
                 .param("registradoPor", req.registradoPor())

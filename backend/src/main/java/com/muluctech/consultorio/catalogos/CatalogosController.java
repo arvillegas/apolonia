@@ -73,8 +73,9 @@ public class CatalogosController {
     // 3. Medicamentos
     @GetMapping("/medicamentos")
     public List<MedicamentoCatalogoDto> listarMedicamentos(
-            @RequestParam(defaultValue = "false") boolean incluirInactivos) {
-        return repo.listarMedicamentos(incluirInactivos);
+            @RequestParam(defaultValue = "false") boolean incluirInactivos,
+            @RequestParam(required = false) UUID clasificacionId) {
+        return repo.listarMedicamentos(incluirInactivos, clasificacionId);
     }
 
     @PostMapping("/medicamentos")

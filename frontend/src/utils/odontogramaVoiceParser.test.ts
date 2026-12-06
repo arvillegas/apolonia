@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   detectWakeWordCommand,
+  extractApoloniaCommandPayload,
+  hasApoloniaMention,
   isValidFdi,
   parseOdontogramaVoiceTranscript,
   resolveAnatomicalSurface,
@@ -191,4 +193,67 @@ test('detects Apolonia activar / desactivar wake words including phonetic varian
   // Normal clinical conversation should NOT trigger wake/sleep
   assert.equal(detectWakeWordCommand('Abre la boca por favor'), null);
   assert.equal(detectWakeWordCommand('Pieza 16 caries'), null);
+});
+
+test('extracts Apolonia-prefixed commands and ignores normal conversation when prefix is required', () => {
+  // Single command with Apolonia prefix
+  assert.equal(extractApoloniaCommandPayload('Apolonia pieza 34 caries mesial'), 'pieza 34 caries mesial');
+  assert.equal(extractApoloniaCommandPayload('Polonia, pieza 16 resina oclusal'), 'pieza 16 resina oclusal');
+  assert.equal(extractApoloniaCommandPayload('Oye Apolonia pieza 36 endodoncia'), 'pieza 36 endodoncia');
+
+  // Multiple Apolonia-prefixed commands in one utterance
+  assert.equal(
+    extractApoloniaCommandPayload('Apolonia pieza 34 caries mesial, Apolonia pieza 16 corona'),
+    'pieza 34 caries mesial; pieza 16 corona'
+  );
+
+  // Conversation without Apolonia is ignored
+  assert.equal(extractApoloniaCommandPayload('Te duele la pieza 34?'), null);
+  assert.equal(extractApoloniaCommandPayload('Abre la boca, mira esta caries en la 16'), null);
+  assert.equal(extractApoloniaCommandPayload('Apolonia'), null);
+
+  assert.equal(hasApoloniaMention('Apolonia pieza 34'), true);
+  assert.equal(hasApoloniaMention('Abre un poco más'), false);
+
+  // Strict microphone mode (requireWakePrefix: true)
+  const ignored = parseOdontogramaVoiceTranscript('Te duele la pieza 34 caries mesial', 'caries', {
+    requireWakePrefix: true,
+  });
+  assert.equal(ignored.actions.length, 0);
+
+  const single = parseOdontogramaVoiceTranscript('Apolonia pieza 34 caries mesial', 'obturacion', {
+    requireWakePrefix: true,
+  });
+  assert.equal(single.actions.length, 1);
+  assert.equal(single.actions[0].type, 'PAINT_SURFACE');
+  if (single.actions[0].type === 'PAINT_SURFACE') {
+    assert.equal(single.actions[0].fdi, '34');
+    assert.equal(single.actions[0].tool, 'caries');
+    assert.deepEqual(single.actions[0].surfaces, ['left']);
+    assert.deepEqual(single.actions[0].surfaceLabelsEs, ['Mesial']);
+  }
+
+  const chained = parseOdontogramaVoiceTranscript(
+    'Apolonia pieza 34 caries mesial, Apolonia pieza 16 corona',
+    'caries',
+    { requireWakePrefix: true }
+  );
+  assert.equal(chained.actions.length, 2);
+  assert.equal(chained.actions[0].type, 'PAINT_SURFACE');
+  assert.deepEqual(chained.actions[1], { type: 'SET_TOOTH_STATE', fdi: '16', tool: 'corona' });
+
+  const note = parseOdontogramaVoiceTranscript('Apolonia nota en pieza 26 Dolor al frío', 'caries', {
+    requireWakePrefix: true,
+  });
+  assert.deepEqual(note.actions, [{ type: 'ADD_NOTE', fdi: '26', note: 'Dolor al frío' }]);
+
+  const undo = parseOdontogramaVoiceTranscript('Apolonia deshacer', 'caries', {
+    requireWakePrefix: true,
+  });
+  assert.deepEqual(undo.actions, [{ type: 'UNDO' }]);
+
+  // Manual keyboard mode (requireWakePrefix omitted / false): works both WITH and WITHOUT "Apolonia"
+  const manualWithPrefix = parseOdontogramaVoiceTranscript('Apolonia pieza 34 caries mesial', 'caries');
+  const manualWithoutPrefix = parseOdontogramaVoiceTranscript('pieza 34 caries mesial', 'caries');
+  assert.deepEqual(manualWithPrefix.actions, manualWithoutPrefix.actions);
 });

@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Lang } from '../i18n/translations';
-import { detectWakeWordCommand } from '../utils/odontogramaVoiceParser';
+import {
+  detectWakeWordCommand,
+  extractApoloniaCommandPayload,
+  hasApoloniaMention,
+} from '../utils/odontogramaVoiceParser';
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -58,6 +62,97 @@ export type MicPermissionState = 'prompt' | 'granted' | 'denied' | 'unknown';
 
 const STORAGE_AUTO_START = 'apolonia_odonto_voice_autostart';
 const STORAGE_VOICE_TTS = 'apolonia_odonto_voice_tts';
+const STORAGE_VOICE_NAME = 'apolonia_odonto_voice_name';
+
+const FEMALE_VOICE_HINTS = [
+  'dalia',
+  'sabina',
+  'paloma',
+  'paulina',
+  'helena',
+  'elvira',
+  'laura',
+  'monica',
+  'mónica',
+  'sofia',
+  'sofía',
+  'lucia',
+  'lucía',
+  'camila',
+  'salome',
+  'salomé',
+  'andrea',
+  'catalina',
+  'elena',
+  'valeria',
+  'aria',
+  'jenny',
+  'samantha',
+  'zira',
+  'google español',
+  'google espanol',
+  'female',
+  'mujer',
+];
+
+const MALE_VOICE_HINTS = [
+  'raul',
+  'raúl',
+  'jorge',
+  'pablo',
+  'alvaro',
+  'álvaro',
+  'diego',
+  'tomas',
+  'tomás',
+  'emilio',
+  'dario',
+  'darío',
+  'gerardo',
+  'david',
+  'mark',
+  'guy',
+  'male',
+  'hombre',
+];
+
+function scoreVoiceForFemaleDefault(voice: SpeechSynthesisVoice, lang: Lang): number {
+  const name = voice.name.toLowerCase();
+  const vLang = voice.lang.toLowerCase();
+  const targetPrefix = lang === 'es' ? 'es' : 'en';
+  if (!vLang.startsWith(targetPrefix)) return -1000;
+
+  let score = 10;
+  if (lang === 'es' && (vLang === 'es-mx' || vLang === 'es-419')) score += 25;
+  if (lang === 'en' && vLang === 'en-us') score += 20;
+  if (name.includes('natural') || name.includes('online')) score += 30;
+  if (FEMALE_VOICE_HINTS.some((h) => name.includes(h))) score += 50;
+  if (MALE_VOICE_HINTS.some((h) => name.includes(h))) score -= 60;
+  return score;
+}
+
+function pickBestVoice(
+  voices: SpeechSynthesisVoice[],
+  lang: Lang,
+  savedVoiceName: string
+): SpeechSynthesisVoice | null {
+  if (!voices || voices.length === 0) return null;
+  if (savedVoiceName) {
+    const exact = voices.find((v) => v.name === savedVoiceName);
+    if (exact) return exact;
+  }
+  const targetPrefix = lang === 'es' ? 'es' : 'en';
+  const matching = voices.filter((v) => v.lang.toLowerCase().startsWith(targetPrefix));
+  if (matching.length === 0) return null;
+  return [...matching].sort(
+    (a, b) => scoreVoiceForFemaleDefault(b, lang) - scoreVoiceForFemaleDefault(a, lang)
+  )[0];
+}
+
+export interface VoiceOptionItem {
+  name: string;
+  lang: string;
+}
 
 function readBoolPref(key: string, defaultValue: boolean): boolean {
   try {
@@ -104,7 +199,17 @@ export function useOdontogramaVoiceAgent({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [autoStart, setAutoStartState] = useState<boolean>(() => readBoolPref(STORAGE_AUTO_START, true));
   const [voiceFeedback, setVoiceFeedbackState] = useState<boolean>(() => readBoolPref(STORAGE_VOICE_TTS, true));
+  const [selectedVoiceName, setSelectedVoiceNameState] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem(STORAGE_VOICE_NAME) || '';
+    } catch {
+      return '';
+    }
+  });
+  const [availableVoices, setAvailableVoices] = useState<VoiceOptionItem[]>([]);
 
+  const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
+  const selectedVoiceNameRef = useRef<string>(selectedVoiceName);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const micRunningRef = useRef<boolean>(false);
   const isArmedRef = useRef<boolean>(false);
@@ -131,6 +236,43 @@ export function useOdontogramaVoiceAgent({
   useEffect(() => {
     langRef.current = lang;
   }, [lang]);
+
+  useEffect(() => {
+    selectedVoiceNameRef.current = selectedVoiceName;
+  }, [selectedVoiceName]);
+
+  // Load installed browser speech synthesis voices (async in Chrome/Edge)
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const synth = window.speechSynthesis;
+
+    const refreshVoices = () => {
+      const list = synth.getVoices() || [];
+      voicesRef.current = list;
+      const prefix = lang === 'es' ? 'es' : 'en';
+      const sorted = list
+        .filter((v) => v.lang.toLowerCase().startsWith(prefix))
+        .sort((a, b) => scoreVoiceForFemaleDefault(b, lang) - scoreVoiceForFemaleDefault(a, lang))
+        .map((v) => ({ name: v.name, lang: v.lang }));
+      setAvailableVoices(sorted);
+    };
+
+    refreshVoices();
+    synth.addEventListener?.('voiceschanged', refreshVoices);
+    return () => {
+      synth.removeEventListener?.('voiceschanged', refreshVoices);
+    };
+  }, [lang]);
+
+  const setSelectedVoiceName = useCallback((name: string) => {
+    setSelectedVoiceNameState(name);
+    selectedVoiceNameRef.current = name;
+    try {
+      window.localStorage.setItem(STORAGE_VOICE_NAME, name);
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const setAutoStart = useCallback((value: boolean) => {
     setAutoStartState(value);
@@ -174,17 +316,24 @@ export function useOdontogramaVoiceAgent({
     [clearRestartTimer]
   );
 
-  const speakConfirmation = useCallback((text: string) => {
-    if (!voiceFeedbackRef.current) return;
+  const speakConfirmation = useCallback((text: string, force = false) => {
+    if (!force && !voiceFeedbackRef.current) return;
     if (!text.trim()) return;
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     try {
       window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = langRef.current === 'es' ? 'es-MX' : 'en-US';
-      utterance.rate = 1.08;
-      utterance.pitch = 1.0;
-      utterance.volume = 0.9;
+      const voices = voicesRef.current.length > 0 ? voicesRef.current : window.speechSynthesis.getVoices();
+      const chosenVoice = pickBestVoice(voices, langRef.current, selectedVoiceNameRef.current);
+      if (chosenVoice) {
+        utterance.voice = chosenVoice;
+        utterance.lang = chosenVoice.lang;
+      } else {
+        utterance.lang = langRef.current === 'es' ? 'es-MX' : 'en-US';
+      }
+      utterance.rate = 1.05;
+      utterance.pitch = 1.05;
+      utterance.volume = 0.92;
       isSpeakingRef.current = true;
       echoCooldownUntilRef.current = Date.now() + 2500;
       setStatus((prev) => (prev === 'listening' ? 'speaking' : prev));
@@ -284,15 +433,21 @@ export function useOdontogramaVoiceAgent({
             continue;
           }
 
+          // Require "Apolonia" prefix before every voice instruction so clinical conversation is ignored
+          const payload = extractApoloniaCommandPayload(transcript);
+          if (!payload) {
+            continue;
+          }
+
           setLastFinalTranscript(transcript);
-          onFinalRef.current(transcript);
+          onFinalRef.current(payload);
         } else {
           interim = interim ? `${interim} ${transcript}` : transcript;
         }
       }
 
       if (interim) {
-        if (isArmedRef.current || /pol+onia|activar/i.test(interim)) {
+        if (hasApoloniaMention(interim) || /activar|desactivar/i.test(interim)) {
           setInterimTranscript(interim);
         }
       }
@@ -487,6 +642,16 @@ export function useOdontogramaVoiceAgent({
     setAutoStart,
     voiceFeedback,
     setVoiceFeedback,
+    availableVoices,
+    selectedVoiceName,
+    setSelectedVoiceName,
+    testVoice: () =>
+      speakConfirmation(
+        langRef.current === 'es'
+          ? 'Hola, soy Apolonia, tu asistente dental.'
+          : 'Hello, I am Apolonia, your dental assistant.',
+        true
+      ),
     activateAgent,
     deactivateToStandby,
     turnOffMic,

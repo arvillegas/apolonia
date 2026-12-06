@@ -326,6 +326,7 @@ export function PatientDetailPanel({
         aseguradoras={aseguradoras}
         antecedentesPatologicos={antecedentesPatologicos}
         clasificacionMedicamentos={clasificacionMedicamentos}
+        medicamentos={medicamentos}
         currentUser={currentUser}
         lang={lang}
         onRefresh={onRefresh}

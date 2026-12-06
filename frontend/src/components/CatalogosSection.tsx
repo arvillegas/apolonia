@@ -128,9 +128,11 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
 
   // Form states — Medicamentos
   const [editMedId, setEditMedId] = useState<string | null>(null);
+  const [medClasifFilter, setMedClasifFilter] = useState<string>('ALL');
   const [medForm, setMedForm] = useState({
     codigo: '',
     nombre: '',
+    clasificacionId: '',
     principioActivo: '',
     presentacion: '',
     dosisSugerida: '1 tableta',
@@ -341,6 +343,7 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
     setMedForm({
       codigo: '',
       nombre: '',
+      clasificacionId: '',
       principioActivo: '',
       presentacion: '',
       dosisSugerida: '1 tableta',
@@ -353,10 +356,20 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
 
   async function submitMedicamento(e: FormEvent) {
     e.preventDefault();
+    if (!medForm.clasificacionId) {
+      onToast(
+        isEs
+          ? 'Selecciona la clasificación del medicamento.'
+          : 'Please select a medication classification.',
+        true
+      );
+      return;
+    }
     try {
       const payload = {
         codigo: medForm.codigo,
         nombre: medForm.nombre,
+        clasificacionId: medForm.clasificacionId,
         principioActivo: medForm.principioActivo || null,
         presentacion: medForm.presentacion || null,
         dosisSugerida: medForm.dosisSugerida || null,
@@ -642,12 +655,23 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
       x.codigo.toLowerCase().includes(q) ||
       (x.ubicacion || '').toLowerCase().includes(q)
   );
-  const filteredMed = medicamentos.filter(
-    (x) =>
+  const activeClasificacionesMed = clasificacionMedicamentos.filter((c) => c.activo);
+  const filteredMed = medicamentos.filter((x) => {
+    const matchesClasif =
+      medClasifFilter === 'ALL'
+        ? true
+        : medClasifFilter === 'UNASSIGNED'
+          ? !x.clasificacionId
+          : x.clasificacionId === medClasifFilter;
+    const matchesText =
       x.nombre.toLowerCase().includes(q) ||
       x.codigo.toLowerCase().includes(q) ||
-      (x.presentacion || '').toLowerCase().includes(q)
-  );
+      (x.presentacion || '').toLowerCase().includes(q) ||
+      (x.principioActivo || '').toLowerCase().includes(q) ||
+      (x.clasificacionNombre || '').toLowerCase().includes(q) ||
+      (x.clasificacionCodigo || '').toLowerCase().includes(q);
+    return matchesClasif && matchesText;
+  });
   const filteredTipos = tiposArchivo.filter(
     (x) => x.nombre.toLowerCase().includes(q) || x.codigo.toLowerCase().includes(q)
   );
@@ -1215,7 +1239,52 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
                         </button>
                       )}
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          {isEs ? 'Clasificación de medicamento' : 'Medication classification'}
+                          <RequiredMark />
+                        </label>
+                        <select
+                          required
+                          value={medForm.clasificacionId}
+                          onChange={(e) => setMedForm({ ...medForm, clasificacionId: e.target.value })}
+                          aria-label={isEs ? 'Clasificación de medicamento' : 'Medication classification'}
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-cyanBrand/40 text-white text-xs sm:text-sm font-semibold"
+                        >
+                          <option value="">
+                            {isEs ? 'Seleccionar clasificación...' : 'Select classification...'}
+                          </option>
+                          {activeClasificacionesMed.map((cl) => (
+                            <option key={cl.id} value={cl.id}>
+                              {cl.nombre} ({cl.codigo})
+                            </option>
+                          ))}
+                          {medForm.clasificacionId &&
+                            !activeClasificacionesMed.some((cl) => cl.id === medForm.clasificacionId) &&
+                            (() => {
+                              const inactiveMatch = clasificacionMedicamentos.find(
+                                (cl) => cl.id === medForm.clasificacionId
+                              );
+                              return inactiveMatch ? (
+                                <option value={inactiveMatch.id}>
+                                  {inactiveMatch.nombre} ({inactiveMatch.codigo}) — Inactiva
+                                </option>
+                              ) : null;
+                            })()}
+                        </select>
+                        {activeClasificacionesMed.length === 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setTab('clasificacion_medicamentos')}
+                            className="mt-1 text-[10px] font-semibold text-amber-300 hover:underline cursor-pointer"
+                          >
+                            {isEs
+                              ? 'Sin clasificaciones activas · Ir a Clasif. Medicamentos'
+                              : 'No active classes · Go to Med. Classes'}
+                          </button>
+                        )}
+                      </div>
                       <div>
                         <label className="block text-[11px] text-slate-400 mb-1">
                           Código
@@ -1266,43 +1335,60 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
                       </div>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                      <input
-                        type="text"
-                        value={medForm.dosisSugerida}
-                        onChange={(e) => setMedForm({ ...medForm, dosisSugerida: e.target.value })}
-                        placeholder="Dosis sugerida"
-                        className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                      />
-                      <input
-                        type="text"
-                        value={medForm.frecuenciaSugerida}
-                        onChange={(e) => setMedForm({ ...medForm, frecuenciaSugerida: e.target.value })}
-                        placeholder="Frecuencia sugerida"
-                        className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                      />
-                      <input
-                        type="text"
-                        value={medForm.duracionSugerida}
-                        onChange={(e) => setMedForm({ ...medForm, duracionSugerida: e.target.value })}
-                        placeholder="Duración sugerida"
-                        className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                      />
-                      <input
-                        type="text"
-                        value={medForm.viaAdministracion}
-                        onChange={(e) => setMedForm({ ...medForm, viaAdministracion: e.target.value })}
-                        placeholder="Vía (Oral, Sublingual...)"
-                        className="px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                      />
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">Dosis sugerida</label>
+                        <input
+                          type="text"
+                          value={medForm.dosisSugerida}
+                          onChange={(e) => setMedForm({ ...medForm, dosisSugerida: e.target.value })}
+                          placeholder="Ej. 1 tableta"
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">Frecuencia sugerida</label>
+                        <input
+                          type="text"
+                          value={medForm.frecuenciaSugerida}
+                          onChange={(e) => setMedForm({ ...medForm, frecuenciaSugerida: e.target.value })}
+                          placeholder="Ej. Cada 8 horas"
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">Duración sugerida</label>
+                        <input
+                          type="text"
+                          value={medForm.duracionSugerida}
+                          onChange={(e) => setMedForm({ ...medForm, duracionSugerida: e.target.value })}
+                          placeholder="Ej. Durante 5 días"
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">Vía de administración</label>
+                        <input
+                          type="text"
+                          value={medForm.viaAdministracion}
+                          onChange={(e) => setMedForm({ ...medForm, viaAdministracion: e.target.value })}
+                          placeholder="Ej. Oral, Sublingual..."
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
                     </div>
-                    <div className="flex flex-col sm:flex-row gap-3">
-                      <input
-                        type="text"
-                        value={medForm.indicacionesDefault}
-                        onChange={(e) => setMedForm({ ...medForm, indicacionesDefault: e.target.value })}
-                        placeholder="Indicaciones sugeridas (ej. Tomar con alimentos)"
-                        className="flex-1 px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-                      />
+                    <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+                      <div className="flex-1">
+                        <label className="block text-[11px] text-slate-400 mb-1">
+                          Indicaciones por defecto (opcional)
+                        </label>
+                        <input
+                          type="text"
+                          value={medForm.indicacionesDefault}
+                          onChange={(e) => setMedForm({ ...medForm, indicacionesDefault: e.target.value })}
+                          placeholder="Ej. Tomar con alimentos"
+                          className="w-full px-3 py-2.5 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+                        />
+                      </div>
                       <button
                         type="submit"
                         className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigoBrand to-cyanBrand text-white font-bold text-xs sm:text-sm cursor-pointer"
@@ -1312,6 +1398,43 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
                       </button>
                     </div>
                   </form>
+                )}
+
+                {/* Filtro rápido por Clasificación de Medicamentos */}
+                {clasificacionMedicamentos.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mr-1">
+                      {isEs ? 'Clasificación:' : 'Class:'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setMedClasifFilter('ALL')}
+                      className={`px-3 py-1 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                        medClasifFilter === 'ALL'
+                          ? 'bg-cyanBrand/20 border-cyanBrand text-cyanBrand'
+                          : 'bg-obsidian/70 border-white/10 text-slate-300 hover:border-white/25'
+                      }`}
+                    >
+                      {isEs ? 'Todas' : 'All'} ({medicamentos.length})
+                    </button>
+                    {clasificacionMedicamentos.map((cl) => {
+                      const count = medicamentos.filter((m) => m.clasificacionId === cl.id).length;
+                      return (
+                        <button
+                          key={cl.id}
+                          type="button"
+                          onClick={() => setMedClasifFilter(cl.id)}
+                          className={`px-3 py-1 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                            medClasifFilter === cl.id
+                              ? 'bg-indigoBrand/25 border-indigoBrand text-white'
+                              : 'bg-obsidian/70 border-white/10 text-slate-300 hover:border-white/25'
+                          }`}
+                        >
+                          {cl.nombre} ({count})
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1325,6 +1448,16 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
                       <div className="space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-mono text-xs font-bold text-cyanBrand">{item.codigo}</span>
+                          {item.clasificacionNombre ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigoBrand/20 border border-indigoBrand/40 text-indigo-200 text-[10px] font-bold">
+                              <Tags className="w-2.5 h-2.5" />
+                              {item.clasificacionNombre}
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/30 text-amber-200 text-[10px] font-semibold">
+                              {isEs ? 'Sin clasificación' : 'Unclassified'}
+                            </span>
+                          )}
                           <span className="px-2 py-0.5 rounded-md bg-white/10 text-slate-200 text-[10px]">
                             {item.viaAdministracion}
                           </span>
@@ -1353,6 +1486,7 @@ export function CatalogosSection({ currentUser, lang, onCatalogsChanged, onToast
                               setMedForm({
                                 codigo: item.codigo,
                                 nombre: item.nombre,
+                                clasificacionId: item.clasificacionId || '',
                                 principioActivo: item.principioActivo || '',
                                 presentacion: item.presentacion || '',
                                 dosisSugerida: item.dosisSugerida || '',

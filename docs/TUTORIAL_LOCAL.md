@@ -89,6 +89,8 @@ psql -U postgres -h localhost -p 5433 -d consultorio_dental -v ON_ERROR_STOP=1 -
 > psql -U postgres -h localhost -p 5433 -d consultorio_dental -v ON_ERROR_STOP=1 -f database/migrations/017_add_catalogo_cie10.sql
 > psql -U postgres -h localhost -p 5433 -d consultorio_dental -v ON_ERROR_STOP=1 -f database/migrations/018_add_consentimientos_y_logo_clinica.sql
 > psql -U postgres -h localhost -p 5433 -d consultorio_dental -v ON_ERROR_STOP=1 -f database/migrations/019_add_plantilla_receta.sql
+> psql -U postgres -h localhost -p 5433 -d consultorio_dental -v ON_ERROR_STOP=1 -f database/migrations/020_link_medicamentos_clasificacion.sql
+> psql -U postgres -h localhost -p 5433 -d consultorio_dental -v ON_ERROR_STOP=1 -f database/migrations/021_add_alergia_medicamento_id.sql
 > ```
 
 ### Paso 2.4 — Cuentas iniciales de acceso (Multi-Odontólogo)

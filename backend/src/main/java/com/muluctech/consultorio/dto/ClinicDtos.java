@@ -257,6 +257,11 @@ public final class ClinicDtos {
             UUID id,
             UUID pacienteId,
             String tipo,
+            UUID medicamentoId,
+            String medicamentoCodigo,
+            String medicamentoNombre,
+            UUID clasificacionMedicamentoId,
+            String clasificacionMedicamentoNombre,
             String sustancia,
             String reaccion,
             String severidad,
@@ -531,6 +536,7 @@ public final class ClinicDtos {
             String alertaMedica,
             String alergiaInicialSustancia,
             String alergiaInicialTipo,
+            UUID alergiaInicialMedicamentoId,
             String alergiaInicialSeveridad
     ) {}
 
@@ -598,7 +604,8 @@ public final class ClinicDtos {
 
     public record CrearAlergiaRequest(
             @NotBlank String tipo,
-            @NotBlank String sustancia,
+            UUID medicamentoId,
+            String sustancia,
             String reaccion,
             @NotBlank String severidad,
             UUID registradoPor

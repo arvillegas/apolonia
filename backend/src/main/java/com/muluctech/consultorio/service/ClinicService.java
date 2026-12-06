@@ -115,13 +115,16 @@ public class ClinicService {
         repo.insertarHistorialInicial(pacienteId, req);
 
         String sustancia = req.alergiaInicialSustancia() != null ? req.alergiaInicialSustancia().trim() : "";
-        if (!sustancia.isBlank() && !sustancia.equalsIgnoreCase("NO REFIERE")) {
+        boolean hasAlergiaMed = req.alergiaInicialMedicamentoId() != null;
+        boolean hasAlergiaTexto = !sustancia.isBlank() && !sustancia.equalsIgnoreCase("NO REFIERE");
+        if (hasAlergiaMed || hasAlergiaTexto) {
             String tipo = (req.alergiaInicialTipo() == null || req.alergiaInicialTipo().isBlank())
-                    ? "medicamento" : req.alergiaInicialTipo();
+                    ? (hasAlergiaMed ? "medicamento" : "otro")
+                    : req.alergiaInicialTipo();
             String severidad = (req.alergiaInicialSeveridad() == null || req.alergiaInicialSeveridad().isBlank())
                     ? "moderada" : req.alergiaInicialSeveridad();
             repo.insertarAlergia(pacienteId, new CrearAlergiaRequest(
-                    tipo, sustancia, null, severidad, null
+                    tipo, req.alergiaInicialMedicamentoId(), sustancia, null, severidad, null
             ));
         }
 

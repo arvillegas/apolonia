@@ -226,6 +226,7 @@ CREATE TABLE alergias_paciente (
     id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     paciente_id         UUID NOT NULL REFERENCES pacientes(id) ON DELETE CASCADE,
     tipo                tipo_alergia NOT NULL,
+    medicamento_id      UUID,
     sustancia           VARCHAR(150) NOT NULL,
     reaccion            TEXT,
     severidad           severidad_alergia NOT NULL DEFAULT 'moderada',
@@ -331,11 +332,25 @@ CREATE TABLE catalogo_consultorios (
 
 COMMENT ON TABLE catalogo_consultorios IS 'Consultorios, cubículos o sillones dentales disponibles para agendar citas.';
 
+-- 4.7b2 Catálogo configurable de clasificación de medicamentos
+CREATE TABLE catalogo_clasificacion_medicamentos (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    codigo          VARCHAR(30) NOT NULL UNIQUE,
+    nombre          VARCHAR(120) NOT NULL,
+    descripcion     TEXT,
+    activo          BOOLEAN NOT NULL DEFAULT TRUE,
+    creado_en       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    actualizado_en  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+COMMENT ON TABLE catalogo_clasificacion_medicamentos IS 'Catálogo de clasificación de medicamentos (antibióticos, analgésicos, antisépticos, crónicos, etc.).';
+
 -- 4.7c Catálogo de medicamentos
 CREATE TABLE catalogo_medicamentos (
     id                      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     codigo                  VARCHAR(30) NOT NULL UNIQUE,
     nombre                  VARCHAR(150) NOT NULL,
+    clasificacion_id        UUID REFERENCES catalogo_clasificacion_medicamentos(id) ON DELETE SET NULL,
     principio_activo        VARCHAR(150),
     presentacion            VARCHAR(120),
     dosis_sugerida          VARCHAR(100),
@@ -348,7 +363,13 @@ CREATE TABLE catalogo_medicamentos (
     actualizado_en          TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-COMMENT ON TABLE catalogo_medicamentos IS 'Catálogo de medicamentos y posologías sugeridas para agilizar recetas odontológicas.';
+COMMENT ON TABLE catalogo_medicamentos IS 'Catálogo de medicamentos y posologías sugeridas vinculados a su clasificación farmacológica.';
+
+ALTER TABLE alergias_paciente
+    ADD CONSTRAINT fk_alergias_paciente_medicamento
+    FOREIGN KEY (medicamento_id)
+    REFERENCES catalogo_medicamentos(id)
+    ON DELETE SET NULL;
 
 -- 4.7d Catálogo de tipos de archivo clínico
 CREATE TABLE catalogo_tipos_archivo (
@@ -743,19 +764,6 @@ CREATE TABLE catalogo_antecedentes_patologicos (
 
 COMMENT ON TABLE catalogo_antecedentes_patologicos IS 'Catálogo maestro de antecedentes patológicos seleccionables en el registro y datos del paciente.';
 
--- 4.26 Catálogo configurable de clasificación general de medicamentos actuales
-CREATE TABLE catalogo_clasificacion_medicamentos (
-    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    codigo          VARCHAR(30) NOT NULL UNIQUE,
-    nombre          VARCHAR(120) NOT NULL,
-    descripcion     TEXT,
-    activo          BOOLEAN NOT NULL DEFAULT TRUE,
-    creado_en       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    actualizado_en  TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-COMMENT ON TABLE catalogo_clasificacion_medicamentos IS 'Catálogo de clasificación general para registrar medicamentos actuales del paciente.';
-
 -- 4.27 Catálogo configurable de procedimientos realizados en notas de consulta
 CREATE TABLE catalogo_procedimientos (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -1098,6 +1106,13 @@ CREATE INDEX idx_odontograma_hist_consulta
 
 CREATE INDEX idx_catalogo_cie10_codigo
     ON catalogo_cie10 (codigo);
+
+CREATE INDEX idx_catalogo_medicamentos_clasificacion
+    ON catalogo_medicamentos (clasificacion_id);
+
+CREATE INDEX idx_alergias_paciente_medicamento
+    ON alergias_paciente (medicamento_id)
+    WHERE medicamento_id IS NOT NULL;
 
 CREATE INDEX idx_consentimientos_paciente_fecha
     ON consentimientos_informados (paciente_id, fecha_emision DESC);

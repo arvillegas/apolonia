@@ -96,6 +96,47 @@ export function detectWakeWordCommand(rawTranscript: string): WakeWordCommand | 
   return null;
 }
 
+const APOLONIA_PREFIX_REGEX =
+  /(?:^|[\s,.;:!?¿¡]+)(?:(?:oye|hey|hola|ok)\s+)?a?pol+[oó]nia(?=$|[\s,.;:!?-])/gi;
+
+/**
+ * Extracts one or more command payloads prefixed by "Apolonia" (including phonetic variants
+ * like "Apollonia" or "Polonia"). Returns `null` if the transcript does not address Apolonia
+ * or has no instruction after the prefix, preventing clinical conversation from triggering actions.
+ */
+export function extractApoloniaCommandPayload(rawTranscript: string): string | null {
+  const trimmed = rawTranscript.trim();
+  if (!trimmed) return null;
+
+  APOLONIA_PREFIX_REGEX.lastIndex = 0;
+  const matches: Array<{ index: number; length: number }> = [];
+  let m: RegExpExecArray | null;
+  while ((m = APOLONIA_PREFIX_REGEX.exec(trimmed)) !== null) {
+    matches.push({ index: m.index, length: m[0].length });
+  }
+
+  if (matches.length === 0) return null;
+
+  const chunks: string[] = [];
+  for (let i = 0; i < matches.length; i++) {
+    const start = matches[i].index + matches[i].length;
+    const end = i + 1 < matches.length ? matches[i + 1].index : trimmed.length;
+    const body = trimmed
+      .slice(start, end)
+      .replace(/^[\s,.;:!?-]+/, '')
+      .replace(/[\s,.;:!?-]+$/, '')
+      .trim();
+    if (body) chunks.push(body);
+  }
+
+  return chunks.length > 0 ? chunks.join('; ') : null;
+}
+
+export function hasApoloniaMention(rawTranscript: string): boolean {
+  APOLONIA_PREFIX_REGEX.lastIndex = 0;
+  return APOLONIA_PREFIX_REGEX.test(rawTranscript);
+}
+
 export const VALID_ADULT_FDI = new Set<string>([
   '18', '17', '16', '15', '14', '13', '12', '11',
   '21', '22', '23', '24', '25', '26', '27', '28',
@@ -445,11 +486,27 @@ function splitIntoCommandSegments(normalized: string): string[] {
   return segments;
 }
 
+export interface ParseVoiceOptions {
+  /** When true (microphone mode), ignores transcripts that do not include the "Apolonia" prefix. */
+  requireWakePrefix?: boolean;
+}
+
 export function parseOdontogramaVoiceTranscript(
   rawTranscript: string,
-  currentActiveTool: VoiceOdontogramaTool
+  currentActiveTool: VoiceOdontogramaTool,
+  options: ParseVoiceOptions = {}
 ): ParseVoiceResult {
-  const trimmed = rawTranscript.trim();
+  const rawTrimmed = rawTranscript.trim();
+  if (!rawTrimmed) {
+    return { actions: [], ignoredNumbers: [], rawTranscript };
+  }
+
+  const extracted = extractApoloniaCommandPayload(rawTrimmed);
+  if (options.requireWakePrefix && !extracted) {
+    return { actions: [], ignoredNumbers: [], rawTranscript };
+  }
+
+  const trimmed = extracted ?? rawTrimmed;
   if (!trimmed) {
     return { actions: [], ignoredNumbers: [], rawTranscript };
   }

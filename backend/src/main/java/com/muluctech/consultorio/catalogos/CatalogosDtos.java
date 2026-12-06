@@ -56,6 +56,9 @@ public final class CatalogosDtos {
             UUID id,
             String codigo,
             String nombre,
+            UUID clasificacionId,
+            String clasificacionCodigo,
+            String clasificacionNombre,
             String principioActivo,
             String presentacion,
             String dosisSugerida,
@@ -69,6 +72,7 @@ public final class CatalogosDtos {
     public record MedicamentoRequest(
             @NotBlank @Size(max = 30) String codigo,
             @NotBlank @Size(max = 150) String nombre,
+            @NotNull(message = "Selecciona la clasificación del medicamento") UUID clasificacionId,
             @Size(max = 150) String principioActivo,
             @Size(max = 120) String presentacion,
             @Size(max = 100) String dosisSugerida,
@@ -180,7 +184,8 @@ public final class CatalogosDtos {
             UUID id,
             String codigo,
             String nombre,
-            boolean activo
+            boolean activo,
+            long totalUsos
     ) {}
 
     public record Cie10CatalogoRequest(

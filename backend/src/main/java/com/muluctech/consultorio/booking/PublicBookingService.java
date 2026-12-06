@@ -227,13 +227,14 @@ public class PublicBookingService {
                     null,
                     null,
                     null,
+                    null,
                     null
             );
             pacienteId = clinicRepo.insertarPaciente(numeroExpediente, crearReq);
             clinicRepo.insertarHistorialInicial(pacienteId, crearReq);
             if (!isBlank(req.alergias())) {
                 clinicRepo.insertarAlergia(pacienteId, new CrearAlergiaRequest(
-                        "otro", req.alergias().trim(), "Reportada por el paciente al agendar en línea", "moderada", null
+                        "otro", null, req.alergias().trim(), "Reportada por el paciente al agendar en línea", "moderada", null
                 ));
             }
             pacienteNombre = req.nombre().trim() + " " + req.apellidos().trim();

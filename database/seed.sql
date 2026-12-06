@@ -157,19 +157,31 @@ VALUES
     ('CONS-03', 'Sillón 3 - Ortodoncia', 'Primer Piso - Cubículo C', 'Unidad ergonómica para ortodoncia y escáner intraoral'),
     ('CONS-04', 'Quirófano Dental', 'Primer Piso - Sala Estéril', 'Equipamiento quirúrgico para implantes y extracciones complejas');
 
+-- 5b2. CATÁLOGO DE CLASIFICACIÓN DE MEDICAMENTOS
+INSERT INTO catalogo_clasificacion_medicamentos (codigo, nombre, descripcion)
+VALUES
+    ('CMED-ANT', 'Antibiótico', 'Terapia antimicrobiana activa o reciente'),
+    ('CMED-ANA', 'Analgésico', 'Analgésicos o antiinflamatorios de uso habitual'),
+    ('CMED-ASE', 'Antiséptico bucal', 'Colutorios y antisépticos tópicos de uso odontológico'),
+    ('CMED-CAN', 'Cáncer', 'Quimioterapia, terapia hormonal, inmunoterapia o bifosfonatos'),
+    ('CMED-DIA', 'Diabetes', 'Insulina o hipoglucemiantes orales'),
+    ('CMED-HIP', 'Hipertensión', 'Antihipertensivos o control cardiovascular'),
+    ('CMED-PSI', 'Psiquiátricos', 'Antidepresivos, ansiolíticos o estabilizadores del ánimo')
+ON CONFLICT (codigo) DO NOTHING;
+
 -- 5c. CATÁLOGO DE MEDICAMENTOS
 INSERT INTO catalogo_medicamentos (
-    codigo, nombre, principio_activo, presentacion,
+    codigo, nombre, clasificacion_id, principio_activo, presentacion,
     dosis_sugerida, frecuencia_sugerida, duracion_sugerida,
     via_administracion, indicaciones_default
 )
 VALUES
-    ('MED-001', 'Amoxicilina + Ácido Clavulánico', 'Amoxicilina / Ácido Clavulánico', 'Tabletas 875/125 mg', '1 tableta', 'Cada 12 horas', 'Durante 7 días', 'Oral', 'Tomar con alimentos. Verificar alergia a penicilina antes de prescribir.'),
-    ('MED-002', 'Clindamicina', 'Clindamicina', 'Cápsulas 300 mg', '1 cápsula', 'Cada 8 horas', 'Durante 7 días', 'Oral', 'Alternativa segura para pacientes alérgicos a penicilina.'),
-    ('MED-003', 'Ibuprofeno', 'Ibuprofeno', 'Tabletas 600 mg', '1 tableta', 'Cada 8 horas', 'Durante 3 a 5 días', 'Oral', 'Tomar después de los alimentos. Evitar en embarazo.'),
-    ('MED-004', 'Paracetamol', 'Paracetamol', 'Tabletas 500 mg', '1 tableta', 'Cada 8 horas', 'Durante 3 días', 'Oral', 'No exceder 3 gramos al día.'),
-    ('MED-005', 'Ketorolaco', 'Ketorolaco trometamina', 'Tabletas sublinguales 30 mg', '1 tableta', 'Cada 8 horas', 'Máximo 3 días', 'Sublingual', 'Uso exclusivo para dolor agudo postoperatorio.'),
-    ('MED-006', 'Enjuague de Clorhexidina 0.12%', 'Gluconato de Clorhexidina', 'Solución bucal 250 ml', '15 ml sin diluir', 'Cada 12 horas', 'Durante 10 días', 'Tópica bucal', 'Realizar colutorio por 30 segundos después del cepillado; no enjuagar con agua.');
+    ('MED-001', 'Amoxicilina + Ácido Clavulánico', (SELECT id FROM catalogo_clasificacion_medicamentos WHERE codigo = 'CMED-ANT'), 'Amoxicilina / Ácido Clavulánico', 'Tabletas 875/125 mg', '1 tableta', 'Cada 12 horas', 'Durante 7 días', 'Oral', 'Tomar con alimentos. Verificar alergia a penicilina antes de prescribir.'),
+    ('MED-002', 'Clindamicina', (SELECT id FROM catalogo_clasificacion_medicamentos WHERE codigo = 'CMED-ANT'), 'Clindamicina', 'Cápsulas 300 mg', '1 cápsula', 'Cada 8 horas', 'Durante 7 días', 'Oral', 'Alternativa segura para pacientes alérgicos a penicilina.'),
+    ('MED-003', 'Ibuprofeno', (SELECT id FROM catalogo_clasificacion_medicamentos WHERE codigo = 'CMED-ANA'), 'Ibuprofeno', 'Tabletas 600 mg', '1 tableta', 'Cada 8 horas', 'Durante 3 a 5 días', 'Oral', 'Tomar después de los alimentos. Evitar en embarazo.'),
+    ('MED-004', 'Paracetamol', (SELECT id FROM catalogo_clasificacion_medicamentos WHERE codigo = 'CMED-ANA'), 'Paracetamol', 'Tabletas 500 mg', '1 tableta', 'Cada 8 horas', 'Durante 3 días', 'Oral', 'No exceder 3 gramos al día.'),
+    ('MED-005', 'Ketorolaco', (SELECT id FROM catalogo_clasificacion_medicamentos WHERE codigo = 'CMED-ANA'), 'Ketorolaco trometamina', 'Tabletas sublinguales 30 mg', '1 tableta', 'Cada 8 horas', 'Máximo 3 días', 'Sublingual', 'Uso exclusivo para dolor agudo postoperatorio.'),
+    ('MED-006', 'Enjuague de Clorhexidina 0.12%', (SELECT id FROM catalogo_clasificacion_medicamentos WHERE codigo = 'CMED-ASE'), 'Gluconato de Clorhexidina', 'Solución bucal 250 ml', '15 ml sin diluir', 'Cada 12 horas', 'Durante 10 días', 'Tópica bucal', 'Realizar colutorio por 30 segundos después del cepillado; no enjuagar con agua.');
 
 -- 5d. CATÁLOGO DE TIPOS DE ARCHIVO CLÍNICO
 INSERT INTO catalogo_tipos_archivo (codigo, nombre, descripcion, extensiones_permitidas)

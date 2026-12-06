@@ -35,7 +35,15 @@ export function AntecedentesPatologicosSelector({
   disabled = false,
 }: Props) {
   const isEs = lang === 'es';
-  const options = catalogo.length > 0 ? catalogo : DEFAULT_FALLBACK;
+  const options = useMemo(() => {
+    const base = catalogo.length > 0 ? catalogo : DEFAULT_FALLBACK;
+    const hasOtro = base.some((item) => item.nombre.trim().toLowerCase() === 'otro');
+    if (hasOtro) return base;
+    return [
+      ...base,
+      { id: 'f-otro', codigo: 'PAT-OTRO', nombre: 'Otro', descripcion: null, activo: true },
+    ];
+  }, [catalogo]);
 
   const [selectedOption, setSelectedOption] = useState<string>('');
   const [detalle, setDetalle] = useState<string>('');
@@ -99,38 +107,48 @@ export function AntecedentesPatologicosSelector({
 
       {/* Selectable catalog dropdown + optional note + Add button */}
       {!disabled && (
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-          <select
-            value={effectiveSelected}
-            onChange={(e) => setSelectedOption(e.target.value)}
-            aria-label={isEs ? 'Seleccionar antecedente patológico' : 'Select condition'}
-            className="sm:col-span-5 px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm font-semibold"
-          >
-            {options.map((item) => (
-              <option key={item.id} value={item.nombre}>
-                {item.nombre}
-              </option>
-            ))}
-          </select>
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+          <div className="sm:col-span-5">
+            <label className="block text-[10px] font-semibold text-slate-400 mb-1">
+              {isEs ? 'Antecedente patológico' : 'Pathological condition'}
+            </label>
+            <select
+              value={effectiveSelected}
+              onChange={(e) => setSelectedOption(e.target.value)}
+              aria-label={isEs ? 'Seleccionar antecedente patológico' : 'Select condition'}
+              className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm font-semibold"
+            >
+              {options.map((item) => (
+                <option key={item.id} value={item.nombre}>
+                  {item.nombre}
+                </option>
+              ))}
+            </select>
+          </div>
 
-          <input
-            type="text"
-            value={detalle}
-            onChange={(e) => setDetalle(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                handleAdd();
-              }
-            }}
-            placeholder={isEs ? 'Detalle opcional (ej. 2021, controlada...)' : 'Optional detail...'}
-            className="sm:col-span-5 px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
-          />
+          <div className="sm:col-span-5">
+            <label className="block text-[10px] font-semibold text-slate-400 mb-1">
+              {isEs ? 'Detalle (opcional)' : 'Detail (optional)'}
+            </label>
+            <input
+              type="text"
+              value={detalle}
+              onChange={(e) => setDetalle(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleAdd();
+                }
+              }}
+              placeholder={isEs ? 'Ej. 2021, controlada...' : 'e.g. 2021, controlled...'}
+              className="w-full px-3 py-2 rounded-xl bg-card border border-white/15 text-white text-xs sm:text-sm"
+            />
+          </div>
 
           <button
             type="button"
             onClick={handleAdd}
-            className="sm:col-span-2 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-cyanBrand/20 hover:bg-cyanBrand/35 border border-cyanBrand/45 text-cyanBrand font-bold text-xs cursor-pointer"
+            className="sm:col-span-2 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-cyanBrand/20 hover:bg-cyanBrand/35 border border-cyanBrand/45 text-cyanBrand font-bold text-xs cursor-pointer h-[38px]"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>{isEs ? 'Agregar' : 'Add'}</span>

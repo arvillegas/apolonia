@@ -231,8 +231,11 @@ export const api = {
   cambiarEstadoConsultorio: (id: string, activo: boolean) =>
     request<void>(`/catalogos/consultorios/${id}/estado`, { method: 'PATCH', body: JSON.stringify({ activo }) }),
 
-  getCatalogoMedicamentos: (incluirInactivos = false) =>
-    request<CatalogoMedicamento[]>(`/catalogos/medicamentos?incluirInactivos=${incluirInactivos}`),
+  getCatalogoMedicamentos: (incluirInactivos = false, clasificacionId?: string) => {
+    const params = new URLSearchParams({ incluirInactivos: String(incluirInactivos) });
+    if (clasificacionId) params.set('clasificacionId', clasificacionId);
+    return request<CatalogoMedicamento[]>(`/catalogos/medicamentos?${params.toString()}`);
+  },
   crearMedicamento: (payload: Record<string, unknown>) =>
     request<CatalogoMedicamento>('/catalogos/medicamentos', { method: 'POST', body: JSON.stringify(payload) }),
   actualizarMedicamento: (id: string, payload: Record<string, unknown>) =>
