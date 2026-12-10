@@ -10,6 +10,7 @@ import {
   Undo2,
   Volume2,
   VolumeX,
+  X,
   Zap,
 } from 'lucide-react';
 import type { Lang } from '../i18n/translations';
@@ -18,6 +19,7 @@ import type {
   VoiceAgentStatus,
   VoiceOptionItem,
 } from '../hooks/useOdontogramaVoiceAgent';
+import { getVoiceToolLabel, type VoicePendingDraft } from '../utils/odontogramaVoiceParser';
 
 export interface VoiceCommandLogEntry {
   id: string;
@@ -36,6 +38,7 @@ interface Props {
   permissionState: MicPermissionState;
   interimTranscript: string;
   interimHasApolonia: boolean;
+  pendingDraft: VoicePendingDraft | null;
   lastFinalTranscript: string;
   micLevel: number;
   activeMicLabel: string | null;
@@ -53,6 +56,7 @@ interface Props {
   onSelectVoice: (name: string) => void;
   onTestVoice: () => void;
   onUndo: () => void;
+  onCancelPendingDraft: () => void;
   onManualCommand: (text: string) => void;
 }
 
@@ -66,6 +70,7 @@ export function OdontogramaVoiceBar({
   permissionState,
   interimTranscript,
   interimHasApolonia,
+  pendingDraft,
   lastFinalTranscript,
   micLevel,
   activeMicLabel,
@@ -83,6 +88,7 @@ export function OdontogramaVoiceBar({
   onSelectVoice,
   onTestVoice,
   onUndo,
+  onCancelPendingDraft,
   onManualCommand,
 }: Props) {
   const isEs = lang === 'es';
@@ -378,6 +384,45 @@ export function OdontogramaVoiceBar({
         </div>
       </div>
 
+      {/* Active staged dictation banner (Apolonia -> Pieza -> Herramienta -> Posición) */}
+      {isListening && pendingDraft && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-cyanBrand/15 border border-cyanBrand/50 text-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="relative flex h-2.5 w-2.5 shrink-0">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyanBrand opacity-75" />
+              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-cyanBrand" />
+            </span>
+            <span className="font-bold text-white truncate">
+              {pendingDraft.stage === 'awaiting_tooth' &&
+                (isEs
+                  ? 'Apolonia te escucha · Esperando número de pieza... (6s)'
+                  : 'Apolonia listening · Waiting for tooth number... (6s)')}
+              {pendingDraft.stage === 'awaiting_tool' &&
+                (isEs
+                  ? `Pieza ${pendingDraft.fdi ?? ''} · Esperando herramienta... (6s · sin herramienta se cancela)`
+                  : `Tooth ${pendingDraft.fdi ?? ''} · Waiting for tool... (6s · cancels if silent)`)}
+              {pendingDraft.stage === 'awaiting_surface' &&
+                (isEs
+                  ? `Pieza ${pendingDraft.fdi ?? ''} · ${pendingDraft.tool ? getVoiceToolLabel(pendingDraft.tool, true) : ''} · Esperando posición... (3s = Oclusal/Incisal)`
+                  : `Tooth ${pendingDraft.fdi ?? ''} · ${pendingDraft.tool ? getVoiceToolLabel(pendingDraft.tool, false) : ''} · Waiting for surface... (3s = Occlusal/Incisal)`)}
+              {pendingDraft.stage === 'awaiting_note' &&
+                (isEs
+                  ? `Pieza ${pendingDraft.fdi ?? ''} · Esperando texto de la nota... (6s)`
+                  : `Tooth ${pendingDraft.fdi ?? ''} · Waiting for note text... (6s)`)}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onCancelPendingDraft}
+            title={isEs ? 'Cancelar dictado en curso (o di "cancelar")' : 'Cancel pending dictation (or say "cancel")'}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/10 hover:bg-rose-500/25 border border-white/15 hover:border-rose-400/50 text-[11px] font-bold text-slate-200 hover:text-rose-200 cursor-pointer shrink-0 transition-all"
+          >
+            <X className="w-3 h-3" />
+            <span>{isEs ? 'Cancelar' : 'Cancel'}</span>
+          </button>
+        </div>
+      )}
+
       {/* Voice selector panel */}
       {showVoicePicker && availableVoices.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/10">
@@ -483,6 +528,7 @@ export function OdontogramaVoiceBar({
             </p>
             <ul className="space-y-0.5 text-slate-300">
               <li>• “Apolonia activar” / “Apolonia desactivar”</li>
+              <li>• “Apolonia” → “pieza 34” → “caries” → “mesial” (con pausas) · “cancelar”</li>
               <li>• “Apolonia limpiar pieza 16” / “Apolonia nota en pieza 26 ...”</li>
               <li>• “Apolonia deshacer” / “Apolonia guardar odontograma”</li>
               <li>• “Apolonia dentición infantil” / “Apolonia dentición mixta”</li>

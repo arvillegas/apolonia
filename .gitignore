@@ -17,10 +17,11 @@ frontend/.env.local
 !frontend/.env.example
 *.log
 
-# Large generated presentation/marketing exports (kept locally)
+# Large generated presentation/marketing exports & hostinger dist zips (kept locally)
 docs/*.pptx
 docs/*.pdf
 docs/*.png
+deploy/*.zip
 
 # IDE & OS
 .idea/

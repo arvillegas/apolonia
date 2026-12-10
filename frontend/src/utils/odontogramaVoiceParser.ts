@@ -62,6 +62,71 @@ export interface ParseVoiceResult {
   usedImplicitTool?: boolean;
   /** True when at least one surface-paint action defaulted to center (Oclusal/Incisal) with no spoken surface. */
   usedImplicitSurface?: boolean;
+  /** True when at least one explicit surface word or abbreviation (mesial, oclusal, MOD, etc.) was spoken. */
+  hasExplicitSurface?: boolean;
+  /** All valid FDI tooth codes detected in the transcript (even if active tool is 'inspeccionar'). */
+  detectedFdis?: string[];
+}
+
+export const VOICE_STAGE_TIMEOUT_TOOTH_MS = 6000;
+export const VOICE_STAGE_TIMEOUT_TOOL_MS = 6000;
+export const VOICE_STAGE_TIMEOUT_SURFACE_MS = 3000;
+export const VOICE_STAGE_TIMEOUT_NOTE_MS = 6000;
+
+export type VoicePendingStage =
+  | 'awaiting_tooth'
+  | 'awaiting_tool'
+  | 'awaiting_surface'
+  | 'awaiting_note';
+
+export interface VoicePendingDraft {
+  stage: VoicePendingStage;
+  /** Accumulated command text without the leading "Apolonia" prefix. */
+  accumulatedPayload: string;
+  /** Primary valid FDI code detected so far (e.g. "34"). */
+  fdi?: string;
+  /** Explicit tool detected so far (e.g. "caries"). */
+  tool?: VoiceOdontogramaTool;
+  /** How long (ms) to wait in this stage before timing out. */
+  timeoutMs: number;
+  /** True only in `awaiting_surface`, where silence auto-commits Oclusal/Incisal. */
+  commitOnTimeout: boolean;
+}
+
+export type StagedVoiceResolution =
+  | { kind: 'IGNORE' }
+  | { kind: 'KEEP_DRAFT' }
+  | { kind: 'CANCEL_DRAFT' }
+  | { kind: 'BUFFER'; draft: VoicePendingDraft }
+  | { kind: 'EXECUTE'; payload: string; parsed: ParseVoiceResult };
+
+export function getVoiceToolLabel(tool: VoiceOdontogramaTool, isEs: boolean): string {
+  switch (tool) {
+    case 'caries':
+      return 'Caries';
+    case 'obturacion':
+      return isEs ? 'Obturación / Resina' : 'Filling / Resin';
+    case 'sellante':
+      return isEs ? 'Sellante' : 'Sealant';
+    case 'fractura':
+      return isEs ? 'Fractura' : 'Fracture';
+    case 'corona':
+      return isEs ? 'Corona' : 'Crown';
+    case 'endodoncia':
+      return isEs ? 'Endodoncia' : 'Root Canal';
+    case 'extraccion_indicada':
+      return isEs ? 'Extracción indicada' : 'Extraction';
+    case 'ausente':
+      return isEs ? 'Ausente' : 'Missing';
+    case 'implante':
+      return isEs ? 'Implante' : 'Implant';
+    case 'protesis':
+      return isEs ? 'Prótesis' : 'Prosthesis';
+    case 'sano':
+      return isEs ? 'Sano / Limpiar' : 'Healthy / Clear';
+    case 'inspeccionar':
+      return isEs ? 'Inspeccionar' : 'Inspect';
+  }
 }
 
 export type WakeWordCommand =
@@ -543,9 +608,11 @@ export function parseOdontogramaVoiceTranscript(
 
   const actions: OdontogramaVoiceAction[] = [];
   const ignoredNumbers: string[] = [];
+  const detectedFdis: string[] = [];
   let runningTool: VoiceOdontogramaTool = currentActiveTool;
   let usedImplicitTool = false;
   let usedImplicitSurface = false;
+  let hasExplicitSurface = false;
 
   for (const seg of segments) {
     // 1. Global control commands
@@ -582,6 +649,7 @@ export function parseOdontogramaVoiceTranscript(
     for (const n of allNums) {
       if (isValidFdi(n)) {
         if (!validFdis.includes(n)) validFdis.push(n);
+        if (!detectedFdis.includes(n)) detectedFdis.push(n);
       } else {
         ignoredNumbers.push(n);
       }
@@ -611,7 +679,9 @@ export function parseOdontogramaVoiceTranscript(
         actions.push({ type: 'CLEAR_TOOTH', fdi });
       } else if (SURFACE_TOOLS.has(effectiveTool)) {
         const { surfaces, explicit } = detectSurfaces(seg, fdi);
-        if (!explicit) {
+        if (explicit) {
+          hasExplicitSurface = true;
+        } else {
           usedImplicitSurface = true;
         }
         actions.push({
@@ -632,18 +702,229 @@ export function parseOdontogramaVoiceTranscript(
     }
   }
 
-  return { actions, ignoredNumbers, rawTranscript, usedImplicitTool, usedImplicitSurface };
+  return {
+    actions,
+    ignoredNumbers,
+    rawTranscript,
+    usedImplicitTool,
+    usedImplicitSurface,
+    hasExplicitSurface,
+    detectedFdis,
+  };
+}
+
+/**
+ * Detects a draft-cancellation phrase like "cancelar", "Apolonia cancelar", "olvídalo",
+ * without colliding with "cancelar último" (UNDO).
+ */
+export function isCancelDraftCommand(rawTranscript: string): boolean {
+  const cleaned = stripAccents(rawTranscript.toLowerCase())
+    .replace(/[¿?¡!"'.,;:]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return false;
+  return /^(?:(?:oye|hey|hola|ok)\s+)?(?:a?pol+onia\s+)?(?:cancelar|cancela|olvidalo|olvida|abortar|cancel|abort)$/.test(
+    cleaned
+  );
+}
+
+function hasToothDraftProgressCue(text: string): boolean {
+  const cleaned = stripAccents(text.toLowerCase()).trim();
+  if (!cleaned) return false;
+  return (
+    /\d/.test(cleaned) ||
+    /\b(pieza|diente|muela|organo|tooth|nota|denticion|vista|modo|herramienta|limpiar|borrar|deshacer|guardar|pausar)\b/.test(
+      cleaned
+    ) ||
+    new RegExp(`\\b(${DIGIT_WORD_PATTERN})\\b`).test(cleaned)
+  );
+}
+
+function extractValidFdisFromText(text: string): string[] {
+  const lowerClean = stripAccents(text.toLowerCase()).replace(/[¿?¡!"]/g, ' ').replace(/\s+/g, ' ').trim();
+  const normalized = normalizeSpokenNumbers(lowerClean);
+  const nums = normalized.match(/\b\d{2}\b/g) || [];
+  const valid: string[] = [];
+  for (const n of nums) {
+    if (isValidFdi(n) && !valid.includes(n)) {
+      valid.push(n);
+    }
+  }
+  return valid;
+}
+
+/**
+ * Evaluates a spoken transcript against an optional multi-stage dictation draft:
+ *  - Stage 1 (`awaiting_tooth`, 6s): after "Apolonia" / "Apolonia pieza", waits for FDI number.
+ *  - Stage 2 (`awaiting_tool`, 6s): after tooth FDI with no tool yet, waits for explicit tool;
+ *    if timeout expires, cancels silently without painting anything (Option A).
+ *  - Stage 3 (`awaiting_surface`, 3s): after tooth + surface tool with no surface yet, waits 3s
+ *    for anatomical position; if timeout expires, auto-commits default Oclusal/Incisal (`center`).
+ */
+export function evaluateStagedVoiceTranscript(
+  rawTranscript: string,
+  currentDraft: VoicePendingDraft | null,
+  currentActiveTool: VoiceOdontogramaTool
+): StagedVoiceResolution {
+  const trimmed = rawTranscript.trim();
+  if (!trimmed) return { kind: 'IGNORE' };
+
+  const mentionsApolonia = hasApoloniaMention(trimmed);
+
+  // Explicit draft cancellation ("cancelar", "Apolonia cancelar", "olvídalo")
+  if (isCancelDraftCommand(trimmed)) {
+    return currentDraft || mentionsApolonia ? { kind: 'CANCEL_DRAFT' } : { kind: 'IGNORE' };
+  }
+
+  let combined = '';
+  let startedFresh = false;
+
+  if (mentionsApolonia) {
+    startedFresh = true;
+    const payload = extractApoloniaCommandPayload(trimmed);
+    if (!payload) {
+      return {
+        kind: 'BUFFER',
+        draft: {
+          stage: 'awaiting_tooth',
+          accumulatedPayload: '',
+          timeoutMs: VOICE_STAGE_TIMEOUT_TOOTH_MS,
+          commitOnTimeout: false,
+        },
+      };
+    }
+    combined = payload;
+  } else {
+    if (!currentDraft) {
+      return { kind: 'IGNORE' };
+    }
+    combined = currentDraft.accumulatedPayload
+      ? `${currentDraft.accumulatedPayload} ${trimmed}`
+      : trimmed;
+  }
+
+  // Handle note commands (complete or waiting for tooth / note body)
+  const strippedCombined = stripAccents(combined).trim();
+  if (/^(?:agregar\s+|poner\s+)?nota\b/i.test(strippedCombined)) {
+    const parsedNote = parseOdontogramaVoiceTranscript(combined, currentActiveTool);
+    if (parsedNote.actions.some((a) => a.type === 'ADD_NOTE')) {
+      return { kind: 'EXECUTE', payload: combined, parsed: parsedNote };
+    }
+    const noteFdis = extractValidFdisFromText(strippedCombined);
+    if (noteFdis.length > 0) {
+      return {
+        kind: 'BUFFER',
+        draft: {
+          stage: 'awaiting_note',
+          accumulatedPayload: combined,
+          fdi: noteFdis[0],
+          timeoutMs: VOICE_STAGE_TIMEOUT_NOTE_MS,
+          commitOnTimeout: false,
+        },
+      };
+    }
+    return {
+      kind: 'BUFFER',
+      draft: {
+        stage: 'awaiting_tooth',
+        accumulatedPayload: combined,
+        timeoutMs: VOICE_STAGE_TIMEOUT_TOOTH_MS,
+        commitOnTimeout: false,
+      },
+    };
+  }
+
+  const parsed = parseOdontogramaVoiceTranscript(combined, currentActiveTool);
+  const detectedFdis = parsed.detectedFdis ?? [];
+  const primaryFdi = detectedFdis[0];
+
+  // If continuing `awaiting_surface`, only an explicit surface completes it; chatter keeps the 3s timer running
+  if (!startedFresh && currentDraft?.stage === 'awaiting_surface') {
+    if (parsed.hasExplicitSurface && parsed.actions.length > 0) {
+      return { kind: 'EXECUTE', payload: combined, parsed };
+    }
+    return { kind: 'KEEP_DRAFT' };
+  }
+
+  // Case 1: No actions and no valid FDI yet (e.g. "Apolonia pieza", "Apolonia pieza 3")
+  if (parsed.actions.length === 0 && detectedFdis.length === 0) {
+    // Invalid FDI number spoken (e.g. "Apolonia pieza 99") -> let editor report invalid FDI immediately
+    if (parsed.ignoredNumbers.length > 0) {
+      return { kind: 'EXECUTE', payload: combined, parsed };
+    }
+    if (startedFresh) {
+      return {
+        kind: 'BUFFER',
+        draft: {
+          stage: 'awaiting_tooth',
+          accumulatedPayload: hasToothDraftProgressCue(combined) ? combined : '',
+          timeoutMs: VOICE_STAGE_TIMEOUT_TOOTH_MS,
+          commitOnTimeout: false,
+        },
+      };
+    }
+    if (currentDraft?.stage === 'awaiting_tooth' && hasToothDraftProgressCue(trimmed)) {
+      return {
+        kind: 'BUFFER',
+        draft: {
+          stage: 'awaiting_tooth',
+          accumulatedPayload: combined,
+          timeoutMs: VOICE_STAGE_TIMEOUT_TOOTH_MS,
+          commitOnTimeout: false,
+        },
+      };
+    }
+    return { kind: 'KEEP_DRAFT' };
+  }
+
+  // Case 2: Tooth FDI detected WITHOUT explicit tool and WITHOUT explicit surface -> wait for tool (6s, Option A)
+  if (detectedFdis.length > 0 && parsed.usedImplicitTool && !parsed.hasExplicitSurface) {
+    if (!startedFresh && currentDraft?.stage === 'awaiting_tool') {
+      const addedFdis = extractValidFdisFromText(trimmed);
+      if (addedFdis.length === 0) {
+        // Unrelated chatter while waiting for a tool: keep existing draft and timer untouched
+        return { kind: 'KEEP_DRAFT' };
+      }
+    }
+    return {
+      kind: 'BUFFER',
+      draft: {
+        stage: 'awaiting_tool',
+        accumulatedPayload: combined,
+        fdi: primaryFdi,
+        timeoutMs: VOICE_STAGE_TIMEOUT_TOOL_MS,
+        commitOnTimeout: false,
+      },
+    };
+  }
+
+  // Case 3: Surface tool on tooth WITHOUT explicit surface yet -> wait 3s for position (silence = Oclusal/Incisal)
+  const lastAction = parsed.actions[parsed.actions.length - 1];
+  if (parsed.usedImplicitSurface && lastAction?.type === 'PAINT_SURFACE') {
+    return {
+      kind: 'BUFFER',
+      draft: {
+        stage: 'awaiting_surface',
+        accumulatedPayload: combined,
+        fdi: lastAction.fdi,
+        tool: lastAction.tool,
+        timeoutMs: VOICE_STAGE_TIMEOUT_SURFACE_MS,
+        commitOnTimeout: true,
+      },
+    };
+  }
+
+  // Case 4: Complete command (whole-tooth tool, surface tool + explicit surface, global control, tool switch, etc.)
+  return { kind: 'EXECUTE', payload: combined, parsed };
 }
 
 /**
  * Computes how long (ms) the voice agent should wait on a stable interim transcript
  * before executing early, or `null` if it MUST wait for more speech / Chrome's `isFinal`.
- *
- * Key rule: if a tooth number was spoken WITHOUT an explicit tool yet (e.g. "Apolonia pieza 34"),
- * return `null` so the agent waits for the doctor to finish dictating the tool and surface.
  */
-export function getFastExecDelayMs(
+export function getStagedFastExecDelayMs(
   rawTranscript: string,
+  currentDraft: VoicePendingDraft | null,
   currentActiveTool: VoiceOdontogramaTool,
   isArmed: boolean
 ): number | null {
@@ -651,7 +932,7 @@ export function getFastExecDelayMs(
   if (!isArmed) {
     if (wake?.kind === 'ACTIVATE') {
       if (!wake.remainder) return 550;
-      return getFastExecDelayMs(`Apolonia ${wake.remainder}`, currentActiveTool, true);
+      return getStagedFastExecDelayMs(`Apolonia ${wake.remainder}`, null, currentActiveTool, true);
     }
     return null;
   }
@@ -659,25 +940,35 @@ export function getFastExecDelayMs(
   if (wake?.kind === 'DEACTIVATE') return 550;
   if (wake?.kind === 'ACTIVATE') {
     return wake.remainder
-      ? getFastExecDelayMs(`Apolonia ${wake.remainder}`, currentActiveTool, true)
+      ? getStagedFastExecDelayMs(`Apolonia ${wake.remainder}`, null, currentActiveTool, true)
       : null;
   }
 
-  const payload = extractApoloniaCommandPayload(rawTranscript);
-  if (!payload) return null;
+  // Allow "Apolonia" + pause + "desactivar" to deactivate swiftly
+  if (currentDraft?.stage === 'awaiting_tooth' && !currentDraft.accumulatedPayload) {
+    const combinedWake = detectWakeWordCommand(`Apolonia ${rawTranscript}`);
+    if (combinedWake?.kind === 'DEACTIVATE') return 550;
+  }
 
-  const parsed = parseOdontogramaVoiceTranscript(payload, currentActiveTool);
+  const resolution = evaluateStagedVoiceTranscript(rawTranscript, currentDraft, currentActiveTool);
+
+  if (resolution.kind === 'CANCEL_DRAFT') return 550;
+  if (resolution.kind === 'IGNORE' || resolution.kind === 'KEEP_DRAFT') return null;
+
+  if (resolution.kind === 'BUFFER') {
+    // Wait full 3s for position when a surface tool was dictated without explicit surface;
+    // never fast-execute while waiting for tooth, tool, or note body.
+    return resolution.draft.commitOnTimeout ? resolution.draft.timeoutMs : null;
+  }
+
+  const { parsed, payload } = resolution;
   if (parsed.actions.length === 0) return null;
-
-  // Never execute early on interim if the doctor said a tooth number without a tool yet
-  if (parsed.usedImplicitTool) return null;
 
   // Notes need a wider pause so long sentences aren't cut short
   if (parsed.actions.some((a) => a.type === 'ADD_NOTE')) return 1400;
 
-  // Surface tool spoken without explicit surface yet (e.g. "Apolonia pieza 34 caries"):
-  // wait comfortably so the doctor can add "mesial", "distal", "oclusal", etc.
-  if (parsed.usedImplicitSurface) return 1350;
+  // Tooth + explicit surface without explicit tool (e.g. "Apolonia pieza 34 mesial")
+  if (parsed.usedImplicitTool) return 1200;
 
   // Standalone tool word without "herramienta" (e.g. "Apolonia caries" before "pieza 34")
   if (
@@ -690,4 +981,15 @@ export function getFastExecDelayMs(
 
   // Complete explicit command (e.g. "Apolonia pieza 34 caries mesial", "Apolonia pieza 36 endodoncia", "Apolonia deshacer")
   return 650;
+}
+
+/**
+ * Convenience wrapper for stateless interim delay evaluation (no active draft).
+ */
+export function getFastExecDelayMs(
+  rawTranscript: string,
+  currentActiveTool: VoiceOdontogramaTool,
+  isArmed: boolean
+): number | null {
+  return getStagedFastExecDelayMs(rawTranscript, null, currentActiveTool, isArmed);
 }

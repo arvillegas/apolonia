@@ -3,10 +3,10 @@
 Esta guía cubre las **3 formas más rápidas** de poner en marcha Apolonia:
 
 1. **Inicialización rápida de la Base de Datos** (1 solo script maestro idempotente).
-2. **Despliegue 100% gratuito en la nube para pruebas** (**Neon + Render + Vercel** con HTTPS real).
+2. **Despliegue en la nube recomendado para pruebas y producción ligera** (**Neon.tech + Render + Hostinger en `https://apolonia.muluctech.com`**, o Vercel como alternativa).
 3. **Despliegue profesional Todo-en-Uno con Docker Compose** (servidor propio / VPS con HTTPS automático por Caddy).
 
-> **Importante para el Agente de Voz Apolonia:** Chrome y Edge exigen **HTTPS (`https://`)** para permitir el micrófono fuera de `localhost`. Tanto la opción en nube gratuita (Vercel + Render) como Docker Compose con `--profile https` (Caddy) incluyen HTTPS automático.
+> **Importante para el Agente de Voz Apolonia:** Chrome y Edge exigen **HTTPS (`https://`)** para permitir el micrófono fuera de `localhost`. Asegúrate de tener SSL activo en `https://apolonia.muluctech.com` (Hostinger hPanel) y el `.htaccess` generado en `frontend/dist/.htaccess` forzará HTTPS automáticamente.
 
 ---
 
@@ -50,54 +50,62 @@ psql -U postgres -h localhost -p 5432 -d consultorio_dental -v ON_ERROR_STOP=1 -
 
 ---
 
-## 2. Despliegue 100% Gratuito en la Nube para Pruebas (Neon + Render + Vercel)
+## 2. Despliegue en la Nube: Neon.tech + Render + Hostinger (`apolonia.muluctech.com`)
 
-Ideal para probar Apolonia desde celular, tablet y computadora con HTTPS real sin pagar servidor.
+Ideal para publicar Apolonia en tu subdominio **`https://apolonia.muluctech.com`** con HTTPS real, base de datos PostgreSQL administrada en Neon y API Java/Spring Boot en Render.
 
 ### Paso 1 — Subir el código a GitHub
-Asegúrate de tener el repositorio en GitHub (puede ser privado). `.gitignore` ya protege `.env`, `target/`, `node_modules/` y `uploads/`.
+Asegúrate de subir los cambios al repositorio en GitHub (puede ser privado). `.gitignore` ya protege `.env`, `target/`, `node_modules/`, `uploads/` y `deploy/*.zip`.
 
-### Paso 2 — Base de Datos gratuita en Neon (`neon.tech`)
-1. Crea una cuenta gratuita en [neon.tech](https://neon.tech) y crea un proyecto (PostgreSQL 17/18).
-2. Copia la cadena de conexión `postgresql://USER:PASSWORD@HOST/neondb?sslmode=require`.
-3. Inicializa la base ejecutando:
+### Paso 2 — Base de Datos en Neon (`neon.tech`)
+1. Crea tu proyecto/base de datos PostgreSQL en [neon.tech](https://neon.tech) (ej. base `apolonia-db`).
+2. Inicializa esquema + catálogos + cuenta `admin` en un solo comando:
    ```powershell
-   .\database\scripts\init_db.ps1 -DatabaseUrl "postgresql://USER:PASSWORD@HOST/neondb?sslmode=require"
+   .\database\scripts\init_db.ps1 -DatabaseUrl "postgresql://USER:PASSWORD@HOST-POOLER/apolonia-db?sslmode=require&channel_binding=require"
    ```
-   *(Agrega `-IncludeDemo` si quieres cargar los 3 pacientes de demostración, o pega el contenido de `database/init_complete.sql` en el SQL Editor de Neon.)*
+   *(Agrega `-IncludeDemo` al final si deseas cargar también los 3 pacientes de prueba con odontogramas, citas, pagos y recetas.)*
 
-### Paso 3 — Backend gratis en Render (`render.com`)
+### Paso 3 — Backend API en Render (`render.com`)
 1. Entra a [dashboard.render.com](https://dashboard.render.com) → **New → Blueprint** (detecta automáticamente `render.yaml`) o **New → Web Service** eligiendo:
    - **Runtime:** Docker
    - **Root Directory:** `backend`
    - **Dockerfile Path:** `./Dockerfile`
    - **Health Check Path:** `/api/health`
-   - **Plan:** Free
-2. Configura las variables de entorno en Render:
-   | Variable | Valor de ejemplo |
+   - **Plan:** Free (pruebas) o Starter (producción sin hibernación)
+2. Configura estas variables de entorno en Render (las marcadas `sync: false` en `render.yaml` se capturan en el panel de Render, nunca en Git):
+   | Variable | Valor |
    | :--- | :--- |
-   | `DB_URL` | `jdbc:postgresql://ep-xxxx.us-east-2.aws.neon.tech/neondb?sslmode=require` |
-   | `DB_USERNAME` | usuario de Neon |
-   | `DB_PASSWORD` | contraseña de Neon |
-   | `JWT_SECRET` | clave aleatoria larga (64+ caracteres) |
-   | `CORS_ALLOWED_ORIGINS` | `https://tu-app.vercel.app` *(se actualiza tras el Paso 4)* |
+   | `DB_URL` | `jdbc:postgresql://<tu-host-pooler-neon>:5432/apolonia-db?sslmode=require&prepareThreshold=0` |
+   | `DB_USERNAME` | tu usuario de Neon (ej. `neondb_owner`) |
+   | `DB_PASSWORD` | tu contraseña de Neon |
+   | `DB_POOL_MAX` | `5` |
+   | `DB_POOL_MIN_IDLE` | `1` |
+   | `JWT_SECRET` | generada automáticamente por Render (64+ caracteres) |
+   | `CORS_ALLOWED_ORIGINS` | `https://apolonia.muluctech.com` |
    | `UPLOADS_DIR` | `/app/uploads` |
+   | `GCAL_REDIRECT_URI` | `https://<tu-servicio>.onrender.com/api/integraciones/google-calendar/callback` |
+   | `GCAL_FRONTEND_REDIRECT` | `https://apolonia.muluctech.com` |
    | `TZ` | `America/Mexico_City` |
-3. Cuando termine el build, verifica `https://<tu-backend>.onrender.com/api/health` (debe responder JSON con estado `ok`).
+3. Cuando termine el deploy, abre `https://<tu-servicio>.onrender.com/api/health` y confirma respuesta JSON `{"status":"ok",...}`.
 
-### Paso 4 — Frontend gratis en Vercel (`vercel.com`)
-1. Entra a [vercel.com](https://vercel.com) → **Add New → Project** e importa tu repositorio de GitHub.
-2. Configura:
-   - **Root Directory:** `frontend`
-   - **Framework Preset:** `Vite` (`frontend/vercel.json` ya resuelve las rutas SPA)
-   - **Environment Variable:**
-     - `VITE_API_URL` = `https://<tu-backend>.onrender.com/api`
-3. Haz clic en **Deploy** → obtendrás `https://<tu-app>.vercel.app`.
+### Paso 4 — Frontend en Hostinger (`https://apolonia.muluctech.com`)
+1. En **Hostinger hPanel**:
+   - Ve a **Dominios → Subdominios** y crea **`apolonia.muluctech.com`** (Hostinger crea su carpeta `domains/apolonia.muluctech.com/public_html`).
+   - Ve a **Seguridad → SSL** y verifica que el certificado SSL (HTTPS) esté **activo** para `apolonia.muluctech.com`.
+2. Compila y empaqueta el frontend apuntando a la URL exacta de tu servicio en Render:
+   ```powershell
+   # Windows PowerShell (ajusta la URL si Render te asignó otro nombre de servicio)
+   .\scripts\build-hostinger.ps1 -ApiUrl "https://apolonia-dental-api.onrender.com/api"
+   ```
+   Esto genera **`deploy/apolonia-hostinger-dist.zip`** con `index.html`, `/assets/*`, logos y **`.htaccess`** (fuerza HTTPS + enrutamiento SPA para `/agendar` y recargas sin 404).
+3. En **Hostinger hPanel → Administrador de archivos**:
+   - Entra a la carpeta raíz del subdominio (`domains/apolonia.muluctech.com/public_html`) y elimina cualquier `default.php` de bienvenida.
+   - Sube **`deploy/apolonia-hostinger-dist.zip`** y haz clic en **Extraer** en la raíz (`.` — verifica que `index.html` y `.htaccess` queden directamente en la raíz, no dentro de una subcarpeta).
+4. Abre **`https://apolonia.muluctech.com`** e inicia sesión con `admin` / `Muluc2026!`.
 
-### Paso 5 — Vincular CORS
-Regresa a Render → **Environment** → actualiza `CORS_ALLOWED_ORIGINS` con la URL exacta de Vercel (`https://<tu-app>.vercel.app`, sin `/` final) y guarda para reiniciar el backend.
+> **Alternativa rápida (Vercel):** Si en algún momento prefieres despliegue automático en Vercel en lugar de Hostinger, importa `frontend/` en Vercel con `VITE_API_URL=https://<tu-servicio>.onrender.com/api` y agrega ese origen a `CORS_ALLOWED_ORIGINS` en Render.
 
-> **Notas del plan gratuito:** Render Free duerme el backend tras 15 min de inactividad (la primera carga tarda ~30–50 s en despertar) y su disco `/app/uploads` es efímero al reiniciar. Para uso real en clínica, pasa a un plan con disco persistente o usa la Opción 3 (VPS con Docker Compose).
+> **Notas del plan gratuito de Render:** Render Free duerme el backend tras 15 min de inactividad (la primera petición tarda ~30–50 s en despertar) y su disco `/app/uploads` es efímero al reiniciar. Para operación diaria en clínica, pasa a un plan con disco persistente o usa la Opción 3 (VPS con Docker Compose).
 
 ---
 

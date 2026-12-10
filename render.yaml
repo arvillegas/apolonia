@@ -1,6 +1,7 @@
 # =============================================================================
-# Render Blueprint — Apolonia Backend API (Plan Free o Starter)
+# Render Blueprint — Apolonia Backend API (Neon.tech + Render + Hostinger)
 # Conecta tu repositorio en https://dashboard.render.com -> New -> Blueprint
+# Frontend en producción: https://apolonia.muluctech.com
 # =============================================================================
 services:
   - type: web
@@ -13,20 +14,24 @@ services:
     autoDeploy: true
     envVars:
       - key: DB_URL
-        sync: false # Ej. jdbc:postgresql://ep-xxxx.us-east-2.aws.neon.tech/neondb?sslmode=require
+        sync: false # jdbc:postgresql://<host-neon>/apolonia-db?sslmode=require&prepareThreshold=0
       - key: DB_USERNAME
-        sync: false
+        sync: false # neondb_owner
       - key: DB_PASSWORD
-        sync: false
+        sync: false # contraseña de Neon (NO guardar en Git)
+      - key: DB_POOL_MAX
+        value: "5"
+      - key: DB_POOL_MIN_IDLE
+        value: "1"
       - key: JWT_SECRET
         generateValue: true
       - key: CORS_ALLOWED_ORIGINS
-        sync: false # Ej. https://tu-app.vercel.app
+        value: https://apolonia.muluctech.com
       - key: UPLOADS_DIR
         value: /app/uploads
       - key: GCAL_REDIRECT_URI
-        sync: false # Ej. https://apolonia-dental-api.onrender.com/api/integraciones/google-calendar/callback
+        value: https://apolonia-dental-api.onrender.com/api/integraciones/google-calendar/callback
       - key: GCAL_FRONTEND_REDIRECT
-        sync: false # Ej. https://tu-app.vercel.app
+        value: https://apolonia.muluctech.com
       - key: TZ
         value: America/Mexico_City

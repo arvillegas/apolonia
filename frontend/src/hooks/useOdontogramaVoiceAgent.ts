@@ -2,11 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Lang } from '../i18n/translations';
 import {
   detectWakeWordCommand,
-  extractApoloniaCommandPayload,
-  getFastExecDelayMs,
+  evaluateStagedVoiceTranscript,
+  getStagedFastExecDelayMs,
   hasApoloniaMention,
-  parseOdontogramaVoiceTranscript,
   type VoiceOdontogramaTool,
+  type VoicePendingDraft,
 } from '../utils/odontogramaVoiceParser';
 
 interface SpeechRecognitionAlternativeLike {
@@ -201,6 +201,7 @@ export function useOdontogramaVoiceAgent({
   const [permissionState, setPermissionState] = useState<MicPermissionState>('unknown');
   const [interimTranscript, setInterimTranscript] = useState('');
   const [interimHasApolonia, setInterimHasApolonia] = useState(false);
+  const [pendingDraft, setPendingDraft] = useState<VoicePendingDraft | null>(null);
   const [lastFinalTranscript, setLastFinalTranscript] = useState('');
   const [micLevel, setMicLevel] = useState(0);
   const [activeMicLabel, setActiveMicLabel] = useState<string | null>(null);
@@ -223,6 +224,8 @@ export function useOdontogramaVoiceAgent({
   const isArmedRef = useRef<boolean>(false);
   const restartTimerRef = useRef<number | null>(null);
   const fastExecTimerRef = useRef<number | null>(null);
+  const draftTimeoutRef = useRef<number | null>(null);
+  const pendingDraftRef = useRef<VoicePendingDraft | null>(null);
   const executedIndicesRef = useRef<Set<number>>(new Set());
   const isSpeakingRef = useRef<boolean>(false);
   const echoCooldownUntilRef = useRef<number>(0);
@@ -320,6 +323,40 @@ export function useOdontogramaVoiceAgent({
       window.clearTimeout(fastExecTimerRef.current);
       fastExecTimerRef.current = null;
     }
+  }, []);
+
+  const clearPendingDraft = useCallback(() => {
+    if (draftTimeoutRef.current !== null) {
+      window.clearTimeout(draftTimeoutRef.current);
+      draftTimeoutRef.current = null;
+    }
+    pendingDraftRef.current = null;
+    setPendingDraft(null);
+  }, []);
+
+  const schedulePendingDraft = useCallback((draft: VoicePendingDraft) => {
+    if (draftTimeoutRef.current !== null) {
+      window.clearTimeout(draftTimeoutRef.current);
+      draftTimeoutRef.current = null;
+    }
+    pendingDraftRef.current = draft;
+    setPendingDraft(draft);
+
+    draftTimeoutRef.current = window.setTimeout(() => {
+      draftTimeoutRef.current = null;
+      const activeDraft = pendingDraftRef.current;
+      pendingDraftRef.current = null;
+      setPendingDraft(null);
+      if (!activeDraft || !micRunningRef.current || !isArmedRef.current) return;
+      // Stage 3 (`awaiting_surface`): auto-commit default Oclusal/Incisal after 3s of silence.
+      // Stages 1/2/note: Option A -> cancel silently without marking anything.
+      if (activeDraft.commitOnTimeout && activeDraft.accumulatedPayload) {
+        setLastFinalTranscript(`Apolonia ${activeDraft.accumulatedPayload}`);
+        setInterimTranscript('');
+        setInterimHasApolonia(false);
+        onFinalRef.current(activeDraft.accumulatedPayload);
+      }
+    }, draft.timeoutMs);
   }, []);
 
   const stopAudioMeter = useCallback(() => {
@@ -421,6 +458,7 @@ export function useOdontogramaVoiceAgent({
       isArmedRef.current = false;
       clearRestartTimer();
       clearFastExecTimer();
+      clearPendingDraft();
       executedIndicesRef.current.clear();
       stopAudioMeter();
       setInterimTranscript('');
@@ -438,7 +476,7 @@ export function useOdontogramaVoiceAgent({
       }
       setStatus(nextStatus);
     },
-    [clearRestartTimer, clearFastExecTimer, stopAudioMeter]
+    [clearRestartTimer, clearFastExecTimer, clearPendingDraft, stopAudioMeter]
   );
 
   const speakConfirmation = useCallback((text: string, force = false) => {
@@ -487,6 +525,7 @@ export function useOdontogramaVoiceAgent({
       if (!isArmedRef.current) {
         // In Standby mode: ONLY respond to "Apolonia activar"
         if (wake?.kind === 'ACTIVATE') {
+          clearPendingDraft();
           isArmedRef.current = true;
           setLastFinalTranscript(transcript);
           setInterimTranscript('');
@@ -494,7 +533,20 @@ export function useOdontogramaVoiceAgent({
           setStatus('listening');
           onActivationRef.current?.(true, true);
           if (wake.remainder) {
-            onFinalRef.current(wake.remainder);
+            const res = evaluateStagedVoiceTranscript(
+              `Apolonia ${wake.remainder}`,
+              null,
+              activeToolRef.current
+            );
+            if (res.kind === 'EXECUTE') {
+              onFinalRef.current(res.payload);
+            } else if (res.kind === 'BUFFER') {
+              if (!isFinalSource && res.draft.commitOnTimeout && res.draft.accumulatedPayload) {
+                onFinalRef.current(res.draft.accumulatedPayload);
+              } else {
+                schedulePendingDraft(res.draft);
+              }
+            }
           } else {
             speakConfirmation(langRef.current === 'es' ? 'Apolonia activada' : 'Apolonia activated');
           }
@@ -503,8 +555,15 @@ export function useOdontogramaVoiceAgent({
         return false;
       }
 
-      // In Active listening mode
-      if (wake?.kind === 'DEACTIVATE') {
+      // In Active listening mode: check wake/sleep (also supports "Apolonia" + pause + "desactivar")
+      const effectiveWake =
+        wake ||
+        (pendingDraftRef.current?.stage === 'awaiting_tooth' && !pendingDraftRef.current.accumulatedPayload
+          ? detectWakeWordCommand(`Apolonia ${transcript}`)
+          : null);
+
+      if (effectiveWake?.kind === 'DEACTIVATE') {
+        clearPendingDraft();
         isArmedRef.current = false;
         setLastFinalTranscript(transcript);
         setInterimTranscript('');
@@ -515,38 +574,85 @@ export function useOdontogramaVoiceAgent({
         return true;
       }
 
-      if (wake?.kind === 'ACTIVATE') {
-        if (wake.remainder) {
+      if (effectiveWake?.kind === 'ACTIVATE') {
+        if (effectiveWake.remainder) {
+          clearPendingDraft();
           setLastFinalTranscript(transcript);
           setInterimTranscript('');
           setInterimHasApolonia(false);
-          onFinalRef.current(wake.remainder);
-          return true;
+          const res = evaluateStagedVoiceTranscript(
+            `Apolonia ${effectiveWake.remainder}`,
+            null,
+            activeToolRef.current
+          );
+          if (res.kind === 'EXECUTE') {
+            onFinalRef.current(res.payload);
+            return true;
+          }
+          if (res.kind === 'BUFFER') {
+            if (!isFinalSource && res.draft.commitOnTimeout && res.draft.accumulatedPayload) {
+              onFinalRef.current(res.draft.accumulatedPayload);
+            } else {
+              schedulePendingDraft(res.draft);
+            }
+            return true;
+          }
         }
         return false;
       }
 
-      // Require "Apolonia" prefix before every voice instruction so clinical conversation is ignored
-      const payload = extractApoloniaCommandPayload(transcript);
-      if (!payload) {
+      // Evaluate transcript against the 3-stage guided dictation buffer (tooth -> tool -> surface)
+      const resolution = evaluateStagedVoiceTranscript(
+        transcript,
+        pendingDraftRef.current,
+        activeToolRef.current
+      );
+
+      if (resolution.kind === 'IGNORE' || resolution.kind === 'KEEP_DRAFT') {
         return false;
       }
 
-      // On fast interim trigger, only fire early if the payload already forms an executable command
-      if (!isFinalSource) {
-        const preview = parseOdontogramaVoiceTranscript(payload, activeToolRef.current);
-        if (preview.actions.length === 0) {
+      if (resolution.kind === 'CANCEL_DRAFT') {
+        clearPendingDraft();
+        setInterimTranscript('');
+        setInterimHasApolonia(false);
+        return true;
+      }
+
+      if (resolution.kind === 'BUFFER') {
+        if (!isFinalSource) {
+          // On 3s interim silence timeout for `awaiting_surface`, auto-commit default Oclusal/Incisal
+          if (resolution.draft.commitOnTimeout && resolution.draft.accumulatedPayload) {
+            clearPendingDraft();
+            setLastFinalTranscript(`Apolonia ${resolution.draft.accumulatedPayload}`);
+            setInterimTranscript('');
+            setInterimHasApolonia(false);
+            onFinalRef.current(resolution.draft.accumulatedPayload);
+            return true;
+          }
           return false;
         }
+        schedulePendingDraft(resolution.draft);
+        setInterimTranscript('');
+        setInterimHasApolonia(false);
+        return true;
       }
 
-      setLastFinalTranscript(transcript);
+      // Complete command ready to execute
+      if (!isFinalSource && resolution.parsed.actions.length === 0) {
+        return false;
+      }
+
+      clearPendingDraft();
+      setLastFinalTranscript(
+        hasApoloniaMention(transcript) ? transcript : `Apolonia ${resolution.payload}`
+      );
       setInterimTranscript('');
       setInterimHasApolonia(false);
-      onFinalRef.current(payload);
+      onFinalRef.current(resolution.payload);
       return true;
     },
-    [speakConfirmation]
+    [speakConfirmation, clearPendingDraft, schedulePendingDraft]
   );
 
   const startRecognitionInstance = useCallback(() => {
@@ -612,16 +718,32 @@ export function useOdontogramaVoiceAgent({
       }
 
       if (interim && latestInterimIdx >= 0) {
-        // Always show live preview (gray if no "Apolonia", green when "Apolonia" is detected)
+        const activeDraft = pendingDraftRef.current;
+        // Highlight in emerald whenever "Apolonia" is detected OR a staged dictation draft is open
         const mentionsApolonia =
-          hasApoloniaMention(interim) || Boolean(detectWakeWordCommand(interim));
+          hasApoloniaMention(interim) ||
+          Boolean(detectWakeWordCommand(interim)) ||
+          (isArmedRef.current && Boolean(activeDraft));
         setInterimTranscript(interim);
         setInterimHasApolonia(mentionsApolonia);
 
-        // Smart fast-execution: wait for tool/surface before firing early on interim
+        // Keep the current stage timeout alive while the dentist is actively dictating a relevant next fragment
+        if (isArmedRef.current && activeDraft) {
+          const previewRes = evaluateStagedVoiceTranscript(interim, activeDraft, activeToolRef.current);
+          if (previewRes.kind === 'BUFFER' || previewRes.kind === 'EXECUTE') {
+            schedulePendingDraft(activeDraft);
+          }
+        }
+
+        // Smart fast-execution: wait for tooth/tool/surface before firing early on interim
         clearFastExecTimer();
         if (mentionsApolonia) {
-          const delayMs = getFastExecDelayMs(interim, activeToolRef.current, isArmedRef.current);
+          const delayMs = getStagedFastExecDelayMs(
+            interim,
+            pendingDraftRef.current,
+            activeToolRef.current,
+            isArmedRef.current
+          );
           if (delayMs !== null) {
             const capturedText = interim;
             const capturedIdx = latestInterimIdx;
@@ -698,6 +820,7 @@ export function useOdontogramaVoiceAgent({
     recognitionCtor,
     clearRestartTimer,
     clearFastExecTimer,
+    schedulePendingDraft,
     startAudioMeter,
     processRecognizedTranscript,
     turnOffMic,
@@ -723,6 +846,7 @@ export function useOdontogramaVoiceAgent({
     if (!supported || !enabled) return;
     isArmedRef.current = false;
     clearFastExecTimer();
+    clearPendingDraft();
     setInterimTranscript('');
     setInterimHasApolonia(false);
     onActivationRef.current?.(false, false);
@@ -732,7 +856,7 @@ export function useOdontogramaVoiceAgent({
     } else {
       setStatus('paused');
     }
-  }, [supported, enabled, clearFastExecTimer, speakConfirmation]);
+  }, [supported, enabled, clearFastExecTimer, clearPendingDraft, speakConfirmation]);
 
   const toggleListening = useCallback(() => {
     if (isArmedRef.current) {
@@ -831,6 +955,8 @@ export function useOdontogramaVoiceAgent({
     permissionState,
     interimTranscript,
     interimHasApolonia,
+    pendingDraft,
+    cancelPendingDraft: clearPendingDraft,
     lastFinalTranscript,
     micLevel,
     activeMicLabel,

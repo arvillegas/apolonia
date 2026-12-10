@@ -1,10 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  VOICE_STAGE_TIMEOUT_SURFACE_MS,
+  VOICE_STAGE_TIMEOUT_TOOL_MS,
+  VOICE_STAGE_TIMEOUT_TOOTH_MS,
   detectWakeWordCommand,
+  evaluateStagedVoiceTranscript,
   extractApoloniaCommandPayload,
   getFastExecDelayMs,
+  getStagedFastExecDelayMs,
   hasApoloniaMention,
+  isCancelDraftCommand,
   isValidFdi,
   parseOdontogramaVoiceTranscript,
   resolveAnatomicalSurface,
@@ -264,8 +270,8 @@ test('fast interim execution waits when tool is not yet spoken, and fires quickl
   assert.equal(getFastExecDelayMs('Apolonia pieza 34', 'caries', true), null);
   assert.equal(getFastExecDelayMs('Apolonia pieza', 'caries', true), null);
 
-  // Surface tool without explicit surface yet -> longer delay (1350ms) so doctor can add "mesial", "distal", etc.
-  assert.equal(getFastExecDelayMs('Apolonia pieza 34 caries', 'caries', true), 1350);
+  // Surface tool without explicit surface yet -> waits full 3s (3000ms) so doctor can add "mesial", "distal", etc.
+  assert.equal(getFastExecDelayMs('Apolonia pieza 34 caries', 'caries', true), VOICE_STAGE_TIMEOUT_SURFACE_MS);
 
   // Standalone tool word without "herramienta" -> wait 1350ms in case tooth follows
   assert.equal(getFastExecDelayMs('Apolonia caries', 'caries', true), 1350);
@@ -282,4 +288,127 @@ test('fast interim execution waits when tool is not yet spoken, and fires quickl
 
   // Note -> generous pause (1400ms)
   assert.equal(getFastExecDelayMs('Apolonia nota en pieza 26 sensibilidad', 'caries', true), 1400);
+});
+
+test('staged voice buffer guides Apolonia -> Pieza -> Herramienta -> Posicion across pauses', () => {
+  // Stage 1: "Apolonia" alone opens 6s awaiting_tooth window (Option A: does not commit on timeout)
+  const s1 = evaluateStagedVoiceTranscript('Apolonia', null, 'caries');
+  assert.equal(s1.kind, 'BUFFER');
+  if (s1.kind !== 'BUFFER') return;
+  assert.equal(s1.draft.stage, 'awaiting_tooth');
+  assert.equal(s1.draft.timeoutMs, VOICE_STAGE_TIMEOUT_TOOTH_MS);
+  assert.equal(s1.draft.commitOnTimeout, false);
+
+  // Still Stage 1 if dentist pauses after saying "pieza"
+  const s1b = evaluateStagedVoiceTranscript('pieza', s1.draft, 'caries');
+  assert.equal(s1b.kind, 'BUFFER');
+  if (s1b.kind !== 'BUFFER') return;
+  assert.equal(s1b.draft.stage, 'awaiting_tooth');
+  assert.equal(s1b.draft.timeoutMs, VOICE_STAGE_TIMEOUT_TOOTH_MS);
+
+  // Stage 2: Tooth number arrives without repeating "Apolonia" -> 6s awaiting_tool (Option A: cancel on timeout)
+  const s2 = evaluateStagedVoiceTranscript('34', s1b.draft, 'caries');
+  assert.equal(s2.kind, 'BUFFER');
+  if (s2.kind !== 'BUFFER') return;
+  assert.equal(s2.draft.stage, 'awaiting_tool');
+  assert.equal(s2.draft.fdi, '34');
+  assert.equal(s2.draft.timeoutMs, VOICE_STAGE_TIMEOUT_TOOL_MS);
+  assert.equal(s2.draft.commitOnTimeout, false);
+
+  // Stage 3: Surface tool arrives -> 3s awaiting_surface (auto-commits Oclusal/Incisal on timeout)
+  const s3 = evaluateStagedVoiceTranscript('caries', s2.draft, 'caries');
+  assert.equal(s3.kind, 'BUFFER');
+  if (s3.kind !== 'BUFFER') return;
+  assert.equal(s3.draft.stage, 'awaiting_surface');
+  assert.equal(s3.draft.fdi, '34');
+  assert.equal(s3.draft.tool, 'caries');
+  assert.equal(s3.draft.timeoutMs, VOICE_STAGE_TIMEOUT_SURFACE_MS);
+  assert.equal(s3.draft.commitOnTimeout, true);
+
+  // Final fragment: explicit surface arrives within 3s -> EXECUTE immediately!
+  const s4 = evaluateStagedVoiceTranscript('mesial', s3.draft, 'caries');
+  assert.equal(s4.kind, 'EXECUTE');
+  if (s4.kind !== 'EXECUTE') return;
+  assert.equal(s4.parsed.actions.length, 1);
+  assert.deepEqual(s4.parsed.actions[0], {
+    type: 'PAINT_SURFACE',
+    fdi: '34',
+    tool: 'caries',
+    surfaces: ['left'],
+    surfaceLabelsEs: ['Mesial'],
+    surfaceLabelsEn: ['Mesial'],
+  });
+
+  // Fast-exec delay when completing awaiting_surface with "mesial" is 650ms
+  assert.equal(getStagedFastExecDelayMs('mesial', s3.draft, 'caries', true), 650);
+});
+
+test('staged voice buffer executes whole-tooth tools immediately and works even with corona/inspeccionar active', () => {
+  // Even if activeTool is 'corona' or 'inspeccionar', "Apolonia pieza 36" MUST wait in awaiting_tool (Option A)
+  const withCorona = evaluateStagedVoiceTranscript('Apolonia pieza 36', null, 'corona');
+  assert.equal(withCorona.kind, 'BUFFER');
+  if (withCorona.kind !== 'BUFFER') return;
+  assert.equal(withCorona.draft.stage, 'awaiting_tool');
+  assert.equal(withCorona.draft.fdi, '36');
+  assert.equal(withCorona.draft.commitOnTimeout, false);
+
+  const withInspect = evaluateStagedVoiceTranscript('Apolonia pieza 36', null, 'inspeccionar');
+  assert.equal(withInspect.kind, 'BUFFER');
+  if (withInspect.kind !== 'BUFFER') return;
+  assert.equal(withInspect.draft.stage, 'awaiting_tool');
+  assert.equal(withInspect.draft.fdi, '36');
+
+  // Speaking a whole-tooth tool completes immediately without waiting for surface
+  const done = evaluateStagedVoiceTranscript('endodoncia', withInspect.draft, 'inspeccionar');
+  assert.equal(done.kind, 'EXECUTE');
+  if (done.kind !== 'EXECUTE') return;
+  assert.deepEqual(done.parsed.actions, [{ type: 'SET_TOOTH_STATE', fdi: '36', tool: 'endodoncia' }]);
+});
+
+test('staged voice buffer handles cancellation, chatter filtering, fresh Apolonia override, and paused notes', () => {
+  // Normal conversation with no draft is ignored
+  assert.equal(evaluateStagedVoiceTranscript('Abre la boca, pieza 34', null, 'caries').kind, 'IGNORE');
+
+  // Cancellation phrases (without colliding with "cancelar ultimo" / UNDO)
+  assert.equal(isCancelDraftCommand('cancelar'), true);
+  assert.equal(isCancelDraftCommand('Apolonia cancelar'), true);
+  assert.equal(isCancelDraftCommand('olvídalo'), true);
+  assert.equal(isCancelDraftCommand('Apolonia cancelar último'), false);
+
+  const awaitingTool = evaluateStagedVoiceTranscript('Apolonia pieza 34', null, 'caries');
+  assert.equal(awaitingTool.kind, 'BUFFER');
+  if (awaitingTool.kind !== 'BUFFER') return;
+
+  // Unrelated chatter while waiting for tool returns KEEP_DRAFT (does not pollute or reset timer)
+  assert.equal(
+    evaluateStagedVoiceTranscript('abre un poquito más por favor', awaitingTool.draft, 'caries').kind,
+    'KEEP_DRAFT'
+  );
+
+  // Saying "cancelar" aborts the draft cleanly
+  assert.equal(
+    evaluateStagedVoiceTranscript('cancelar', awaitingTool.draft, 'caries').kind,
+    'CANCEL_DRAFT'
+  );
+
+  // Starting a new "Apolonia ..." command replaces the old draft cleanly
+  const override = evaluateStagedVoiceTranscript('Apolonia deshacer', awaitingTool.draft, 'caries');
+  assert.equal(override.kind, 'EXECUTE');
+  if (override.kind === 'EXECUTE') {
+    assert.deepEqual(override.parsed.actions, [{ type: 'UNDO' }]);
+  }
+
+  // Note dictated with a pause after the tooth number
+  const noteStart = evaluateStagedVoiceTranscript('Apolonia nota en pieza 26', null, 'caries');
+  assert.equal(noteStart.kind, 'BUFFER');
+  if (noteStart.kind !== 'BUFFER') return;
+  assert.equal(noteStart.draft.stage, 'awaiting_note');
+  assert.equal(noteStart.draft.fdi, '26');
+  assert.equal(noteStart.draft.commitOnTimeout, false);
+
+  const noteFinish = evaluateStagedVoiceTranscript('dolor al frío', noteStart.draft, 'caries');
+  assert.equal(noteFinish.kind, 'EXECUTE');
+  if (noteFinish.kind === 'EXECUTE') {
+    assert.deepEqual(noteFinish.parsed.actions, [{ type: 'ADD_NOTE', fdi: '26', note: 'dolor al frío' }]);
+  }
 });

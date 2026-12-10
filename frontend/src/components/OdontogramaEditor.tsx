@@ -1355,6 +1355,7 @@ export function OdontogramaEditor({
               permissionState={voiceAgent.permissionState}
               interimTranscript={voiceAgent.interimTranscript}
               interimHasApolonia={voiceAgent.interimHasApolonia}
+              pendingDraft={voiceAgent.pendingDraft}
               lastFinalTranscript={voiceAgent.lastFinalTranscript}
               micLevel={voiceAgent.micLevel}
               activeMicLabel={voiceAgent.activeMicLabel}
@@ -1377,6 +1378,7 @@ export function OdontogramaEditor({
                   pushVoiceLog(isEs ? 'Deshacer aplicado' : 'Undo applied', '#F59E0B');
                 }
               }}
+              onCancelPendingDraft={voiceAgent.cancelPendingDraft}
               onManualCommand={handleManualVoiceCommand}
             />
           )}
