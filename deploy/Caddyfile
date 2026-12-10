@@ -1,0 +1,8 @@
+# =============================================================================
+# Caddyfile — HTTPS automático (Let's Encrypt) para Apolonia en VPS
+# Requiere que el dominio APOLONIA_DOMAIN apunte por DNS (registro A) a tu servidor.
+# =============================================================================
+{$APOLONIA_DOMAIN} {
+    encode gzip zstd
+    reverse_proxy frontend:80
+}

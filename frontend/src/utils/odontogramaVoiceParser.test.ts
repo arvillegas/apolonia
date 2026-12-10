@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   detectWakeWordCommand,
   extractApoloniaCommandPayload,
+  getFastExecDelayMs,
   hasApoloniaMention,
   isValidFdi,
   parseOdontogramaVoiceTranscript,
@@ -256,4 +257,29 @@ test('extracts Apolonia-prefixed commands and ignores normal conversation when p
   const manualWithPrefix = parseOdontogramaVoiceTranscript('Apolonia pieza 34 caries mesial', 'caries');
   const manualWithoutPrefix = parseOdontogramaVoiceTranscript('pieza 34 caries mesial', 'caries');
   assert.deepEqual(manualWithPrefix.actions, manualWithoutPrefix.actions);
+});
+
+test('fast interim execution waits when tool is not yet spoken, and fires quickly on complete commands', () => {
+  // Incomplete: tooth spoken without explicit tool -> MUST return null (wait for tool!)
+  assert.equal(getFastExecDelayMs('Apolonia pieza 34', 'caries', true), null);
+  assert.equal(getFastExecDelayMs('Apolonia pieza', 'caries', true), null);
+
+  // Surface tool without explicit surface yet -> longer delay (1350ms) so doctor can add "mesial", "distal", etc.
+  assert.equal(getFastExecDelayMs('Apolonia pieza 34 caries', 'caries', true), 1350);
+
+  // Standalone tool word without "herramienta" -> wait 1350ms in case tooth follows
+  assert.equal(getFastExecDelayMs('Apolonia caries', 'caries', true), 1350);
+
+  // Explicit complete commands -> fast (650ms)
+  assert.equal(getFastExecDelayMs('Apolonia pieza 34 caries mesial', 'caries', true), 650);
+  assert.equal(getFastExecDelayMs('Apolonia pieza 36 endodoncia', 'caries', true), 650);
+  assert.equal(getFastExecDelayMs('Apolonia herramienta resina', 'caries', true), 650);
+  assert.equal(getFastExecDelayMs('Apolonia deshacer', 'caries', true), 650);
+
+  // Wake / sleep commands -> immediate (550ms)
+  assert.equal(getFastExecDelayMs('Apolonia activar', 'caries', false), 550);
+  assert.equal(getFastExecDelayMs('Apolonia desactivar', 'caries', true), 550);
+
+  // Note -> generous pause (1400ms)
+  assert.equal(getFastExecDelayMs('Apolonia nota en pieza 26 sensibilidad', 'caries', true), 1400);
 });

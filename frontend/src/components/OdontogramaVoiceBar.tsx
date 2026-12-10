@@ -35,7 +35,10 @@ interface Props {
   isMicOpen: boolean;
   permissionState: MicPermissionState;
   interimTranscript: string;
+  interimHasApolonia: boolean;
   lastFinalTranscript: string;
+  micLevel: number;
+  activeMicLabel: string | null;
   errorMessage: string | null;
   autoStart: boolean;
   voiceFeedback: boolean;
@@ -62,7 +65,10 @@ export function OdontogramaVoiceBar({
   isMicOpen,
   permissionState,
   interimTranscript,
+  interimHasApolonia,
   lastFinalTranscript,
+  micLevel,
+  activeMicLabel,
   errorMessage,
   autoStart,
   voiceFeedback,
@@ -158,7 +164,7 @@ export function OdontogramaVoiceBar({
           </button>
 
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-[11px] font-bold text-white">
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-white">
               <Sparkles className="w-3.5 h-3.5 text-cyanBrand shrink-0" />
               <span className="truncate">
                 {isEs ? 'Agente de Voz Apolonia (FDI)' : 'Apolonia Voice Agent (FDI)'}
@@ -166,6 +172,51 @@ export function OdontogramaVoiceBar({
               {isStandby && (
                 <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold shrink-0">
                   {isEs ? 'En espera' : 'Standby'}
+                </span>
+              )}
+              {isMicOpen && (
+                <span
+                  title={
+                    activeMicLabel
+                      ? `${isEs ? 'Micrófono activo:' : 'Active microphone:'} ${activeMicLabel}`
+                      : isEs
+                        ? 'Nivel de entrada de micrófono en tiempo real'
+                        : 'Live microphone input level'
+                  }
+                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-card/90 border border-white/10 shrink-0"
+                >
+                  <span className="inline-flex items-end gap-[2px] h-3" aria-hidden="true">
+                    {[0.12, 0.28, 0.48, 0.68, 0.85].map((threshold, idx) => {
+                      const active = micLevel >= threshold;
+                      const heightPct = 35 + idx * 16;
+                      return (
+                        <span
+                          key={threshold}
+                          style={{ height: `${heightPct}%` }}
+                          className={`w-[3px] rounded-full transition-colors duration-75 ${
+                            active
+                              ? idx >= 4
+                                ? 'bg-amber-400'
+                                : isListening
+                                  ? 'bg-emerald-400'
+                                  : 'bg-cyanBrand'
+                              : 'bg-slate-600/70'
+                          }`}
+                        />
+                      );
+                    })}
+                  </span>
+                  <span className="text-[10px] font-medium text-slate-300 max-w-[140px] truncate">
+                    {activeMicLabel
+                      ? activeMicLabel
+                      : micLevel >= 0.12
+                        ? isEs
+                          ? 'Voz detectada'
+                          : 'Voice detected'
+                        : isEs
+                          ? 'Mic conectado'
+                          : 'Mic ready'}
+                  </span>
                 </span>
               )}
             </div>
@@ -177,7 +228,18 @@ export function OdontogramaVoiceBar({
                   ? 'Usa Chrome o Edge para dictado por voz, o escribe comandos aquí.'
                   : 'Use Chrome/Edge for voice dictation, or type commands below.'
               ) : interimTranscript ? (
-                <span className="text-emerald-300 italic">“{interimTranscript}”</span>
+                interimHasApolonia ? (
+                  <span className="text-emerald-300 font-semibold italic">
+                    “{interimTranscript}”
+                  </span>
+                ) : (
+                  <span className="text-slate-400 italic">
+                    {isEs ? 'Oyendo:' : 'Hearing:'} “{interimTranscript}”{' '}
+                    <span className="not-italic text-[10px] text-slate-500">
+                      ({isEs ? 'sin “Apolonia”' : 'no “Apolonia”'})
+                    </span>
+                  </span>
+                )
               ) : isListening ? (
                 isEs
                   ? 'Di “Apolonia” antes de cada orden (ej. “Apolonia pieza 34 caries mesial”) · “Apolonia desactivar” para esperar.'

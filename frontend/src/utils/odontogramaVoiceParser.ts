@@ -58,6 +58,10 @@ export interface ParseVoiceResult {
   actions: OdontogramaVoiceAction[];
   ignoredNumbers: string[];
   rawTranscript: string;
+  /** True when at least one tooth action fell back to the active tool instead of an explicit tool word. */
+  usedImplicitTool?: boolean;
+  /** True when at least one surface-paint action defaulted to center (Oclusal/Incisal) with no spoken surface. */
+  usedImplicitSurface?: boolean;
 }
 
 export type WakeWordCommand =
@@ -540,6 +544,8 @@ export function parseOdontogramaVoiceTranscript(
   const actions: OdontogramaVoiceAction[] = [];
   const ignoredNumbers: string[] = [];
   let runningTool: VoiceOdontogramaTool = currentActiveTool;
+  let usedImplicitTool = false;
+  let usedImplicitSurface = false;
 
   for (const seg of segments) {
     // 1. Global control commands
@@ -596,13 +602,18 @@ export function parseOdontogramaVoiceTranscript(
     const effectiveTool = detectedTool || runningTool;
     if (detectedTool) {
       runningTool = detectedTool;
+    } else {
+      usedImplicitTool = true;
     }
 
     for (const fdi of validFdis) {
       if (effectiveTool === 'sano') {
         actions.push({ type: 'CLEAR_TOOTH', fdi });
       } else if (SURFACE_TOOLS.has(effectiveTool)) {
-        const { surfaces } = detectSurfaces(seg, fdi);
+        const { surfaces, explicit } = detectSurfaces(seg, fdi);
+        if (!explicit) {
+          usedImplicitSurface = true;
+        }
         actions.push({
           type: 'PAINT_SURFACE',
           fdi,
@@ -621,5 +632,62 @@ export function parseOdontogramaVoiceTranscript(
     }
   }
 
-  return { actions, ignoredNumbers, rawTranscript };
+  return { actions, ignoredNumbers, rawTranscript, usedImplicitTool, usedImplicitSurface };
+}
+
+/**
+ * Computes how long (ms) the voice agent should wait on a stable interim transcript
+ * before executing early, or `null` if it MUST wait for more speech / Chrome's `isFinal`.
+ *
+ * Key rule: if a tooth number was spoken WITHOUT an explicit tool yet (e.g. "Apolonia pieza 34"),
+ * return `null` so the agent waits for the doctor to finish dictating the tool and surface.
+ */
+export function getFastExecDelayMs(
+  rawTranscript: string,
+  currentActiveTool: VoiceOdontogramaTool,
+  isArmed: boolean
+): number | null {
+  const wake = detectWakeWordCommand(rawTranscript);
+  if (!isArmed) {
+    if (wake?.kind === 'ACTIVATE') {
+      if (!wake.remainder) return 550;
+      return getFastExecDelayMs(`Apolonia ${wake.remainder}`, currentActiveTool, true);
+    }
+    return null;
+  }
+
+  if (wake?.kind === 'DEACTIVATE') return 550;
+  if (wake?.kind === 'ACTIVATE') {
+    return wake.remainder
+      ? getFastExecDelayMs(`Apolonia ${wake.remainder}`, currentActiveTool, true)
+      : null;
+  }
+
+  const payload = extractApoloniaCommandPayload(rawTranscript);
+  if (!payload) return null;
+
+  const parsed = parseOdontogramaVoiceTranscript(payload, currentActiveTool);
+  if (parsed.actions.length === 0) return null;
+
+  // Never execute early on interim if the doctor said a tooth number without a tool yet
+  if (parsed.usedImplicitTool) return null;
+
+  // Notes need a wider pause so long sentences aren't cut short
+  if (parsed.actions.some((a) => a.type === 'ADD_NOTE')) return 1400;
+
+  // Surface tool spoken without explicit surface yet (e.g. "Apolonia pieza 34 caries"):
+  // wait comfortably so the doctor can add "mesial", "distal", "oclusal", etc.
+  if (parsed.usedImplicitSurface) return 1350;
+
+  // Standalone tool word without "herramienta" (e.g. "Apolonia caries" before "pieza 34")
+  if (
+    parsed.actions.length === 1 &&
+    parsed.actions[0].type === 'SET_ACTIVE_TOOL' &&
+    !/\b(herramienta|modo|seleccionar|cambiar|tool|mode)\b/i.test(stripAccents(payload))
+  ) {
+    return 1350;
+  }
+
+  // Complete explicit command (e.g. "Apolonia pieza 34 caries mesial", "Apolonia pieza 36 endodoncia", "Apolonia deshacer")
+  return 650;
 }

@@ -927,6 +927,7 @@ export function OdontogramaEditor({
   const voiceAgent = useOdontogramaVoiceAgent({
     enabled: !readOnly && activeTab === 'actual',
     lang,
+    activeTool,
     onFinalTranscript: handleVoiceTranscript,
     onActivationChange: handleVoiceActivationChange,
   });
@@ -1353,7 +1354,10 @@ export function OdontogramaEditor({
               isMicOpen={voiceAgent.isMicOpen}
               permissionState={voiceAgent.permissionState}
               interimTranscript={voiceAgent.interimTranscript}
+              interimHasApolonia={voiceAgent.interimHasApolonia}
               lastFinalTranscript={voiceAgent.lastFinalTranscript}
+              micLevel={voiceAgent.micLevel}
+              activeMicLabel={voiceAgent.activeMicLabel}
               errorMessage={voiceAgent.errorMessage}
               autoStart={voiceAgent.autoStart}
               voiceFeedback={voiceAgent.voiceFeedback}

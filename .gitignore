@@ -13,6 +13,8 @@ frontend/.env.local
 # Environment & logs
 .env
 .env.*
+!.env.example
+!frontend/.env.example
 *.log
 
 # Large generated presentation/marketing exports (kept locally)

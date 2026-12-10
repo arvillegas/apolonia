@@ -3,7 +3,10 @@ import type { Lang } from '../i18n/translations';
 import {
   detectWakeWordCommand,
   extractApoloniaCommandPayload,
+  getFastExecDelayMs,
   hasApoloniaMention,
+  parseOdontogramaVoiceTranscript,
+  type VoiceOdontogramaTool,
 } from '../utils/odontogramaVoiceParser';
 
 interface SpeechRecognitionAlternativeLike {
@@ -175,6 +178,7 @@ function writeBoolPref(key: string, value: boolean): void {
 interface UseOdontogramaVoiceAgentOptions {
   enabled: boolean;
   lang: Lang;
+  activeTool?: VoiceOdontogramaTool;
   onFinalTranscript: (transcript: string) => void;
   onActivationChange?: (active: boolean, viaVoice: boolean) => void;
 }
@@ -182,6 +186,7 @@ interface UseOdontogramaVoiceAgentOptions {
 export function useOdontogramaVoiceAgent({
   enabled,
   lang,
+  activeTool = 'caries',
   onFinalTranscript,
   onActivationChange,
 }: UseOdontogramaVoiceAgentOptions) {
@@ -195,7 +200,10 @@ export function useOdontogramaVoiceAgent({
   const [status, setStatus] = useState<VoiceAgentStatus>('idle');
   const [permissionState, setPermissionState] = useState<MicPermissionState>('unknown');
   const [interimTranscript, setInterimTranscript] = useState('');
+  const [interimHasApolonia, setInterimHasApolonia] = useState(false);
   const [lastFinalTranscript, setLastFinalTranscript] = useState('');
+  const [micLevel, setMicLevel] = useState(0);
+  const [activeMicLabel, setActiveMicLabel] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [autoStart, setAutoStartState] = useState<boolean>(() => readBoolPref(STORAGE_AUTO_START, true));
   const [voiceFeedback, setVoiceFeedbackState] = useState<boolean>(() => readBoolPref(STORAGE_VOICE_TTS, true));
@@ -214,12 +222,25 @@ export function useOdontogramaVoiceAgent({
   const micRunningRef = useRef<boolean>(false);
   const isArmedRef = useRef<boolean>(false);
   const restartTimerRef = useRef<number | null>(null);
+  const fastExecTimerRef = useRef<number | null>(null);
+  const executedIndicesRef = useRef<Set<number>>(new Set());
   const isSpeakingRef = useRef<boolean>(false);
   const echoCooldownUntilRef = useRef<number>(0);
   const onFinalRef = useRef(onFinalTranscript);
   const onActivationRef = useRef(onActivationChange);
   const voiceFeedbackRef = useRef(voiceFeedback);
   const langRef = useRef(lang);
+  const activeToolRef = useRef<VoiceOdontogramaTool>(activeTool);
+
+  // Live microphone audio meter refs (Web Audio API)
+  const audioStreamRef = useRef<MediaStream | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const meterRafRef = useRef<number | null>(null);
+  const meterStartingRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    activeToolRef.current = activeTool;
+  }, [activeTool]);
 
   useEffect(() => {
     onFinalRef.current = onFinalTranscript;
@@ -294,12 +315,116 @@ export function useOdontogramaVoiceAgent({
     }
   }, []);
 
+  const clearFastExecTimer = useCallback(() => {
+    if (fastExecTimerRef.current !== null) {
+      window.clearTimeout(fastExecTimerRef.current);
+      fastExecTimerRef.current = null;
+    }
+  }, []);
+
+  const stopAudioMeter = useCallback(() => {
+    meterStartingRef.current = false;
+    if (meterRafRef.current !== null) {
+      window.cancelAnimationFrame(meterRafRef.current);
+      meterRafRef.current = null;
+    }
+    if (audioStreamRef.current) {
+      try {
+        audioStreamRef.current.getTracks().forEach((t) => t.stop());
+      } catch {
+        // ignore
+      }
+      audioStreamRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      try {
+        audioCtxRef.current.close().catch(() => {});
+      } catch {
+        // ignore
+      }
+      audioCtxRef.current = null;
+    }
+    setMicLevel(0);
+    setActiveMicLabel(null);
+  }, []);
+
+  const startAudioMeter = useCallback(async () => {
+    if (
+      typeof window === 'undefined' ||
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices?.getUserMedia ||
+      audioStreamRef.current ||
+      meterStartingRef.current ||
+      !micRunningRef.current
+    ) {
+      return;
+    }
+    meterStartingRef.current = true;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!micRunningRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        meterStartingRef.current = false;
+        return;
+      }
+      audioStreamRef.current = stream;
+      const trackLabel = stream.getAudioTracks()[0]?.label?.trim() || null;
+      setActiveMicLabel(trackLabel);
+
+      const AudioCtxCtor =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtxCtor) {
+        meterStartingRef.current = false;
+        return;
+      }
+      const ctx = new AudioCtxCtor();
+      audioCtxRef.current = ctx;
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.65;
+      source.connect(analyser);
+
+      const data = new Uint8Array(analyser.fftSize);
+      let lastUpdate = 0;
+
+      const tick = (now: number) => {
+        if (!micRunningRef.current || !audioCtxRef.current) return;
+        if (now - lastUpdate >= 55) {
+          lastUpdate = now;
+          analyser.getByteTimeDomainData(data);
+          let sumSq = 0;
+          for (let i = 0; i < data.length; i++) {
+            const v = (data[i] - 128) / 128;
+            sumSq += v * v;
+          }
+          const rms = Math.sqrt(sumSq / data.length);
+          // Scale human speech RMS (~0.02..0.22) cleanly to 0..1
+          const normalized = Math.min(1, Math.max(0, (rms - 0.012) * 5.2));
+          setMicLevel(normalized);
+        }
+        meterRafRef.current = window.requestAnimationFrame(tick);
+      };
+      meterRafRef.current = window.requestAnimationFrame(tick);
+    } catch {
+      // Never block SpeechRecognition if audio meter fails
+      setMicLevel(0);
+    } finally {
+      meterStartingRef.current = false;
+    }
+  }, []);
+
   const turnOffMic = useCallback(
     (nextStatus: VoiceAgentStatus = 'paused') => {
       micRunningRef.current = false;
       isArmedRef.current = false;
       clearRestartTimer();
+      clearFastExecTimer();
+      executedIndicesRef.current.clear();
+      stopAudioMeter();
       setInterimTranscript('');
+      setInterimHasApolonia(false);
       if (recognitionRef.current) {
         try {
           recognitionRef.current.onend = null;
@@ -313,7 +438,7 @@ export function useOdontogramaVoiceAgent({
       }
       setStatus(nextStatus);
     },
-    [clearRestartTimer]
+    [clearRestartTimer, clearFastExecTimer, stopAudioMeter]
   );
 
   const speakConfirmation = useCallback((text: string, force = false) => {
@@ -340,7 +465,7 @@ export function useOdontogramaVoiceAgent({
 
       const finishSpeak = () => {
         isSpeakingRef.current = false;
-        echoCooldownUntilRef.current = Date.now() + 350;
+        echoCooldownUntilRef.current = Date.now() + 180;
         setStatus((prev) => {
           if (prev === 'error' || prev === 'paused' || prev === 'idle') return prev;
           if (!micRunningRef.current) return 'paused';
@@ -355,9 +480,80 @@ export function useOdontogramaVoiceAgent({
     }
   }, []);
 
+  const processRecognizedTranscript = useCallback(
+    (transcript: string, isFinalSource: boolean): boolean => {
+      const wake = detectWakeWordCommand(transcript);
+
+      if (!isArmedRef.current) {
+        // In Standby mode: ONLY respond to "Apolonia activar"
+        if (wake?.kind === 'ACTIVATE') {
+          isArmedRef.current = true;
+          setLastFinalTranscript(transcript);
+          setInterimTranscript('');
+          setInterimHasApolonia(false);
+          setStatus('listening');
+          onActivationRef.current?.(true, true);
+          if (wake.remainder) {
+            onFinalRef.current(wake.remainder);
+          } else {
+            speakConfirmation(langRef.current === 'es' ? 'Apolonia activada' : 'Apolonia activated');
+          }
+          return true;
+        }
+        return false;
+      }
+
+      // In Active listening mode
+      if (wake?.kind === 'DEACTIVATE') {
+        isArmedRef.current = false;
+        setLastFinalTranscript(transcript);
+        setInterimTranscript('');
+        setInterimHasApolonia(false);
+        setStatus('standby');
+        onActivationRef.current?.(false, true);
+        speakConfirmation(langRef.current === 'es' ? 'Apolonia desactivada' : 'Apolonia deactivated');
+        return true;
+      }
+
+      if (wake?.kind === 'ACTIVATE') {
+        if (wake.remainder) {
+          setLastFinalTranscript(transcript);
+          setInterimTranscript('');
+          setInterimHasApolonia(false);
+          onFinalRef.current(wake.remainder);
+          return true;
+        }
+        return false;
+      }
+
+      // Require "Apolonia" prefix before every voice instruction so clinical conversation is ignored
+      const payload = extractApoloniaCommandPayload(transcript);
+      if (!payload) {
+        return false;
+      }
+
+      // On fast interim trigger, only fire early if the payload already forms an executable command
+      if (!isFinalSource) {
+        const preview = parseOdontogramaVoiceTranscript(payload, activeToolRef.current);
+        if (preview.actions.length === 0) {
+          return false;
+        }
+      }
+
+      setLastFinalTranscript(transcript);
+      setInterimTranscript('');
+      setInterimHasApolonia(false);
+      onFinalRef.current(payload);
+      return true;
+    },
+    [speakConfirmation]
+  );
+
   const startRecognitionInstance = useCallback(() => {
     if (!recognitionCtor || !micRunningRef.current) return;
     clearRestartTimer();
+    clearFastExecTimer();
+    executedIndicesRef.current.clear();
 
     if (recognitionRef.current) {
       try {
@@ -378,6 +574,7 @@ export function useOdontogramaVoiceAgent({
     rec.onstart = () => {
       setErrorMessage(null);
       setPermissionState('granted');
+      startAudioMeter();
       if (isArmedRef.current) {
         setStatus(isSpeakingRef.current ? 'speaking' : 'listening');
       } else {
@@ -390,65 +587,53 @@ export function useOdontogramaVoiceAgent({
         return;
       }
       let interim = '';
+      let latestInterimIdx = -1;
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const result = event.results[i];
         const transcript = result[0]?.transcript?.trim() || '';
         if (!transcript) continue;
 
         if (result.isFinal) {
+          clearFastExecTimer();
           setInterimTranscript('');
-          const wake = detectWakeWordCommand(transcript);
-
-          if (!isArmedRef.current) {
-            // In Standby mode: ONLY respond to "Apolonia activar"
-            if (wake?.kind === 'ACTIVATE') {
-              isArmedRef.current = true;
-              setLastFinalTranscript(transcript);
-              setStatus('listening');
-              onActivationRef.current?.(true, true);
-              if (wake.remainder) {
-                onFinalRef.current(wake.remainder);
-              } else {
-                speakConfirmation(langRef.current === 'es' ? 'Apolonia activada' : 'Apolonia activated');
-              }
-            }
+          setInterimHasApolonia(false);
+          if (executedIndicesRef.current.has(i)) {
             continue;
           }
-
-          // In Active listening mode
-          if (wake?.kind === 'DEACTIVATE') {
-            isArmedRef.current = false;
-            setLastFinalTranscript(transcript);
-            setStatus('standby');
-            onActivationRef.current?.(false, true);
-            speakConfirmation(langRef.current === 'es' ? 'Apolonia desactivada' : 'Apolonia deactivated');
-            continue;
-          }
-
-          if (wake?.kind === 'ACTIVATE') {
-            setLastFinalTranscript(transcript);
-            if (wake.remainder) {
-              onFinalRef.current(wake.remainder);
-            }
-            continue;
-          }
-
-          // Require "Apolonia" prefix before every voice instruction so clinical conversation is ignored
-          const payload = extractApoloniaCommandPayload(transcript);
-          if (!payload) {
-            continue;
-          }
-
-          setLastFinalTranscript(transcript);
-          onFinalRef.current(payload);
+          executedIndicesRef.current.add(i);
+          processRecognizedTranscript(transcript, true);
         } else {
+          if (executedIndicesRef.current.has(i)) {
+            continue;
+          }
           interim = interim ? `${interim} ${transcript}` : transcript;
+          latestInterimIdx = i;
         }
       }
 
-      if (interim) {
-        if (hasApoloniaMention(interim) || /activar|desactivar/i.test(interim)) {
-          setInterimTranscript(interim);
+      if (interim && latestInterimIdx >= 0) {
+        // Always show live preview (gray if no "Apolonia", green when "Apolonia" is detected)
+        const mentionsApolonia =
+          hasApoloniaMention(interim) || Boolean(detectWakeWordCommand(interim));
+        setInterimTranscript(interim);
+        setInterimHasApolonia(mentionsApolonia);
+
+        // Smart fast-execution: wait for tool/surface before firing early on interim
+        clearFastExecTimer();
+        if (mentionsApolonia) {
+          const delayMs = getFastExecDelayMs(interim, activeToolRef.current, isArmedRef.current);
+          if (delayMs !== null) {
+            const capturedText = interim;
+            const capturedIdx = latestInterimIdx;
+            fastExecTimerRef.current = window.setTimeout(() => {
+              if (!micRunningRef.current || isSpeakingRef.current) return;
+              if (executedIndicesRef.current.has(capturedIdx)) return;
+              const didExecute = processRecognizedTranscript(capturedText, false);
+              if (didExecute) {
+                executedIndicesRef.current.add(capturedIdx);
+              }
+            }, delayMs);
+          }
         }
       }
     };
@@ -509,7 +694,14 @@ export function useOdontogramaVoiceAgent({
         }
       }, 450);
     }
-  }, [recognitionCtor, clearRestartTimer, speakConfirmation, turnOffMic]);
+  }, [
+    recognitionCtor,
+    clearRestartTimer,
+    clearFastExecTimer,
+    startAudioMeter,
+    processRecognizedTranscript,
+    turnOffMic,
+  ]);
 
   const activateAgent = useCallback(() => {
     if (!supported || !enabled) return;
@@ -530,7 +722,9 @@ export function useOdontogramaVoiceAgent({
   const deactivateToStandby = useCallback(() => {
     if (!supported || !enabled) return;
     isArmedRef.current = false;
+    clearFastExecTimer();
     setInterimTranscript('');
+    setInterimHasApolonia(false);
     onActivationRef.current?.(false, false);
     if (micRunningRef.current) {
       setStatus('standby');
@@ -538,7 +732,7 @@ export function useOdontogramaVoiceAgent({
     } else {
       setStatus('paused');
     }
-  }, [supported, enabled, speakConfirmation]);
+  }, [supported, enabled, clearFastExecTimer, speakConfirmation]);
 
   const toggleListening = useCallback(() => {
     if (isArmedRef.current) {
@@ -636,7 +830,10 @@ export function useOdontogramaVoiceAgent({
     isMicOpen: status === 'standby' || status === 'listening' || status === 'speaking',
     permissionState,
     interimTranscript,
+    interimHasApolonia,
     lastFinalTranscript,
+    micLevel,
+    activeMicLabel,
     errorMessage,
     autoStart,
     setAutoStart,
