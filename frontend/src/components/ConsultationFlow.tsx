@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -14,8 +14,11 @@ import {
   FileSignature,
   FileSpreadsheet,
   FileText,
+  HelpCircle,
   History,
   Lock,
+  Mic,
+  MicOff,
   Pill,
   Plus,
   Printer,
@@ -25,6 +28,8 @@ import {
   Trash2,
   Upload,
   User,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { api } from '../services/api';
@@ -50,10 +55,13 @@ import type {
 import { Cie10Combobox } from './Cie10Combobox';
 import { ClinicalImageGallery } from './ClinicalImageGallery';
 import { ConsentimientoModal } from './ConsentimientoModal';
+import { IntraoralCameraModal, type IntraoralCameraModalHandle } from './IntraoralCameraModal';
 import { MedicamentoCombobox } from './MedicamentoCombobox';
 import { RequiredMark } from './RequiredMark';
 import { OdontogramaEditor } from './OdontogramaEditor';
 import { PatientSummarySection } from './PatientSummarySection';
+import { useApoloniaVoice } from '../context/ApoloniaVoiceContext';
+import type { CameraVoiceAction } from '../utils/cameraVoiceParser';
 
 interface Props {
   expediente: ExpedienteCompleto;
@@ -227,13 +235,110 @@ export function ConsultationFlow({
     setFileConsultaId('');
   }, [paciente.id]);
 
-  // --- Step 2: Clinical Photos & X-Rays upload ---
+  // --- Step 2: Clinical Photos & X-Rays upload + USB Intraoral Camera ---
   const [fileObj, setFileObj] = useState<File | null>(null);
   const [fileTipo, setFileTipo] = useState(tiposArchivo[0]?.codigo || 'fotografia_intraoral');
   const [fileTitulo, setFileTitulo] = useState('');
   const [filePiezas, setFilePiezas] = useState('');
   const [fileDesc, setFileDesc] = useState('');
   const [fileConsultaId, setFileConsultaId] = useState('');
+  const [cameraModalOpen, setCameraModalOpen] = useState(false);
+  const cameraModalOpenRef = useRef(false);
+  const cameraModalRef = useRef<IntraoralCameraModalHandle | null>(null);
+  const cameraVoiceSpeakRef = useRef<(text: string) => void>(() => {});
+
+  useEffect(() => {
+    cameraModalOpenRef.current = cameraModalOpen;
+  }, [cameraModalOpen]);
+
+  // Close intraoral camera modal cleanly if user leaves Step 2 or switches patient
+  useEffect(() => {
+    if (step !== 2) {
+      setCameraModalOpen(false);
+    }
+  }, [step, paciente.id]);
+
+  const handleCameraVoiceCommand = useCallback(
+    (action: CameraVoiceAction) => {
+      switch (action.type) {
+        case 'ACTIVATE_CAMERA': {
+          setCameraModalOpen(true);
+          cameraVoiceSpeakRef.current(isEs ? 'Cámara activada' : 'Camera activated');
+          break;
+        }
+        case 'DEACTIVATE_CAMERA': {
+          setCameraModalOpen(false);
+          cameraVoiceSpeakRef.current(isEs ? 'Cámara desactivada' : 'Camera deactivated');
+          break;
+        }
+        case 'CAPTURE_PHOTO': {
+          if (!cameraModalOpenRef.current) {
+            setCameraModalOpen(true);
+            cameraVoiceSpeakRef.current(
+              isEs
+                ? 'Activando cámara, di Apolonia toma foto cuando esté lista'
+                : 'Opening camera, say Apolonia take photo when ready'
+            );
+            return;
+          }
+          const ok = cameraModalRef.current?.capturePhoto(action.fdis);
+          if (ok) {
+            const fdiNote =
+              action.fdis.length > 0
+                ? isEs
+                  ? `, pieza ${action.fdis.join(' y ')}`
+                  : `, tooth ${action.fdis.join(' and ')}`
+                : '';
+            cameraVoiceSpeakRef.current(
+              isEs ? `Foto capturada${fdiNote}` : `Photo captured${fdiNote}`
+            );
+          }
+          break;
+        }
+        case 'SAVE_PHOTO': {
+          if (!cameraModalOpenRef.current) return;
+          void cameraModalRef.current?.savePhoto(action.fdis);
+          break;
+        }
+        case 'RETAKE_PHOTO': {
+          if (!cameraModalOpenRef.current) return;
+          const ok = cameraModalRef.current?.retakePhoto();
+          if (ok) {
+            cameraVoiceSpeakRef.current(
+              isEs ? 'Foto descartada, lista para repetir' : 'Photo discarded, ready to retake'
+            );
+          }
+          break;
+        }
+        case 'SET_TOOTH': {
+          if (!cameraModalOpenRef.current || action.fdis.length === 0) return;
+          cameraModalRef.current?.setTeeth(action.fdis);
+          cameraVoiceSpeakRef.current(
+            isEs
+              ? `Pieza ${action.fdis.join(' y ')}`
+              : `Tooth ${action.fdis.join(' and ')}`
+          );
+          break;
+        }
+      }
+    },
+    [isEs]
+  );
+
+  const cameraVoice = useApoloniaVoice();
+
+  // Register Camera voice bridge in global Apolonia agent while Step 2 (Fotos Clínicas) is active
+  useEffect(() => {
+    if (step !== 2) return;
+    return cameraVoice.registerCameraBridge({
+      isCameraOpen: () => cameraModalOpenRef.current,
+      onCameraCommand: handleCameraVoiceCommand,
+    });
+  }, [step, cameraVoice.registerCameraBridge, handleCameraVoiceCommand]);
+
+  useEffect(() => {
+    cameraVoiceSpeakRef.current = cameraVoice.speakConfirmation;
+  }, [cameraVoice.speakConfirmation]);
 
   // --- Step 6: Clinical Consultation Note (create & edit per visit) ---
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
@@ -1144,6 +1249,116 @@ export function ConsultationFlow({
           </div>
 
           <div className="w-full p-4 sm:p-5 rounded-2xl bg-obsidian/85 border border-white/10 space-y-5">
+            {/* USB Intraoral Camera & Apolonia Voice Control Bar */}
+            <div
+              className={`p-3.5 rounded-2xl border transition-all space-y-2 ${
+                cameraVoice.isListening
+                  ? 'bg-emerald-500/10 border-emerald-400/45'
+                  : 'bg-card/85 border-cyanBrand/30'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCameraModalOpen(true);
+                      if (cameraVoice.supported && !cameraVoice.isListening) {
+                        cameraVoice.activateAgent();
+                      }
+                    }}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-cyanBrand hover:bg-sky-300 text-obsidian text-xs font-extrabold shadow-cyan-glow cursor-pointer transition-all shrink-0"
+                  >
+                    <Camera className="w-4 h-4" />
+                    <span>{isEs ? 'Abrir Cámara Intraoral USB' : 'Open USB Intraoral Camera'}</span>
+                  </button>
+
+                  {cameraVoice.supported && (
+                    <button
+                      type="button"
+                      onClick={cameraVoice.toggleListening}
+                      className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border cursor-pointer transition-all shrink-0 ${
+                        cameraVoice.isListening
+                          ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
+                          : 'bg-white/5 hover:bg-white/10 border-white/15 text-slate-200'
+                      }`}
+                    >
+                      {cameraVoice.isListening ? (
+                        <Mic className="w-3.5 h-3.5 animate-pulse" />
+                      ) : (
+                        <MicOff className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {cameraVoice.isListening
+                          ? isEs
+                            ? 'Voz Apolonia Activa'
+                            : 'Apolonia Voice Active'
+                          : isEs
+                            ? 'Activar Voz Cámara'
+                            : 'Enable Camera Voice'}
+                      </span>
+                    </button>
+                  )}
+
+                  {cameraVoice.supported && (
+                    <button
+                      type="button"
+                      onClick={() => cameraVoice.setVoiceFeedback(!cameraVoice.voiceFeedback)}
+                      title={
+                        isEs
+                          ? 'Activar o silenciar confirmación hablada'
+                          : 'Toggle spoken confirmation'
+                      }
+                      className={`inline-flex items-center gap-1 px-2.5 py-2 rounded-xl text-xs font-bold border cursor-pointer transition-all ${
+                        cameraVoice.voiceFeedback
+                          ? 'bg-cyanBrand/15 border-cyanBrand/45 text-cyanBrand'
+                          : 'bg-white/5 border-white/10 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {cameraVoice.voiceFeedback ? (
+                        <Volume2 className="w-3.5 h-3.5" />
+                      ) : (
+                        <VolumeX className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => cameraVoice.openDock('guide')}
+                    title={isEs ? 'Abrir Guía de Comandos de Voz' : 'Open Voice Command Guide'}
+                    className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl text-xs font-bold border bg-white/5 hover:bg-cyanBrand/15 border-white/15 hover:border-cyanBrand/50 text-cyanBrand cursor-pointer transition-all"
+                  >
+                    <HelpCircle className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">{isEs ? 'Guía' : 'Guide'}</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5 text-[11px] text-slate-300 min-w-0">
+                  <Sparkles className="w-3.5 h-3.5 text-cyanBrand shrink-0" />
+                  {cameraVoice.errorMessage ? (
+                    <span className="text-rose-300 font-semibold">{cameraVoice.errorMessage}</span>
+                  ) : cameraVoice.interimTranscript ? (
+                    <span
+                      className={
+                        cameraVoice.interimHasApolonia
+                          ? 'text-emerald-300 font-semibold italic truncate'
+                          : 'text-slate-400 italic truncate'
+                      }
+                    >
+                      “{cameraVoice.interimTranscript}”
+                    </span>
+                  ) : (
+                    <span className="text-slate-300">
+                      {isEs
+                        ? 'Comandos: “Apolonia activa cámara” · “Apolonia toma foto” · “Apolonia guarda foto” · “Apolonia desactiva cámara”'
+                        : 'Commands: “Apolonia open camera” · “Apolonia take photo” · “Apolonia save photo” · “Apolonia close camera”'}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
             <h4 className="text-xs font-bold uppercase tracking-wider text-cyanBrand flex items-center gap-1.5">
               <Camera className="w-4 h-4" />
               {isEs ? `Fotos Clínicas y Radiografías (${archivos.length})` : `Clinical Photos & X-Rays (${archivos.length})`}
@@ -1272,6 +1487,29 @@ export function ConsultationFlow({
               </div>
             </form>
           </div>
+
+          <IntraoralCameraModal
+            ref={cameraModalRef}
+            open={cameraModalOpen}
+            lang={lang}
+            pacienteId={paciente.id}
+            pacienteNombre={`${paciente.nombre} ${paciente.apellidos}`}
+            consultaId={fileConsultaId || sessionConsultaId}
+            subidoPor={defaultOdontologoId}
+            tiposArchivo={tiposArchivo}
+            voiceSupported={cameraVoice.supported}
+            voiceListening={cameraVoice.isListening}
+            interimTranscript={cameraVoice.interimTranscript}
+            interimHasApolonia={cameraVoice.interimHasApolonia}
+            onToggleVoice={cameraVoice.toggleListening}
+            onSpeak={cameraVoice.speakConfirmation}
+            onPhotoSaved={async () => {
+              setSessionDone((s) => ({ ...s, photoUploaded: true }));
+              await onRefresh();
+            }}
+            onClose={() => setCameraModalOpen(false)}
+            onToast={onToast}
+          />
         </div>
       )}
 

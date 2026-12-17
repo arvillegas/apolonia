@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../services/api';
-import { useOdontogramaVoiceAgent } from '../hooks/useOdontogramaVoiceAgent';
+import { useApoloniaVoice } from '../context/ApoloniaVoiceContext';
 import {
   detectWakeWordCommand,
   isAdultFdi,
@@ -924,13 +924,23 @@ export function OdontogramaEditor({
     [isEs, pushVoiceLog]
   );
 
-  const voiceAgent = useOdontogramaVoiceAgent({
-    enabled: !readOnly && activeTab === 'actual',
-    lang,
-    activeTool,
-    onFinalTranscript: handleVoiceTranscript,
-    onActivationChange: handleVoiceActivationChange,
-  });
+  const voiceAgent = useApoloniaVoice();
+
+  // Register Odontograma voice bridge in global Apolonia agent while editable odontogram is active
+  useEffect(() => {
+    if (readOnly || activeTab !== 'actual') return;
+    return voiceAgent.registerOdontogramaBridge({
+      getActiveTool: () => activeToolRef.current,
+      onExecutePayload: handleVoiceTranscript,
+      onActivationChange: handleVoiceActivationChange,
+    });
+  }, [
+    readOnly,
+    activeTab,
+    voiceAgent.registerOdontogramaBridge,
+    handleVoiceTranscript,
+    handleVoiceActivationChange,
+  ]);
 
   useEffect(() => {
     voiceAgentRef.current = {
@@ -1348,7 +1358,7 @@ export function OdontogramaEditor({
             <OdontogramaVoiceBar
               lang={lang}
               supported={voiceAgent.supported}
-              status={voiceAgent.status}
+              status={voiceAgent.legacyStatus}
               isListening={voiceAgent.isListening}
               isStandby={voiceAgent.isStandby}
               isMicOpen={voiceAgent.isMicOpen}
@@ -1367,7 +1377,7 @@ export function OdontogramaEditor({
               undoCount={undoStack.length}
               recentLogs={voiceLogs}
               onToggleListening={voiceAgent.toggleListening}
-              onTurnOffMic={() => voiceAgent.turnOffMic('paused')}
+              onTurnOffMic={voiceAgent.turnOffMic}
               onToggleAutoStart={voiceAgent.setAutoStart}
               onToggleVoiceFeedback={voiceAgent.setVoiceFeedback}
               onSelectVoice={voiceAgent.setSelectedVoiceName}

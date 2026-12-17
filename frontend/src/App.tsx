@@ -34,7 +34,9 @@ import type {
   UserProfile,
 } from './types/clinic';
 import { AppHeader, type ActiveSection } from './components/AppHeader';
+import { ApoloniaVoiceDock } from './components/ApoloniaVoiceDock';
 import { CatalogosSection } from './components/CatalogosSection';
+import { ApoloniaVoiceProvider } from './context/ApoloniaVoiceContext';
 import { GoogleCalendarSection } from './components/GoogleCalendarSection';
 import { HomeDashboardSection } from './components/HomeDashboardSection';
 import { LoginPage } from './components/LoginPage';
@@ -370,6 +372,7 @@ export default function App() {
   }
 
   return (
+    <ApoloniaVoiceProvider lang={lang} enabled={Boolean(currentUser) && !isPublicRoute}>
     <div className="min-h-screen flex flex-col bg-obsidian text-white">
       {/* WCAG Skip Link */}
       <a
@@ -572,6 +575,9 @@ export default function App() {
         </div>
       )}
 
+      {/* Global Apolonia Voice Agent Floating Bar & Command Help Drawer */}
+      <ApoloniaVoiceDock />
+
       {/* ==================== FOOTER ==================== */}
       <footer className="bg-card/85 border-t border-white/10 py-6">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-400">
@@ -587,5 +593,6 @@ export default function App() {
         </div>
       </footer>
     </div>
+    </ApoloniaVoiceProvider>
   );
 }

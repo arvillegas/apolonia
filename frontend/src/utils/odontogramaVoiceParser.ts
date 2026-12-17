@@ -410,7 +410,7 @@ const SINGLE_DIGIT_WORD: Record<string, string> = {
 const DIGIT_WORD_PATTERN = Object.keys(SINGLE_DIGIT_WORD).join('|');
 const DIGIT_PAIR_REGEX = new RegExp(`\\b(${DIGIT_WORD_PATTERN})\\s+(${DIGIT_WORD_PATTERN})\\b`, 'g');
 
-function normalizeSpokenNumbers(text: string): string {
+export function normalizeSpokenNumbers(text: string): string {
   let out = text;
   for (const [pattern, replacement] of COMPOUND_NUMBER_MAP) {
     out = out.replace(pattern, replacement);

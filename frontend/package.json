@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "test:voice": "node --test src/utils/odontogramaVoiceParser.test.ts"
+    "test:voice": "node --test src/utils/odontogramaVoiceParser.test.ts src/utils/cameraVoiceParser.test.ts"
   },
   "dependencies": {
     "lucide-react": "^0.469.0",

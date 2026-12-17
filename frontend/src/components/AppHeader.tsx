@@ -7,16 +7,20 @@ import {
   CreditCard,
   Database,
   Globe,
+  HelpCircle,
   Home,
   LogOut,
   Menu,
   MessageCircle,
+  Mic,
+  MicOff,
   Plug,
   RefreshCw,
   Shield,
   Users,
   X,
 } from 'lucide-react';
+import { useApoloniaVoice } from '../context/ApoloniaVoiceContext';
 import type { Lang } from '../i18n/translations';
 import type { UserProfile } from '../types/clinic';
 
@@ -72,6 +76,16 @@ export function AppHeader({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const dropdownDesktopRef = useRef<HTMLDivElement>(null);
   const dropdownTabletRef = useRef<HTMLDivElement>(null);
+  const { voiceStatus, pendingDraft, activateAgent, openDock } = useApoloniaVoice();
+
+  function handleVoiceTrigger() {
+    if (voiceStatus === 'off') {
+      activateAgent();
+      openDock('live');
+    } else {
+      openDock('live');
+    }
+  }
 
   const isIntegrationActive = INTEGRATION_SECTIONS.has(activeSection);
 
@@ -281,6 +295,64 @@ export function AppHeader({
 
           {/* Right Controls (Tablet & Desktop: md+) */}
           <div className="hidden md:flex items-center gap-1.5 shrink-0">
+            {/* Global Apolonia Voice Agent Trigger + Command Guide Help */}
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={handleVoiceTrigger}
+                title={
+                  isEs
+                    ? 'Agente de Voz Apolonia (Alt+V · o di "Apolonia activar")'
+                    : 'Apolonia Voice Agent (Alt+V · or say "Apolonia activate")'
+                }
+                className={`relative inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                  voiceStatus === 'active'
+                    ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300 shadow-[0_0_14px_rgba(16,185,129,0.2)]'
+                    : voiceStatus === 'standby'
+                      ? 'bg-cyanBrand/15 border-cyanBrand/50 text-cyanBrand'
+                      : 'bg-card border-white/15 text-slate-200 hover:border-cyanBrand/60 hover:text-cyanBrand'
+                }`}
+              >
+                {voiceStatus === 'active' && (
+                  <span className="relative flex h-2 w-2 shrink-0">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-300 opacity-80" />
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-300" />
+                  </span>
+                )}
+                {voiceStatus === 'off' ? (
+                  <MicOff className="w-3.5 h-3.5 text-cyanBrand shrink-0" />
+                ) : (
+                  <Mic className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span className="hidden lg:inline">
+                  {pendingDraft
+                    ? isEs
+                      ? 'Esperando...'
+                      : 'Waiting...'
+                    : voiceStatus === 'active'
+                      ? isEs
+                        ? 'Voz Activa'
+                        : 'Voice Active'
+                      : voiceStatus === 'standby'
+                        ? isEs
+                          ? 'Voz Espera'
+                          : 'Voice Standby'
+                        : isEs
+                          ? 'Apolonia Voz'
+                          : 'Apolonia Voice'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openDock('guide')}
+                title={isEs ? 'Ayuda y Guía de Comandos de Voz' : 'Voice Command Help & Guide'}
+                aria-label={isEs ? 'Ayuda de comandos de voz' : 'Voice command help'}
+                className="p-2 rounded-xl bg-card border border-white/15 hover:border-cyanBrand/60 text-cyanBrand hover:bg-cyanBrand/15 transition-all cursor-pointer"
+              >
+                <HelpCircle className="w-4 h-4" />
+              </button>
+            </div>
+
             <div className="hidden 2xl:flex flex-col items-end mr-1 max-w-[140px]">
               <span className="text-xs font-bold text-white truncate w-full text-right">
                 {currentUser.nombre} {currentUser.apellidos}
@@ -375,9 +447,31 @@ export function AppHeader({
 
           {/* Smartphone Compact Controls (< md: < 768px) */}
           <div className="flex md:hidden items-center gap-1.5">
-            <span className="px-2.5 py-1 rounded-lg bg-cyanBrand/15 border border-cyanBrand/35 text-cyanBrand text-[11px] font-bold max-w-[115px] truncate">
+            <span className="px-2.5 py-1 rounded-lg bg-cyanBrand/15 border border-cyanBrand/35 text-cyanBrand text-[11px] font-bold max-w-[100px] truncate">
               {activeSectionLabel}
             </span>
+            <button
+              type="button"
+              onClick={handleVoiceTrigger}
+              aria-label={isEs ? 'Agente de Voz Apolonia' : 'Apolonia Voice Agent'}
+              className={`p-2 rounded-xl border cursor-pointer ${
+                voiceStatus === 'active'
+                  ? 'bg-emerald-500/20 border-emerald-400/55 text-emerald-300'
+                  : voiceStatus === 'standby'
+                    ? 'bg-cyanBrand/15 border-cyanBrand/50 text-cyanBrand'
+                    : 'bg-card border-white/15 text-cyanBrand'
+              }`}
+            >
+              {voiceStatus === 'off' ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => openDock('guide')}
+              aria-label={isEs ? 'Guía de comandos de voz' : 'Voice command guide'}
+              className="p-2 rounded-xl bg-card border border-white/15 text-cyanBrand cursor-pointer"
+            >
+              <HelpCircle className="w-4 h-4" />
+            </button>
             <button
               type="button"
               onClick={onRefresh}
