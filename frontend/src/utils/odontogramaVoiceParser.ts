@@ -68,12 +68,17 @@ export interface ParseVoiceResult {
   detectedFdis?: string[];
 }
 
+export const VOICE_STAGE_TIMEOUT_COMMAND_MS = 6000;
 export const VOICE_STAGE_TIMEOUT_TOOTH_MS = 6000;
 export const VOICE_STAGE_TIMEOUT_TOOL_MS = 6000;
 export const VOICE_STAGE_TIMEOUT_SURFACE_MS = 3000;
 export const VOICE_STAGE_TIMEOUT_NOTE_MS = 6000;
 
 export type VoicePendingStage =
+  | 'awaiting_command'
+  | 'awaiting_patient_search'
+  | 'awaiting_patient_select'
+  | 'awaiting_patient_consulta'
   | 'awaiting_tooth'
   | 'awaiting_tool'
   | 'awaiting_surface'

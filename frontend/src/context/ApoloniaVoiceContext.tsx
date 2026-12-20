@@ -9,10 +9,13 @@ import {
 } from 'react';
 import type { Lang } from '../i18n/translations';
 import {
+  VOICE_STAGE_TIMEOUT_COMMAND_MS,
   detectWakeWordCommand,
   evaluateStagedVoiceTranscript,
+  extractApoloniaCommandPayload,
   getStagedFastExecDelayMs,
   hasApoloniaMention,
+  isCancelDraftCommand,
   type VoiceOdontogramaTool,
   type VoicePendingDraft,
 } from '../utils/odontogramaVoiceParser';
@@ -21,6 +24,14 @@ import {
   parseCameraVoiceCommand,
   type CameraVoiceAction,
 } from '../utils/cameraVoiceParser';
+import {
+  CONSULTA_STEP_NAMES,
+  getSystemFastExecDelayMs,
+  matchPatientsByVoice,
+  parseSystemVoiceCommand,
+  type SystemVoiceAction,
+  type VoicePatientCandidate,
+} from '../utils/systemVoiceParser';
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -76,7 +87,7 @@ declare global {
 export type GlobalVoiceStatus = 'off' | 'standby' | 'active';
 export type LegacyVoiceAgentStatus = 'idle' | 'standby' | 'listening' | 'speaking' | 'paused' | 'error';
 export type MicPermissionState = 'prompt' | 'granted' | 'denied' | 'unknown';
-export type VoiceContextScope = 'general' | 'odontograma' | 'camara';
+export type VoiceContextScope = 'general' | 'consulta' | 'odontograma' | 'camara';
 export type VoiceDockTab = 'live' | 'guide';
 
 export interface VoiceOptionItem {
@@ -100,6 +111,23 @@ export interface OdontogramaVoiceBridge {
 export interface CameraVoiceBridge {
   isCameraOpen: () => boolean;
   onCameraCommand: (action: CameraVoiceAction, rawTranscript: string) => void;
+}
+
+export interface NavigationVoiceBridge {
+  getAllPatients: () => VoicePatientCandidate[];
+  getVisiblePatients: () => VoicePatientCandidate[];
+  getSelectedPatientId: () => string | null;
+  onSearchPatient: (query: string) => void;
+  onOpenExpedienteSection: () => void;
+  onSelectPatient: (patientId: string, openConsultaAfter?: boolean, targetStep?: number) => void;
+}
+
+export interface ConsultationVoiceBridge {
+  isConsultaOpen: () => boolean;
+  getCurrentStep: () => number;
+  openExpedienteView: () => void;
+  openConsultaView: (step?: number) => void;
+  goToStep: (step: number) => void;
 }
 
 interface ApoloniaVoiceContextValue {
@@ -146,6 +174,8 @@ interface ApoloniaVoiceContextValue {
   processTypedCommand: (rawText: string) => void;
   registerOdontogramaBridge: (bridge: OdontogramaVoiceBridge) => () => void;
   registerCameraBridge: (bridge: CameraVoiceBridge) => () => void;
+  registerNavigationBridge: (bridge: NavigationVoiceBridge) => () => void;
+  registerConsultationBridge: (bridge: ConsultationVoiceBridge) => () => void;
 }
 
 const STORAGE_AUTO_START = 'apolonia_odonto_voice_autostart';
@@ -318,6 +348,7 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const micRunningRef = useRef(false);
   const isArmedRef = useRef(false);
+  const standbyWakeUntilRef = useRef<number>(0);
   const restartTimerRef = useRef<number | null>(null);
   const fastExecTimerRef = useRef<number | null>(null);
   const draftTimeoutRef = useRef<number | null>(null);
@@ -331,6 +362,8 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
   // Active module bridges
   const odontoBridgeRef = useRef<OdontogramaVoiceBridge | null>(null);
   const cameraBridgeRef = useRef<CameraVoiceBridge | null>(null);
+  const navBridgeRef = useRef<NavigationVoiceBridge | null>(null);
+  const consultBridgeRef = useRef<ConsultationVoiceBridge | null>(null);
 
   // Web Audio API VU meter refs
   const audioStreamRef = useRef<MediaStream | null>(null);
@@ -442,30 +475,33 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
     setPendingDraft(null);
   }, []);
 
-  const schedulePendingDraft = useCallback((draft: VoicePendingDraft) => {
-    if (draftTimeoutRef.current !== null) {
-      window.clearTimeout(draftTimeoutRef.current);
-      draftTimeoutRef.current = null;
-    }
-    pendingDraftRef.current = draft;
-    setPendingDraft(draft);
-
-    draftTimeoutRef.current = window.setTimeout(() => {
-      draftTimeoutRef.current = null;
-      const activeDraft = pendingDraftRef.current;
-      pendingDraftRef.current = null;
-      setPendingDraft(null);
-      if (!activeDraft || !micRunningRef.current || !isArmedRef.current) return;
-      if (activeDraft.commitOnTimeout && activeDraft.accumulatedPayload && odontoBridgeRef.current) {
-        const display = `Apolonia ${activeDraft.accumulatedPayload}`;
-        setLastFinalTranscript(display);
-        setInterimTranscript('');
-        setInterimHasApolonia(false);
-        appendLog('user', display);
-        odontoBridgeRef.current.onExecutePayload(activeDraft.accumulatedPayload);
+  const schedulePendingDraft = useCallback(
+    (draft: VoicePendingDraft) => {
+      if (draftTimeoutRef.current !== null) {
+        window.clearTimeout(draftTimeoutRef.current);
+        draftTimeoutRef.current = null;
       }
-    }, draft.timeoutMs);
-  }, [appendLog]);
+      pendingDraftRef.current = draft;
+      setPendingDraft(draft);
+
+      draftTimeoutRef.current = window.setTimeout(() => {
+        draftTimeoutRef.current = null;
+        const activeDraft = pendingDraftRef.current;
+        pendingDraftRef.current = null;
+        setPendingDraft(null);
+        if (!activeDraft || !micRunningRef.current || !isArmedRef.current) return;
+        if (activeDraft.commitOnTimeout && activeDraft.accumulatedPayload && odontoBridgeRef.current) {
+          const display = `Apolonia ${activeDraft.accumulatedPayload}`;
+          setLastFinalTranscript(display);
+          setInterimTranscript('');
+          setInterimHasApolonia(false);
+          appendLog('user', display);
+          odontoBridgeRef.current.onExecutePayload(activeDraft.accumulatedPayload);
+        }
+      }, draft.timeoutMs);
+    },
+    [appendLog]
+  );
 
   const stopAudioMeter = useCallback(() => {
     meterStartingRef.current = false;
@@ -561,6 +597,7 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
   const turnOffMic = useCallback(() => {
     micRunningRef.current = false;
     isArmedRef.current = false;
+    standbyWakeUntilRef.current = 0;
     clearRestartTimer();
     clearFastExecTimer();
     clearPendingDraft();
@@ -632,6 +669,8 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
       setActiveScope('odontograma');
     } else if (cameraBridgeRef.current) {
       setActiveScope('camara');
+    } else if (consultBridgeRef.current?.isConsultaOpen()) {
+      setActiveScope('consulta');
     } else {
       setActiveScope('general');
     }
@@ -644,7 +683,15 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
       return () => {
         if (odontoBridgeRef.current === bridge) {
           odontoBridgeRef.current = null;
-          clearPendingDraft();
+          if (
+            pendingDraftRef.current &&
+            (pendingDraftRef.current.stage === 'awaiting_tooth' ||
+              pendingDraftRef.current.stage === 'awaiting_tool' ||
+              pendingDraftRef.current.stage === 'awaiting_surface' ||
+              pendingDraftRef.current.stage === 'awaiting_note')
+          ) {
+            clearPendingDraft();
+          }
           syncScope();
         }
       };
@@ -666,6 +713,327 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
     [syncScope]
   );
 
+  const registerNavigationBridge = useCallback((bridge: NavigationVoiceBridge) => {
+    navBridgeRef.current = bridge;
+    return () => {
+      if (navBridgeRef.current === bridge) {
+        navBridgeRef.current = null;
+      }
+    };
+  }, []);
+
+  const registerConsultationBridge = useCallback(
+    (bridge: ConsultationVoiceBridge) => {
+      consultBridgeRef.current = bridge;
+      syncScope();
+      return () => {
+        if (consultBridgeRef.current === bridge) {
+          consultBridgeRef.current = null;
+          syncScope();
+        }
+      };
+    },
+    [syncScope]
+  );
+
+  // Execute patient search / select / expediente / consultation / consultation-step voice commands
+  const executeSystemVoiceAction = useCallback(
+    (action: SystemVoiceAction): boolean => {
+      const isEs = langRef.current === 'es';
+      const nav = navBridgeRef.current;
+      const consult = consultBridgeRef.current;
+
+      if (!nav) return false;
+
+      const allPatients = nav.getAllPatients();
+      const visiblePatients = nav.getVisiblePatients();
+
+      switch (action.type) {
+        case 'SEARCH_PATIENT': {
+          if (!action.query) {
+            nav.onOpenExpedienteSection();
+            schedulePendingDraft({
+              stage: 'awaiting_patient_search',
+              accumulatedPayload: '',
+              timeoutMs: VOICE_STAGE_TIMEOUT_COMMAND_MS,
+              commitOnTimeout: false,
+            });
+            speakConfirmation(
+              isEs ? '¿Qué paciente deseas buscar?' : 'Which patient would you like to search?'
+            );
+            return true;
+          }
+          consult?.openExpedienteView();
+          nav.onSearchPatient(action.query);
+          const matches = matchPatientsByVoice(action.query, allPatients);
+          if (matches.length === 0) {
+            speakConfirmation(
+              isEs
+                ? `No encontré pacientes con ${action.query}.`
+                : `No patients found matching ${action.query}.`
+            );
+          } else if (matches.length === 1) {
+            const p = matches[0];
+            speakConfirmation(
+              isEs
+                ? `Encontré a ${p.nombre} ${p.apellidos}. Di Apolonia seleccionar paciente para abrir su expediente.`
+                : `Found ${p.nombre} ${p.apellidos}. Say Apolonia select patient to open the chart.`
+            );
+          } else {
+            const names = matches
+              .slice(0, 3)
+              .map((p) => `${p.nombre} ${p.apellidos}`)
+              .join(', ');
+            speakConfirmation(
+              isEs
+                ? `Encontré ${matches.length} pacientes: ${names}. Di Apolonia seleccionar paciente y el nombre.`
+                : `Found ${matches.length} patients: ${names}. Say Apolonia select patient and the name.`
+            );
+          }
+          return true;
+        }
+
+        case 'SELECT_PATIENT': {
+          if (action.selectFirst) {
+            const first = visiblePatients[0] || allPatients[0];
+            if (!first) {
+              speakConfirmation(isEs ? 'No hay pacientes disponibles.' : 'No patients available.');
+              return true;
+            }
+            consult?.openExpedienteView();
+            nav.onSelectPatient(first.id, false);
+            speakConfirmation(
+              isEs
+                ? `Expediente de ${first.nombre} ${first.apellidos} abierto.`
+                : `Opened chart for ${first.nombre} ${first.apellidos}.`
+            );
+            return true;
+          }
+
+          if (!action.query) {
+            if (visiblePatients.length === 1) {
+              const only = visiblePatients[0];
+              consult?.openExpedienteView();
+              nav.onSelectPatient(only.id, false);
+              speakConfirmation(
+                isEs
+                  ? `Expediente de ${only.nombre} ${only.apellidos} abierto.`
+                  : `Opened chart for ${only.nombre} ${only.apellidos}.`
+              );
+              return true;
+            }
+            nav.onOpenExpedienteSection();
+            schedulePendingDraft({
+              stage: 'awaiting_patient_select',
+              accumulatedPayload: '',
+              timeoutMs: VOICE_STAGE_TIMEOUT_COMMAND_MS,
+              commitOnTimeout: false,
+            });
+            speakConfirmation(
+              isEs ? '¿Qué paciente deseas seleccionar?' : 'Which patient would you like to select?'
+            );
+            return true;
+          }
+
+          const pool = visiblePatients.length > 0 ? visiblePatients : allPatients;
+          let matches = matchPatientsByVoice(action.query, pool);
+          if (matches.length === 0 && pool !== allPatients) {
+            matches = matchPatientsByVoice(action.query, allPatients);
+          }
+
+          if (matches.length === 0) {
+            speakConfirmation(
+              isEs
+                ? `No encontré al paciente ${action.query}.`
+                : `Could not find patient ${action.query}.`
+            );
+            return true;
+          }
+
+          const chosen = matches[0];
+          consult?.openExpedienteView();
+          nav.onSelectPatient(chosen.id, false);
+          speakConfirmation(
+            isEs
+              ? `Expediente de ${chosen.nombre} ${chosen.apellidos} abierto.`
+              : `Opened chart for ${chosen.nombre} ${chosen.apellidos}.`
+          );
+          return true;
+        }
+
+        case 'OPEN_EXPEDIENTE': {
+          if (action.query) {
+            const matches = matchPatientsByVoice(action.query, allPatients);
+            if (matches.length === 0) {
+              nav.onSearchPatient(action.query);
+              speakConfirmation(
+                isEs
+                  ? `No encontré expediente para ${action.query}.`
+                  : `No chart found for ${action.query}.`
+              );
+              return true;
+            }
+            const chosen = matches[0];
+            consult?.openExpedienteView();
+            nav.onSelectPatient(chosen.id, false);
+            speakConfirmation(
+              isEs
+                ? `Expediente de ${chosen.nombre} ${chosen.apellidos} abierto.`
+                : `Opened chart for ${chosen.nombre} ${chosen.apellidos}.`
+            );
+            return true;
+          }
+
+          consult?.openExpedienteView();
+          nav.onOpenExpedienteSection();
+          const selectedId = nav.getSelectedPatientId();
+          if (!selectedId && visiblePatients.length === 1) {
+            const only = visiblePatients[0];
+            nav.onSelectPatient(only.id, false);
+            speakConfirmation(
+              isEs
+                ? `Expediente de ${only.nombre} ${only.apellidos} abierto.`
+                : `Opened chart for ${only.nombre} ${only.apellidos}.`
+            );
+          } else {
+            speakConfirmation(isEs ? 'Expediente abierto.' : 'Patient record opened.');
+          }
+          return true;
+        }
+
+        case 'OPEN_CONSULTA': {
+          if (action.query) {
+            const matches = matchPatientsByVoice(action.query, allPatients);
+            if (matches.length === 0) {
+              speakConfirmation(
+                isEs
+                  ? `No encontré al paciente ${action.query} para abrir consulta.`
+                  : `Could not find patient ${action.query} to open consultation.`
+              );
+              return true;
+            }
+            const chosen = matches[0];
+            nav.onSelectPatient(chosen.id, true, action.step);
+            speakConfirmation(
+              isEs
+                ? `Abriendo consulta de ${chosen.nombre} ${chosen.apellidos}.`
+                : `Opening consultation for ${chosen.nombre} ${chosen.apellidos}.`
+            );
+            return true;
+          }
+
+          const selectedId = nav.getSelectedPatientId();
+          if (selectedId && consult) {
+            nav.onOpenExpedienteSection();
+            consult.openConsultaView(action.step);
+            speakConfirmation(isEs ? 'Consulta abierta.' : 'Consultation opened.');
+            return true;
+          }
+          if (selectedId) {
+            nav.onSelectPatient(selectedId, true, action.step);
+            speakConfirmation(isEs ? 'Consulta abierta.' : 'Consultation opened.');
+            return true;
+          }
+          if (visiblePatients.length === 1) {
+            const only = visiblePatients[0];
+            nav.onSelectPatient(only.id, true, action.step);
+            speakConfirmation(
+              isEs
+                ? `Abriendo consulta de ${only.nombre} ${only.apellidos}.`
+                : `Opening consultation for ${only.nombre} ${only.apellidos}.`
+            );
+            return true;
+          }
+
+          nav.onOpenExpedienteSection();
+          schedulePendingDraft({
+            stage: 'awaiting_patient_consulta',
+            accumulatedPayload: '',
+            timeoutMs: VOICE_STAGE_TIMEOUT_COMMAND_MS,
+            commitOnTimeout: false,
+          });
+          speakConfirmation(
+            isEs
+              ? '¿A qué paciente deseas abrirle consulta?'
+              : 'Which patient would you like to open consultation for?'
+          );
+          return true;
+        }
+
+        case 'CLOSE_CONSULTA': {
+          if (consult?.isConsultaOpen()) {
+            consult.openExpedienteView();
+            speakConfirmation(isEs ? 'Regresando a datos del paciente.' : 'Returned to patient data.');
+          } else {
+            nav.onOpenExpedienteSection();
+            speakConfirmation(isEs ? 'Datos del paciente.' : 'Patient data.');
+          }
+          return true;
+        }
+
+        case 'GO_TO_CONSULTA_STEP': {
+          const stepInfo = CONSULTA_STEP_NAMES[action.step];
+          const label = stepInfo ? (isEs ? stepInfo.es : stepInfo.en) : `Paso ${action.step}`;
+          const selectedId = nav.getSelectedPatientId();
+
+          if (consult) {
+            nav.onOpenExpedienteSection();
+            if (!consult.isConsultaOpen()) {
+              consult.openConsultaView(action.step);
+            } else {
+              consult.goToStep(action.step);
+            }
+            speakConfirmation(label);
+            return true;
+          }
+
+          if (selectedId) {
+            nav.onSelectPatient(selectedId, true, action.step);
+            speakConfirmation(label);
+            return true;
+          }
+
+          nav.onOpenExpedienteSection();
+          speakConfirmation(
+            isEs
+              ? 'Primero selecciona un paciente para abrir ese paso de la consulta.'
+              : 'Select a patient first to open that consultation step.'
+          );
+          return true;
+        }
+
+        case 'NEXT_CONSULTA_STEP': {
+          if (!consult || !consult.isConsultaOpen()) {
+            speakConfirmation(
+              isEs ? 'Primero abre una consulta.' : 'Open a consultation first.'
+            );
+            return true;
+          }
+          const nextStep = Math.min(8, consult.getCurrentStep() + 1);
+          consult.goToStep(nextStep);
+          const info = CONSULTA_STEP_NAMES[nextStep];
+          speakConfirmation(info ? (isEs ? info.es : info.en) : `Paso ${nextStep}`);
+          return true;
+        }
+
+        case 'PREV_CONSULTA_STEP': {
+          if (!consult || !consult.isConsultaOpen()) {
+            speakConfirmation(
+              isEs ? 'Primero abre una consulta.' : 'Open a consultation first.'
+            );
+            return true;
+          }
+          const prevStep = Math.max(1, consult.getCurrentStep() - 1);
+          consult.goToStep(prevStep);
+          const info = CONSULTA_STEP_NAMES[prevStep];
+          speakConfirmation(info ? (isEs ? info.es : info.en) : `Paso ${prevStep}`);
+          return true;
+        }
+      }
+    },
+    [schedulePendingDraft, speakConfirmation]
+  );
+
   const processRecognizedTranscript = useCallback(
     (transcript: string, isFinalSource: boolean, fromTypedInput = false): boolean => {
       const trimmed = transcript.trim();
@@ -673,14 +1041,144 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
 
       const odontoBridge = odontoBridgeRef.current;
       const cameraBridge = cameraBridgeRef.current;
+      const activeDraft = pendingDraftRef.current;
 
-      // 1. Help command ("Apolonia ayuda" / "Apolonia comandos") — works from anywhere!
-      if (isHelpVoiceCommand(trimmed) || (fromTypedInput && /^(?:ayuda|comandos|help|commands)$/i.test(stripAccents(trimmed)))) {
+      // 0. Handle Standby mode (supports both "Apolonia activar" in one breath AND "Apolonia" -> pause -> "activar")
+      if (!isArmedRef.current && !fromTypedInput) {
+        const directWake = detectWakeWordCommand(trimmed);
+        const pausedWake =
+          !directWake && standbyWakeUntilRef.current > Date.now()
+            ? detectWakeWordCommand(`Apolonia ${trimmed}`)
+            : null;
+        const wake = directWake || pausedWake;
+
+        if (wake?.kind === 'ACTIVATE') {
+          standbyWakeUntilRef.current = 0;
+          clearPendingDraft();
+          isArmedRef.current = true;
+          setVoiceStatus('active');
+          setLastFinalTranscript(pausedWake ? `Apolonia ${trimmed}` : trimmed);
+          setInterimTranscript('');
+          setInterimHasApolonia(false);
+          appendLog('user', pausedWake ? `Apolonia ${trimmed}` : trimmed);
+          odontoBridge?.onActivationChange?.(true, true);
+
+          if (wake.remainder) {
+            // Route trailing command after "Apolonia activar ..." cleanly
+            const handled = processRecognizedTranscript(`Apolonia ${wake.remainder}`, isFinalSource, false);
+            if (!handled) {
+              speakConfirmation(langRef.current === 'es' ? 'Apolonia activada' : 'Apolonia activated');
+            }
+          } else {
+            speakConfirmation(langRef.current === 'es' ? 'Apolonia activada' : 'Apolonia activated');
+          }
+          return true;
+        }
+
+        // Allow "Apolonia activa cámara" to wake Apolonia from standby
+        if (cameraBridge) {
+          const camCandidate =
+            standbyWakeUntilRef.current > Date.now() && !hasApoloniaMention(trimmed)
+              ? `Apolonia ${trimmed}`
+              : trimmed;
+          const camAction = parseCameraVoiceCommand(camCandidate, cameraBridge.isCameraOpen(), true);
+          if (camAction?.type === 'ACTIVATE_CAMERA') {
+            standbyWakeUntilRef.current = 0;
+            clearPendingDraft();
+            isArmedRef.current = true;
+            setVoiceStatus('active');
+            setLastFinalTranscript(camCandidate);
+            setInterimTranscript('');
+            setInterimHasApolonia(false);
+            appendLog('user', camCandidate);
+            cameraBridge.onCameraCommand(camAction, camCandidate);
+            return true;
+          }
+        }
+
+        // If user ONLY said "Apolonia" in Standby, remember for 4 seconds so pausing before "activar" still works!
+        if (isFinalSource && hasApoloniaMention(trimmed) && !extractApoloniaCommandPayload(trimmed)) {
+          standbyWakeUntilRef.current = Date.now() + 4000;
+        }
+        return false;
+      }
+
+      // 1. Explicit cancel of any active waiting stage ("cancelar", "Apolonia cancelar", "olvídalo")
+      if (activeDraft && isCancelDraftCommand(trimmed)) {
+        clearPendingDraft();
+        setInterimTranscript('');
+        setInterimHasApolonia(false);
+        appendLog('user', trimmed);
+        return true;
+      }
+
+      // 2. Follow-up answer for patient search / select / consulta waiting stages (no need to repeat "Apolonia"!)
+      if (
+        activeDraft &&
+        !hasApoloniaMention(trimmed) &&
+        (activeDraft.stage === 'awaiting_patient_search' ||
+          activeDraft.stage === 'awaiting_patient_select' ||
+          activeDraft.stage === 'awaiting_patient_consulta')
+      ) {
+        // Wait for final so full surname isn't cut short on interim
+        if (!isFinalSource) return false;
         clearPendingDraft();
         setLastFinalTranscript(trimmed);
         setInterimTranscript('');
         setInterimHasApolonia(false);
         appendLog('user', trimmed);
+
+        if (activeDraft.stage === 'awaiting_patient_search') {
+          return executeSystemVoiceAction({ type: 'SEARCH_PATIENT', query: trimmed });
+        }
+        if (activeDraft.stage === 'awaiting_patient_select') {
+          return executeSystemVoiceAction({ type: 'SELECT_PATIENT', query: trimmed });
+        }
+        return executeSystemVoiceAction({ type: 'OPEN_CONSULTA', query: trimmed });
+      }
+
+      // 3. UNIVERSAL "Apolonia" PAUSE-WAIT WINDOW:
+      //    If the dentist says ONLY "Apolonia" and pauses, open a 6-second `awaiting_command` window
+      //    on ANY screen so the next spoken fragment executes without needing to repeat "Apolonia"!
+      const mentionsApolonia = hasApoloniaMention(trimmed);
+      const rawPayload = extractApoloniaCommandPayload(trimmed);
+
+      if (!fromTypedInput && mentionsApolonia && !rawPayload) {
+        if (!isFinalSource) {
+          return false;
+        }
+        schedulePendingDraft({
+          stage: 'awaiting_command',
+          accumulatedPayload: '',
+          timeoutMs: VOICE_STAGE_TIMEOUT_COMMAND_MS,
+          commitOnTimeout: false,
+        });
+        setInterimTranscript('');
+        setInterimHasApolonia(false);
+        return true;
+      }
+
+      // If `awaiting_command` (or empty `awaiting_tooth`) is open and user speaks the follow-up fragment
+      // without repeating "Apolonia", synthesize `Apolonia <fragment>` so ALL commands work seamlessly!
+      const continuingAfterBareApolonia =
+        !fromTypedInput &&
+        !mentionsApolonia &&
+        activeDraft !== null &&
+        (activeDraft.stage === 'awaiting_command' ||
+          (activeDraft.stage === 'awaiting_tooth' && !activeDraft.accumulatedPayload));
+
+      const effectiveText = continuingAfterBareApolonia ? `Apolonia ${trimmed}` : trimmed;
+
+      // 4. Help command ("Apolonia ayuda" / "Apolonia comandos") — works from anywhere!
+      if (
+        isHelpVoiceCommand(effectiveText) ||
+        (fromTypedInput && /^(?:ayuda|comandos|help|commands)$/i.test(stripAccents(trimmed)))
+      ) {
+        clearPendingDraft();
+        setLastFinalTranscript(effectiveText);
+        setInterimTranscript('');
+        setInterimHasApolonia(false);
+        appendLog('user', effectiveText);
         setPanelTab('guide');
         setPanelOpen(true);
         speakConfirmation(
@@ -691,85 +1189,34 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
         return true;
       }
 
-      // 2. Check explicit camera commands BEFORE wake-word so "Apolonia activa cámara" / "Apolonia desactiva cámara"
-      //    never collide with general "Apolonia activar" / "Apolonia desactivar"
+      // 5. Camera commands (when Step 2 Fotos Clínicas is active)
       if (cameraBridge) {
         const camAction = parseCameraVoiceCommand(
-          trimmed,
+          effectiveText,
           cameraBridge.isCameraOpen(),
           !fromTypedInput
         );
         if (camAction) {
-          // Allow "Apolonia activa cámara" to wake Apolonia automatically even from standby!
-          if (!isArmedRef.current && camAction.type !== 'ACTIVATE_CAMERA' && !fromTypedInput) {
-            return false;
-          }
-          if (!isArmedRef.current) {
-            isArmedRef.current = true;
-            setVoiceStatus('active');
-          }
           clearPendingDraft();
-          setLastFinalTranscript(trimmed);
+          setLastFinalTranscript(effectiveText);
           setInterimTranscript('');
           setInterimHasApolonia(false);
-          appendLog('user', trimmed);
-          cameraBridge.onCameraCommand(camAction, trimmed);
+          appendLog('user', effectiveText);
+          cameraBridge.onCameraCommand(camAction, effectiveText);
           return true;
         }
       }
 
-      // 3. Global Wake / Sleep ("Apolonia activar" / "Apolonia desactivar")
-      const wake = detectWakeWordCommand(trimmed);
-
-      if (!isArmedRef.current && !fromTypedInput) {
-        if (wake?.kind === 'ACTIVATE') {
-          clearPendingDraft();
-          isArmedRef.current = true;
-          setVoiceStatus('active');
-          setLastFinalTranscript(trimmed);
-          setInterimTranscript('');
-          setInterimHasApolonia(false);
-          appendLog('user', trimmed);
-          odontoBridge?.onActivationChange?.(true, true);
-
-          if (wake.remainder && odontoBridge) {
-            const res = evaluateStagedVoiceTranscript(
-              `Apolonia ${wake.remainder}`,
-              null,
-              odontoBridge.getActiveTool()
-            );
-            if (res.kind === 'EXECUTE') {
-              odontoBridge.onExecutePayload(res.payload);
-            } else if (res.kind === 'BUFFER') {
-              if (!isFinalSource && res.draft.commitOnTimeout && res.draft.accumulatedPayload) {
-                odontoBridge.onExecutePayload(res.draft.accumulatedPayload);
-              } else {
-                schedulePendingDraft(res.draft);
-              }
-            }
-          } else {
-            speakConfirmation(langRef.current === 'es' ? 'Apolonia activada' : 'Apolonia activated');
-          }
-          return true;
-        }
-        return false;
-      }
-
-      // In Active mode (or typed input)
-      const effectiveWake =
-        wake ||
-        (pendingDraftRef.current?.stage === 'awaiting_tooth' && !pendingDraftRef.current.accumulatedPayload
-          ? detectWakeWordCommand(`Apolonia ${trimmed}`)
-          : null);
-
+      // 6. Global Wake / Sleep ("Apolonia activar" / "Apolonia desactivar")
+      const effectiveWake = detectWakeWordCommand(effectiveText);
       if (effectiveWake?.kind === 'DEACTIVATE') {
         clearPendingDraft();
         isArmedRef.current = false;
         setVoiceStatus(micRunningRef.current ? 'standby' : 'off');
-        setLastFinalTranscript(trimmed);
+        setLastFinalTranscript(effectiveText);
         setInterimTranscript('');
         setInterimHasApolonia(false);
-        appendLog('user', trimmed);
+        appendLog('user', effectiveText);
         odontoBridge?.onActivationChange?.(false, !fromTypedInput);
         speakConfirmation(langRef.current === 'es' ? 'Apolonia desactivada' : 'Apolonia deactivated');
         return true;
@@ -780,38 +1227,41 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
           isArmedRef.current = true;
           if (micRunningRef.current) setVoiceStatus('active');
         }
-        if (effectiveWake.remainder && odontoBridge) {
-          clearPendingDraft();
-          setLastFinalTranscript(trimmed);
-          setInterimTranscript('');
-          setInterimHasApolonia(false);
-          appendLog('user', trimmed);
-          const res = evaluateStagedVoiceTranscript(
-            `Apolonia ${effectiveWake.remainder}`,
-            null,
-            odontoBridge.getActiveTool()
-          );
-          if (res.kind === 'EXECUTE') {
-            odontoBridge.onExecutePayload(res.payload);
-            return true;
-          }
-          if (res.kind === 'BUFFER') {
-            if (!isFinalSource && res.draft.commitOnTimeout && res.draft.accumulatedPayload) {
-              odontoBridge.onExecutePayload(res.draft.accumulatedPayload);
-            } else {
-              schedulePendingDraft(res.draft);
-            }
-            return true;
-          }
-        } else if (fromTypedInput) {
-          appendLog('user', trimmed);
+        if (effectiveWake.remainder) {
+          return processRecognizedTranscript(`Apolonia ${effectiveWake.remainder}`, isFinalSource, fromTypedInput);
+        }
+        if (fromTypedInput) {
+          appendLog('user', effectiveText);
           speakConfirmation(langRef.current === 'es' ? 'Apolonia activada' : 'Apolonia activated');
           return true;
         }
         return false;
       }
 
-      // 4. Odontograma staged dictation (when OdontogramaEditor is active)
+      // 7. System Navigation, Patient Search/Select, Expediente, Consultation & 8 Consultation Steps
+      const sysAction = parseSystemVoiceCommand(effectiveText, {
+        requireWakePrefix: !fromTypedInput,
+        isConsultaOpen: Boolean(consultBridgeRef.current?.isConsultaOpen()),
+      });
+      if (sysAction) {
+        // On interim, do not open awaiting_patient_* before final speech arrives
+        if (
+          !isFinalSource &&
+          (sysAction.type === 'SEARCH_PATIENT' || sysAction.type === 'SELECT_PATIENT') &&
+          !sysAction.query &&
+          !(sysAction.type === 'SELECT_PATIENT' && sysAction.selectFirst)
+        ) {
+          return false;
+        }
+        clearPendingDraft();
+        setLastFinalTranscript(effectiveText);
+        setInterimTranscript('');
+        setInterimHasApolonia(false);
+        appendLog('user', effectiveText);
+        return executeSystemVoiceAction(sysAction);
+      }
+
+      // 8. Odontograma staged dictation (when OdontogramaEditor is active)
       if (odontoBridge) {
         if (fromTypedInput) {
           clearPendingDraft();
@@ -821,9 +1271,19 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
           return true;
         }
 
+        // Convert `awaiting_command` draft seamlessly into `awaiting_tooth` for odontogram evaluator
+        const odontoDraft =
+          activeDraft &&
+          (activeDraft.stage === 'awaiting_tooth' ||
+            activeDraft.stage === 'awaiting_tool' ||
+            activeDraft.stage === 'awaiting_surface' ||
+            activeDraft.stage === 'awaiting_note')
+            ? activeDraft
+            : null;
+
         const resolution = evaluateStagedVoiceTranscript(
-          trimmed,
-          pendingDraftRef.current,
+          effectiveText,
+          odontoDraft,
           odontoBridge.getActiveTool()
         );
 
@@ -865,7 +1325,7 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
         }
 
         clearPendingDraft();
-        const display = hasApoloniaMention(trimmed) ? trimmed : `Apolonia ${resolution.payload}`;
+        const display = hasApoloniaMention(effectiveText) ? effectiveText : `Apolonia ${resolution.payload}`;
         setLastFinalTranscript(display);
         setInterimTranscript('');
         setInterimHasApolonia(false);
@@ -874,20 +1334,20 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
         return true;
       }
 
-      // 5. General screen (no odontogram/camera mounted) — inform cleanly on explicit typed command
+      // 9. Unrecognized manual typed command feedback
       if (fromTypedInput) {
         appendLog('user', trimmed);
         speakConfirmation(
           langRef.current === 'es'
-            ? 'Abre la Consulta en Fotos Clínicas o en el Odontograma para usar esos comandos, o revisa la Guía de Comandos.'
-            : 'Open a Consultation on Clinical Photos or Odontogram to use those commands, or check the Command Guide.'
+            ? 'No reconocí ese comando. Di "Apolonia ayuda" o revisa la Guía de Comandos.'
+            : 'Command not recognized. Say "Apolonia help" or check the Command Guide.'
         );
         return true;
       }
 
       return false;
     },
-    [appendLog, clearPendingDraft, schedulePendingDraft, speakConfirmation]
+    [appendLog, clearPendingDraft, executeSystemVoiceAction, schedulePendingDraft, speakConfirmation]
   );
 
   const startRecognitionInstance = useCallback(() => {
@@ -950,46 +1410,90 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
         const odontoBridge = odontoBridgeRef.current;
         const cameraBridge = cameraBridgeRef.current;
 
+        const continuingBareApolonia =
+          isArmedRef.current &&
+          !hasApoloniaMention(interim) &&
+          activeDraft !== null &&
+          (activeDraft.stage === 'awaiting_command' ||
+            (activeDraft.stage === 'awaiting_tooth' && !activeDraft.accumulatedPayload));
+
+        const standbyContinuing =
+          !isArmedRef.current &&
+          standbyWakeUntilRef.current > Date.now() &&
+          !hasApoloniaMention(interim);
+
+        const effectiveInterim =
+          continuingBareApolonia || standbyContinuing ? `Apolonia ${interim}` : interim;
+
         const mentionsApolonia =
           hasApoloniaMention(interim) ||
-          Boolean(detectWakeWordCommand(interim)) ||
+          Boolean(detectWakeWordCommand(effectiveInterim)) ||
           (isArmedRef.current && Boolean(activeDraft));
+
         setInterimTranscript(interim);
         setInterimHasApolonia(mentionsApolonia);
 
-        // Keep odontograma stage timeout alive while dentist is dictating a relevant next fragment
-        if (isArmedRef.current && activeDraft && odontoBridge) {
-          const previewRes = evaluateStagedVoiceTranscript(
-            interim,
-            activeDraft,
-            odontoBridge.getActiveTool()
-          );
-          if (previewRes.kind === 'BUFFER' || previewRes.kind === 'EXECUTE') {
+        // Keep active waiting timeout alive while user is actively speaking a relevant next word
+        if (isArmedRef.current && activeDraft) {
+          if (
+            activeDraft.stage === 'awaiting_command' ||
+            activeDraft.stage === 'awaiting_patient_search' ||
+            activeDraft.stage === 'awaiting_patient_select' ||
+            activeDraft.stage === 'awaiting_patient_consulta'
+          ) {
             schedulePendingDraft(activeDraft);
+          } else if (odontoBridge) {
+            const previewRes = evaluateStagedVoiceTranscript(
+              effectiveInterim,
+              activeDraft,
+              odontoBridge.getActiveTool()
+            );
+            if (previewRes.kind === 'BUFFER' || previewRes.kind === 'EXECUTE') {
+              schedulePendingDraft(activeDraft);
+            }
           }
         }
 
         clearFastExecTimer();
         if (mentionsApolonia) {
           let delayMs: number | null = null;
-          if (isHelpVoiceCommand(interim)) {
+
+          if (activeDraft && isCancelDraftCommand(interim)) {
+            delayMs = 500;
+          } else if (isHelpVoiceCommand(effectiveInterim)) {
             delayMs = 500;
           } else if (cameraBridge) {
-            const camDelay = getCameraFastExecDelayMs(interim, cameraBridge.isCameraOpen());
-            if (camDelay !== null) {
-              delayMs = camDelay;
-            }
+            const camDelay = getCameraFastExecDelayMs(effectiveInterim, cameraBridge.isCameraOpen());
+            if (camDelay !== null) delayMs = camDelay;
           }
+
+          if (delayMs === null && isArmedRef.current) {
+            const sysDelay = getSystemFastExecDelayMs(
+              effectiveInterim,
+              Boolean(consultBridgeRef.current?.isConsultaOpen())
+            );
+            if (sysDelay !== null) delayMs = sysDelay;
+          }
+
           if (delayMs === null && odontoBridge) {
+            const odontoDraft =
+              activeDraft &&
+              (activeDraft.stage === 'awaiting_tooth' ||
+                activeDraft.stage === 'awaiting_tool' ||
+                activeDraft.stage === 'awaiting_surface' ||
+                activeDraft.stage === 'awaiting_note')
+                ? activeDraft
+                : null;
             delayMs = getStagedFastExecDelayMs(
-              interim,
-              pendingDraftRef.current,
+              effectiveInterim,
+              odontoDraft,
               odontoBridge.getActiveTool(),
               isArmedRef.current
             );
           }
+
           if (delayMs === null) {
-            const wake = detectWakeWordCommand(interim);
+            const wake = detectWakeWordCommand(effectiveInterim);
             if (!isArmedRef.current && wake?.kind === 'ACTIVATE' && !wake.remainder) {
               delayMs = 550;
             } else if (isArmedRef.current && wake?.kind === 'DEACTIVATE') {
@@ -1081,6 +1585,7 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
     if (!supported || !enabled) return;
     setErrorMessage(null);
     isArmedRef.current = true;
+    standbyWakeUntilRef.current = 0;
     odontoBridgeRef.current?.onActivationChange?.(true, false);
     if (micRunningRef.current && recognitionRef.current) {
       setVoiceStatus('active');
@@ -1288,6 +1793,8 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
         processTypedCommand,
         registerOdontogramaBridge,
         registerCameraBridge,
+        registerNavigationBridge,
+        registerConsultationBridge,
       }}
     >
       {children}

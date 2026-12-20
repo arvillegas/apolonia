@@ -14,7 +14,6 @@ import {
   FileSignature,
   FileSpreadsheet,
   FileText,
-  HelpCircle,
   History,
   Lock,
   Mic,
@@ -28,8 +27,6 @@ import {
   Trash2,
   Upload,
   User,
-  Volume2,
-  VolumeX,
   X,
 } from 'lucide-react';
 import { api } from '../services/api';
@@ -79,6 +76,8 @@ interface Props {
   currentUser: UserProfile;
   lang: Lang;
   initialStep?: number;
+  externalStepCommand?: { step: number; nonce: number } | null;
+  onStepChange?: (step: number) => void;
   onRefresh: () => Promise<void>;
   onToast: (msg: string, isError?: boolean) => void;
   onFinishToSummary: () => void;
@@ -151,6 +150,8 @@ export function ConsultationFlow({
   currentUser,
   lang,
   initialStep,
+  externalStepCommand,
+  onStepChange,
   onRefresh,
   onToast,
   onFinishToSummary,
@@ -221,6 +222,16 @@ export function ConsultationFlow({
   useEffect(() => {
     setStep(resolvedInitialStep);
   }, [resolvedInitialStep]);
+
+  useEffect(() => {
+    if (externalStepCommand && externalStepCommand.step >= 1 && externalStepCommand.step <= 8) {
+      setStep(externalStepCommand.step);
+    }
+  }, [externalStepCommand?.nonce]);
+
+  useEffect(() => {
+    onStepChange?.(step);
+  }, [step, onStepChange]);
 
   useEffect(() => {
     setSessionConsultaId(null);
@@ -1249,24 +1260,19 @@ export function ConsultationFlow({
           </div>
 
           <div className="w-full p-4 sm:p-5 rounded-2xl bg-obsidian/85 border border-white/10 space-y-5">
-            {/* USB Intraoral Camera & Apolonia Voice Control Bar */}
+            {/* USB Intraoral Camera Bar + Reflected Global Apolonia Status */}
             <div
-              className={`p-3.5 rounded-2xl border transition-all space-y-2 ${
+              className={`p-3 rounded-2xl border transition-all ${
                 cameraVoice.isListening
                   ? 'bg-emerald-500/10 border-emerald-400/45'
                   : 'bg-card/85 border-cyanBrand/30'
               }`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2.5">
-                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <div className="flex flex-wrap items-center gap-2.5 min-w-0">
                   <button
                     type="button"
-                    onClick={() => {
-                      setCameraModalOpen(true);
-                      if (cameraVoice.supported && !cameraVoice.isListening) {
-                        cameraVoice.activateAgent();
-                      }
-                    }}
+                    onClick={() => setCameraModalOpen(true)}
                     className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-cyanBrand hover:bg-sky-300 text-obsidian text-xs font-extrabold shadow-cyan-glow cursor-pointer transition-all shrink-0"
                   >
                     <Camera className="w-4 h-4" />
@@ -1276,62 +1282,40 @@ export function ConsultationFlow({
                   {cameraVoice.supported && (
                     <button
                       type="button"
-                      onClick={cameraVoice.toggleListening}
-                      className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border cursor-pointer transition-all shrink-0 ${
+                      onClick={() => cameraVoice.openDock('live')}
+                      title={
+                        isEs
+                          ? 'Abrir panel y configuración general de Apolonia'
+                          : 'Open global Apolonia voice panel & settings'
+                      }
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border cursor-pointer transition-all shrink-0 ${
                         cameraVoice.isListening
                           ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
-                          : 'bg-white/5 hover:bg-white/10 border-white/15 text-slate-200'
+                          : cameraVoice.isStandby
+                            ? 'bg-cyanBrand/15 border-cyanBrand/45 text-cyanBrand'
+                            : 'bg-obsidian/80 border-white/15 text-slate-300 hover:border-cyanBrand/50 hover:text-cyanBrand'
                       }`}
                     >
-                      {cameraVoice.isListening ? (
-                        <Mic className="w-3.5 h-3.5 animate-pulse" />
+                      {cameraVoice.isListening || cameraVoice.isStandby ? (
+                        <Mic className="w-3.5 h-3.5 shrink-0" />
                       ) : (
-                        <MicOff className="w-3.5 h-3.5" />
+                        <MicOff className="w-3.5 h-3.5 shrink-0" />
                       )}
                       <span>
                         {cameraVoice.isListening
                           ? isEs
-                            ? 'Voz Apolonia Activa'
-                            : 'Apolonia Voice Active'
-                          : isEs
-                            ? 'Activar Voz Cámara'
-                            : 'Enable Camera Voice'}
+                            ? 'Apolonia Activa'
+                            : 'Apolonia Active'
+                          : cameraVoice.isStandby
+                            ? isEs
+                              ? 'Apolonia en Espera'
+                              : 'Apolonia Standby'
+                            : isEs
+                              ? 'Apolonia Apagada'
+                              : 'Apolonia Off'}
                       </span>
                     </button>
                   )}
-
-                  {cameraVoice.supported && (
-                    <button
-                      type="button"
-                      onClick={() => cameraVoice.setVoiceFeedback(!cameraVoice.voiceFeedback)}
-                      title={
-                        isEs
-                          ? 'Activar o silenciar confirmación hablada'
-                          : 'Toggle spoken confirmation'
-                      }
-                      className={`inline-flex items-center gap-1 px-2.5 py-2 rounded-xl text-xs font-bold border cursor-pointer transition-all ${
-                        cameraVoice.voiceFeedback
-                          ? 'bg-cyanBrand/15 border-cyanBrand/45 text-cyanBrand'
-                          : 'bg-white/5 border-white/10 text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      {cameraVoice.voiceFeedback ? (
-                        <Volume2 className="w-3.5 h-3.5" />
-                      ) : (
-                        <VolumeX className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => cameraVoice.openDock('guide')}
-                    title={isEs ? 'Abrir Guía de Comandos de Voz' : 'Open Voice Command Guide'}
-                    className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl text-xs font-bold border bg-white/5 hover:bg-cyanBrand/15 border-white/15 hover:border-cyanBrand/50 text-cyanBrand cursor-pointer transition-all"
-                  >
-                    <HelpCircle className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">{isEs ? 'Guía' : 'Guide'}</span>
-                  </button>
                 </div>
 
                 <div className="flex items-center gap-1.5 text-[11px] text-slate-300 min-w-0">
@@ -1351,8 +1335,8 @@ export function ConsultationFlow({
                   ) : (
                     <span className="text-slate-300">
                       {isEs
-                        ? 'Comandos: “Apolonia activa cámara” · “Apolonia toma foto” · “Apolonia guarda foto” · “Apolonia desactiva cámara”'
-                        : 'Commands: “Apolonia open camera” · “Apolonia take photo” · “Apolonia save photo” · “Apolonia close camera”'}
+                        ? 'Comandos: “Apolonia activa cámara” · “toma foto” · “guarda foto” · “desactiva cámara”'
+                        : 'Commands: “Apolonia open camera” · “take photo” · “save photo” · “close camera”'}
                     </span>
                   )}
                 </div>

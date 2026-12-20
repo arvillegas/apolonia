@@ -16,7 +16,6 @@ import {
 import { api } from '../services/api';
 import { useApoloniaVoice } from '../context/ApoloniaVoiceContext';
 import {
-  detectWakeWordCommand,
   isAdultFdi,
   isChildFdi,
   parseOdontogramaVoiceTranscript,
@@ -889,25 +888,6 @@ export function OdontogramaEditor({
     [readOnly, isEs, onToast, pushUndoSnapshot, pushVoiceLog, flashVoiceTooth, handleUndo]
   );
 
-  const handleManualVoiceCommand = useCallback(
-    (rawText: string) => {
-      const wake = detectWakeWordCommand(rawText);
-      if (wake?.kind === 'ACTIVATE') {
-        voiceAgentRef.current?.activateAgent();
-        if (wake.remainder) {
-          handleVoiceTranscript(wake.remainder);
-        }
-        return;
-      }
-      if (wake?.kind === 'DEACTIVATE') {
-        voiceAgentRef.current?.deactivateToStandby();
-        return;
-      }
-      handleVoiceTranscript(rawText);
-    },
-    [handleVoiceTranscript]
-  );
-
   const handleVoiceActivationChange = useCallback(
     (active: boolean) => {
       pushVoiceLog(
@@ -1353,35 +1333,20 @@ export function OdontogramaEditor({
             </div>
           </div>
 
-          {/* Hands-Free Voice Agent Bar (only when editable) */}
+          {/* Compact Reflected Global Voice Status + Odontogram Undo */}
           {!readOnly && (
             <OdontogramaVoiceBar
               lang={lang}
               supported={voiceAgent.supported}
-              status={voiceAgent.legacyStatus}
               isListening={voiceAgent.isListening}
               isStandby={voiceAgent.isStandby}
-              isMicOpen={voiceAgent.isMicOpen}
-              permissionState={voiceAgent.permissionState}
               interimTranscript={voiceAgent.interimTranscript}
               interimHasApolonia={voiceAgent.interimHasApolonia}
               pendingDraft={voiceAgent.pendingDraft}
-              lastFinalTranscript={voiceAgent.lastFinalTranscript}
-              micLevel={voiceAgent.micLevel}
-              activeMicLabel={voiceAgent.activeMicLabel}
               errorMessage={voiceAgent.errorMessage}
-              autoStart={voiceAgent.autoStart}
-              voiceFeedback={voiceAgent.voiceFeedback}
-              availableVoices={voiceAgent.availableVoices}
-              selectedVoiceName={voiceAgent.selectedVoiceName}
               undoCount={undoStack.length}
               recentLogs={voiceLogs}
-              onToggleListening={voiceAgent.toggleListening}
-              onTurnOffMic={voiceAgent.turnOffMic}
-              onToggleAutoStart={voiceAgent.setAutoStart}
-              onToggleVoiceFeedback={voiceAgent.setVoiceFeedback}
-              onSelectVoice={voiceAgent.setSelectedVoiceName}
-              onTestVoice={voiceAgent.testVoice}
+              onOpenVoicePanel={voiceAgent.openDock}
               onUndo={() => {
                 const ok = handleUndo();
                 if (ok) {
@@ -1389,7 +1354,6 @@ export function OdontogramaEditor({
                 }
               }}
               onCancelPendingDraft={voiceAgent.cancelPendingDraft}
-              onManualCommand={handleManualVoiceCommand}
             />
           )}
 

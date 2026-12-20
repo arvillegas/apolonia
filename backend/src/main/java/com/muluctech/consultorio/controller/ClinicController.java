@@ -3,7 +3,6 @@ package com.muluctech.consultorio.controller;
 import com.muluctech.consultorio.dto.ClinicDtos.*;
 import com.muluctech.consultorio.service.ClinicService;
 import jakarta.validation.Valid;
-import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -12,8 +11,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -257,8 +254,8 @@ public class ClinicController {
     @GetMapping("/archivos/{archivoId}/descargar")
     public ResponseEntity<Resource> descargarArchivo(@PathVariable UUID archivoId) {
         ArchivoClinicoDto archivo = service.obtenerArchivoParaDescarga(archivoId);
-        Path path = Path.of(archivo.rutaAlmacenamiento());
-        if (!Files.exists(path)) {
+        Resource resource = service.cargarRecursoArchivo(archivo).orElse(null);
+        if (resource == null) {
             return ResponseEntity.notFound().build();
         }
         MediaType mediaType;
@@ -271,6 +268,6 @@ public class ClinicController {
                 .contentType(mediaType)
                 .header(HttpHeaders.CONTENT_DISPOSITION,
                         "inline; filename=\"" + archivo.nombreArchivoOriginal() + "\"")
-                .body(new FileSystemResource(path));
+                .body(resource);
     }
 }

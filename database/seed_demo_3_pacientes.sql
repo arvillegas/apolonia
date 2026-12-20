@@ -12,6 +12,22 @@ SET client_encoding = 'UTF8';
 
 BEGIN;
 
+-- Garantizar que existan los 3 perfiles demo mostrados en la pantalla de Login
+-- (Dra. Laura Mendoza, Dr. Carlos Herrera, Sofía Vargas) con contraseña inicial Muluc2026!
+INSERT INTO personal (id, nombre, apellidos, rol, especialidad, cedula_profesional, telefono, email)
+VALUES
+    ('10000000-0000-0000-0000-000000000001', 'Laura', 'Mendoza Ríos', 'odontologo', 'Odontología General', 'CED-OD-884210', '+52 55 4100 1001', 'dra.mendoza@consultorio.local'),
+    ('10000000-0000-0000-0000-000000000002', 'Carlos', 'Herrera Salas', 'especialista', 'Endodoncia', 'CED-EN-992145', '+52 55 4100 1002', 'dr.herrera@consultorio.local'),
+    ('10000000-0000-0000-0000-000000000003', 'Sofía', 'Vargas Luna', 'recepcionista', NULL, NULL, '+52 55 4100 1003', 'recepcion@consultorio.local')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO usuarios_sistema (personal_id, username, password_hash, activo, debe_cambiar_password)
+VALUES
+    ('10000000-0000-0000-0000-000000000001', 'dra.mendoza', crypt('Muluc2026!', gen_salt('bf', 10)), TRUE, FALSE),
+    ('10000000-0000-0000-0000-000000000002', 'dr.herrera',  crypt('Muluc2026!', gen_salt('bf', 10)), TRUE, FALSE),
+    ('10000000-0000-0000-0000-000000000003', 'recepcion',   crypt('Muluc2026!', gen_salt('bf', 10)), TRUE, FALSE)
+ON CONFLICT (username) DO NOTHING;
+
 DO $$
 DECLARE
     v_doc1          UUID;

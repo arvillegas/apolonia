@@ -6,20 +6,19 @@ import com.muluctech.consultorio.integrations.GoogleCalendarService;
 import com.muluctech.consultorio.integrations.WhatsappDtos.WhatsappSendResultDto;
 import com.muluctech.consultorio.integrations.WhatsappService;
 import com.muluctech.consultorio.repository.ClinicRepository;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.math.BigDecimal;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -28,16 +27,16 @@ public class ClinicService {
     private final ClinicRepository repo;
     private final GoogleCalendarService googleCalendarService;
     private final WhatsappService whatsappService;
-    private final Path uploadsRoot;
+    private final FileStorageService fileStorageService;
 
     public ClinicService(ClinicRepository repo,
                          GoogleCalendarService googleCalendarService,
                          WhatsappService whatsappService,
-                         @Value("${app.storage.uploads-dir:./uploads}") String uploadsDir) {
+                         FileStorageService fileStorageService) {
         this.repo = repo;
         this.googleCalendarService = googleCalendarService;
         this.whatsappService = whatsappService;
-        this.uploadsRoot = Path.of(uploadsDir).toAbsolutePath().normalize();
+        this.fileStorageService = fileStorageService;
     }
 
     public DashboardKpisDto obtenerKpis() {
@@ -308,14 +307,16 @@ public class ClinicService {
         try {
             byte[] bytes = file.getBytes();
             String sha256 = sha256Hex(bytes);
-            Path patientDir = uploadsRoot.resolve(paciente.numeroExpediente());
-            Files.createDirectories(patientDir);
-            Path target = patientDir.resolve(storedName);
-            Files.write(target, bytes);
-
             String mimeType = (file.getContentType() != null && !file.getContentType().isBlank())
                     ? file.getContentType()
                     : "application/octet-stream";
+
+            String storedLocation = fileStorageService.store(
+                    paciente.numeroExpediente(),
+                    storedName,
+                    bytes,
+                    mimeType
+            );
 
             return repo.insertarArchivoClinico(
                     pacienteId,
@@ -326,20 +327,24 @@ public class ClinicService {
                     descripcion,
                     piezasDentales,
                     originalName,
-                    target.toString(),
+                    storedLocation,
                     mimeType,
                     bytes.length,
                     sha256,
                     subidoPor
             );
         } catch (IOException e) {
-            throw new IllegalStateException("No se pudo guardar el archivo en disco: " + e.getMessage(), e);
+            throw new IllegalStateException("No se pudo leer el archivo subido: " + e.getMessage(), e);
         }
     }
 
     public ArchivoClinicoDto obtenerArchivoParaDescarga(UUID archivoId) {
         return repo.obtenerArchivoPorId(archivoId)
                 .orElseThrow(() -> new NoSuchElementException("Archivo clínico no encontrado"));
+    }
+
+    public Optional<Resource> cargarRecursoArchivo(ArchivoClinicoDto archivo) {
+        return fileStorageService.load(archivo.rutaAlmacenamiento());
     }
 
     @Transactional

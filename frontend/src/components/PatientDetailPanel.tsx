@@ -1,15 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ClipboardCheck,
   Download,
   FileSignature,
+  HelpCircle,
   Maximize2,
+  Mic,
+  MicOff,
   Siren,
   Stethoscope,
   X,
 } from 'lucide-react';
 import { api } from '../services/api';
+import { useApoloniaVoice } from '../context/ApoloniaVoiceContext';
 import type { Lang } from '../i18n/translations';
 import type {
   CatalogoAntecedentePatologico,
@@ -51,6 +55,7 @@ interface Props {
   configClinica?: ConfiguracionClinica | null;
   currentUser: UserProfile;
   lang: Lang;
+  voiceOpenConsultaReq?: { patientId: string; step?: number; nonce: number } | null;
   onRefresh: () => Promise<void>;
   onGoToPagos?: () => void;
   onToast: (msg: string, isError?: boolean) => void;
@@ -73,6 +78,7 @@ export function PatientDetailPanel({
   configClinica,
   currentUser,
   lang,
+  voiceOpenConsultaReq,
   onRefresh,
   onGoToPagos,
   onToast,
@@ -84,13 +90,54 @@ export function PatientDetailPanel({
   // Default to "preregistro" (Section 1: Datos del Paciente)
   const [mode, setMode] = useState<PatientMode>('preregistro');
   const [consultStartStep, setConsultStartStep] = useState<number>(defaultConsultStartStep);
+  const [voiceStepCmd, setVoiceStepCmd] = useState<{ step: number; nonce: number } | null>(null);
   const [consentModalOpen, setConsentModalOpen] = useState(false);
+
+  const modeRef = useRef<PatientMode>(mode);
+  const currentStepRef = useRef<number>(defaultConsultStartStep);
+  const defaultStartStepRef = useRef<number>(defaultConsultStartStep);
+
+  useEffect(() => {
+    modeRef.current = mode;
+  }, [mode]);
+
+  useEffect(() => {
+    defaultStartStepRef.current = defaultConsultStartStep;
+  }, [defaultConsultStartStep]);
+
+  const {
+    voiceStatus,
+    pendingDraft,
+    activateAgent,
+    openDock,
+    registerConsultationBridge,
+  } = useApoloniaVoice();
+
+  function handleConsultVoiceTrigger() {
+    if (voiceStatus === 'off') {
+      activateAgent();
+      openDock('live');
+    } else {
+      openDock('live');
+    }
+  }
 
   // Reset to Datos del Paciente whenever a different patient is selected
   useEffect(() => {
     setMode('preregistro');
     setConsultStartStep(consultas.length === 0 ? 2 : 1);
+    currentStepRef.current = consultas.length === 0 ? 2 : 1;
   }, [paciente.id]);
+
+  // Honor pending voice request to open Consultation (e.g. "Apolonia abrir consulta Camila")
+  useEffect(() => {
+    if (!voiceOpenConsultaReq || voiceOpenConsultaReq.patientId !== paciente.id) return;
+    const target = voiceOpenConsultaReq.step ?? defaultStartStepRef.current;
+    setConsultStartStep(target);
+    currentStepRef.current = target;
+    setVoiceStepCmd({ step: target, nonce: voiceOpenConsultaReq.nonce });
+    setMode('consulta');
+  }, [voiceOpenConsultaReq?.nonce, paciente.id]);
 
   // Lock background page scroll while Fullscreen Consultation Mode is open
   useEffect(() => {
@@ -102,10 +149,36 @@ export function PatientDetailPanel({
     };
   }, [mode]);
 
-  function openConsultation(stepNum?: number) {
-    setConsultStartStep(stepNum ?? (consultas.length === 0 ? 2 : 1));
+  const openConsultation = useCallback((stepNum?: number) => {
+    const target = stepNum ?? defaultStartStepRef.current;
+    setConsultStartStep(target);
+    currentStepRef.current = target;
+    setVoiceStepCmd({ step: target, nonce: Date.now() });
     setMode('consulta');
-  }
+  }, []);
+
+  const handleStepChange = useCallback((nextStep: number) => {
+    currentStepRef.current = nextStep;
+  }, []);
+
+  // Register global Apolonia Consultation bridge (open/close consultation + switch steps 1..8)
+  useEffect(() => {
+    return registerConsultationBridge({
+      isConsultaOpen: () => modeRef.current === 'consulta',
+      getCurrentStep: () => currentStepRef.current,
+      openExpedienteView: () => setMode('preregistro'),
+      openConsultaView: (stepNum?: number) => openConsultation(stepNum),
+      goToStep: (stepNum: number) => {
+        const clamped = Math.max(1, Math.min(8, stepNum));
+        currentStepRef.current = clamped;
+        setConsultStartStep(clamped);
+        setVoiceStepCmd({ step: clamped, nonce: Date.now() });
+        if (modeRef.current !== 'consulta') {
+          setMode('consulta');
+        }
+      },
+    });
+  }, [registerConsultationBridge, openConsultation, mode]);
 
   const riskBadges = [
     historialClinico?.enAtencionCancer && (isEs ? 'Atención por Cáncer' : 'Cancer Care'),
@@ -408,14 +481,74 @@ export function PatientDetailPanel({
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setMode('preregistro')}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/30 border border-rose-400/40 text-rose-200 text-xs font-bold transition-all cursor-pointer shrink-0"
-              >
-                <X className="w-4 h-4" />
-                <span>{isEs ? 'Salir de Consulta' : 'Exit Consultation'}</span>
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                {/* Global Apolonia Voice Agent & Guide inside Fullscreen Consultation */}
+                <div className="flex items-center rounded-xl bg-obsidian/90 border border-white/15 p-0.5">
+                  <button
+                    type="button"
+                    onClick={handleConsultVoiceTrigger}
+                    title={
+                      isEs
+                        ? 'Agente de Voz Apolonia (Alt+V · o di "Apolonia activar")'
+                        : 'Apolonia Voice Agent (Alt+V · or say "Apolonia activate")'
+                    }
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[10px] text-xs font-bold transition-all cursor-pointer ${
+                      voiceStatus === 'active'
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : voiceStatus === 'standby'
+                          ? 'bg-cyanBrand/15 text-cyanBrand'
+                          : 'text-slate-200 hover:text-cyanBrand hover:bg-white/5'
+                    }`}
+                  >
+                    {voiceStatus === 'active' && (
+                      <span className="relative flex h-2 w-2 shrink-0">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-300 opacity-80" />
+                        <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-300" />
+                      </span>
+                    )}
+                    {voiceStatus === 'off' ? (
+                      <MicOff className="w-3.5 h-3.5 text-cyanBrand shrink-0" />
+                    ) : (
+                      <Mic className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span className="hidden sm:inline">
+                      {pendingDraft
+                        ? isEs
+                          ? 'Esperando...'
+                          : 'Waiting...'
+                        : voiceStatus === 'active'
+                          ? isEs
+                            ? 'Apolonia Activa'
+                            : 'Voice Active'
+                          : voiceStatus === 'standby'
+                            ? isEs
+                              ? 'Apolonia Espera'
+                              : 'Voice Standby'
+                            : isEs
+                              ? 'Apolonia Voz'
+                              : 'Apolonia Voice'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openDock('guide')}
+                    title={isEs ? 'Guía y configuración de comandos de voz' : 'Voice command guide & settings'}
+                    aria-label={isEs ? 'Guía de comandos de voz' : 'Voice command guide'}
+                    className="p-1.5 rounded-[10px] text-cyanBrand hover:bg-cyanBrand/15 transition-all cursor-pointer"
+                  >
+                    <HelpCircle className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setMode('preregistro')}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/30 border border-rose-400/40 text-rose-200 text-xs font-bold transition-all cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                  <span>{isEs ? 'Salir de Consulta' : 'Exit Consultation'}</span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -439,6 +572,8 @@ export function PatientDetailPanel({
                   currentUser={currentUser}
                   lang={lang}
                   initialStep={consultStartStep}
+                  externalStepCommand={voiceStepCmd}
+                  onStepChange={handleStepChange}
                   onRefresh={onRefresh}
                   onToast={onToast}
                   onFinishToSummary={() => setMode('preregistro')}

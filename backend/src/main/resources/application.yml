@@ -31,6 +31,11 @@ app:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000}
   storage:
     uploads-dir: ${UPLOADS_DIR:./uploads}
+    r2:
+      endpoint: ${R2_ENDPOINT:}
+      bucket: ${R2_BUCKET:}
+      access-key: ${R2_ACCESS_KEY:}
+      secret-key: ${R2_SECRET_KEY:}
   security:
     jwt-secret: ${JWT_SECRET:MulucClinicEHRSuperSecretKeyForHS256LocalDevChangeInProduction2026!}
     access-token-minutes: ${JWT_ACCESS_MINUTES:480}

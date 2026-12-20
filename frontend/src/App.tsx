@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -36,7 +36,7 @@ import type {
 import { AppHeader, type ActiveSection } from './components/AppHeader';
 import { ApoloniaVoiceDock } from './components/ApoloniaVoiceDock';
 import { CatalogosSection } from './components/CatalogosSection';
-import { ApoloniaVoiceProvider } from './context/ApoloniaVoiceContext';
+import { ApoloniaVoiceProvider, useApoloniaVoice } from './context/ApoloniaVoiceContext';
 import { GoogleCalendarSection } from './components/GoogleCalendarSection';
 import { HomeDashboardSection } from './components/HomeDashboardSection';
 import { LoginPage } from './components/LoginPage';
@@ -53,6 +53,46 @@ import { WhatsappSection } from './components/WhatsappSection';
 type ThemeMode = 'dark' | 'light';
 
 const THEME_STORAGE_KEY = 'muluc_ehr_theme';
+
+function ApoloniaNavigationBridge({
+  allPatientsRef,
+  visiblePatientsRef,
+  selectedIdRef,
+  onSearchPatient,
+  onOpenExpedienteSection,
+  onSelectPatient,
+}: {
+  allPatientsRef: React.MutableRefObject<PacienteResumen[]>;
+  visiblePatientsRef: React.MutableRefObject<PacienteResumen[]>;
+  selectedIdRef: React.MutableRefObject<string | null>;
+  onSearchPatient: (query: string) => void;
+  onOpenExpedienteSection: () => void;
+  onSelectPatient: (patientId: string, openConsultaAfter?: boolean, targetStep?: number) => void;
+}) {
+  const { registerNavigationBridge } = useApoloniaVoice();
+
+  useEffect(() => {
+    return registerNavigationBridge({
+      getAllPatients: () =>
+        allPatientsRef.current.length > 0 ? allPatientsRef.current : visiblePatientsRef.current,
+      getVisiblePatients: () => visiblePatientsRef.current,
+      getSelectedPatientId: () => selectedIdRef.current,
+      onSearchPatient,
+      onOpenExpedienteSection,
+      onSelectPatient,
+    });
+  }, [
+    registerNavigationBridge,
+    allPatientsRef,
+    visiblePatientsRef,
+    selectedIdRef,
+    onSearchPatient,
+    onOpenExpedienteSection,
+    onSelectPatient,
+  ]);
+
+  return null;
+}
 
 export default function App() {
   const [lang, setLang] = useState<Lang>('es');
@@ -107,6 +147,26 @@ export default function App() {
   const [modalOpen, setModalOpen] = useState(false);
   const [securityModalOpen, setSecurityModalOpen] = useState(false);
   const [toast, setToast] = useState<{ msg: string; isError?: boolean } | null>(null);
+  const [voiceOpenConsultaReq, setVoiceOpenConsultaReq] = useState<{
+    patientId: string;
+    step?: number;
+    nonce: number;
+  } | null>(null);
+
+  const allPatientsRef = useRef<PacienteResumen[]>([]);
+  const visiblePatientsRef = useRef<PacienteResumen[]>([]);
+  const selectedIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    visiblePatientsRef.current = patients;
+    if (!search.trim()) {
+      allPatientsRef.current = patients;
+    }
+  }, [patients, search]);
+
+  useEffect(() => {
+    selectedIdRef.current = selectedId;
+  }, [selectedId]);
 
   const showToast = useCallback((msg: string, isError = false) => {
     setToast({ msg, isError });
@@ -278,11 +338,36 @@ export default function App() {
     }
   }
 
-  function handleSelectPatient(patientId: string) {
+  const handleSelectPatient = useCallback((patientId: string) => {
     setSelectedId(patientId);
     setSearch('');
     setActiveSection('expedientes');
-  }
+  }, []);
+
+  const handleVoiceSearchPatient = useCallback((query: string) => {
+    setActiveSection('expedientes');
+    setSearch(query);
+    window.setTimeout(() => {
+      const input = document.getElementById('expedientesPatientSearchInput') as HTMLInputElement | null;
+      input?.focus();
+    }, 80);
+  }, []);
+
+  const handleVoiceOpenExpedienteSection = useCallback(() => {
+    setActiveSection('expedientes');
+  }, []);
+
+  const handleVoiceSelectPatient = useCallback(
+    (patientId: string, openConsultaAfter = false, targetStep?: number) => {
+      setSelectedId(patientId);
+      setSearch('');
+      setActiveSection('expedientes');
+      if (openConsultaAfter) {
+        setVoiceOpenConsultaReq({ patientId, step: targetStep, nonce: Date.now() });
+      }
+    },
+    []
+  );
 
   function handleLoginSuccess(session: AuthSession) {
     setCurrentUser(session.user);
@@ -373,7 +458,15 @@ export default function App() {
 
   return (
     <ApoloniaVoiceProvider lang={lang} enabled={Boolean(currentUser) && !isPublicRoute}>
-    <div className="min-h-screen flex flex-col bg-obsidian text-white">
+    <ApoloniaNavigationBridge
+      allPatientsRef={allPatientsRef}
+      visiblePatientsRef={visiblePatientsRef}
+      selectedIdRef={selectedIdRef}
+      onSearchPatient={handleVoiceSearchPatient}
+      onOpenExpedienteSection={handleVoiceOpenExpedienteSection}
+      onSelectPatient={handleVoiceSelectPatient}
+    />
+    <div className="min-h-screen flex flex-col bg-obsidian text-white overflow-x-clip">
       {/* WCAG Skip Link */}
       <a
         href="#main-content"
@@ -511,6 +604,7 @@ export default function App() {
                     configClinica={configClinica}
                     currentUser={currentUser}
                     lang={lang}
+                    voiceOpenConsultaReq={voiceOpenConsultaReq}
                     onRefresh={handleRefreshAll}
                     onGoToPagos={() => setActiveSection('pagos')}
                     onToast={showToast}
@@ -562,7 +656,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className={`no-print fixed bottom-5 right-5 left-5 sm:left-auto sm:max-w-sm z-[70] p-4 rounded-2xl bg-card border shadow-2xl text-white text-xs sm:text-sm flex items-start gap-3 ${
+          className={`no-print fixed bottom-24 sm:bottom-5 left-3 right-3 sm:left-5 sm:right-auto sm:max-w-sm z-[70] p-4 rounded-2xl bg-card border shadow-2xl text-white text-xs sm:text-sm flex items-start gap-3 ${
             toast.isError ? 'border-rose-400/60' : 'border-cyanBrand/50'
           }`}
         >

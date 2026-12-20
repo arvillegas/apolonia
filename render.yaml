@@ -29,6 +29,14 @@ services:
         value: https://apolonia.muluctech.com
       - key: UPLOADS_DIR
         value: /app/uploads
+      - key: R2_ENDPOINT
+        sync: false # https://<ACCOUNT_ID>.r2.cloudflarestorage.com
+      - key: R2_BUCKET
+        sync: false # ej. apolonia-archivos
+      - key: R2_ACCESS_KEY
+        sync: false # R2 Access Key ID (NO guardar en Git)
+      - key: R2_SECRET_KEY
+        sync: false # R2 Secret Access Key (NO guardar en Git)
       - key: GCAL_REDIRECT_URI
         value: https://apolonia-dental-api.onrender.com/api/integraciones/google-calendar/callback
       - key: GCAL_FRONTEND_REDIRECT

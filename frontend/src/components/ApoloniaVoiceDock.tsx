@@ -30,8 +30,13 @@ interface GuideItem {
 const GENERAL_GUIDE: GuideItem[] = [
   {
     cmd: 'Apolonia activar',
-    descEs: 'Despierta el agente desde modo En Espera para recibir órdenes',
-    descEn: 'Wakes the voice agent from Standby to listen for commands',
+    descEs: 'Despierta el agente desde modo En Espera para recibir órdenes (puedes pausar tras decir "Apolonia")',
+    descEn: 'Wakes the voice agent from Standby to listen for commands (pausing after "Apolonia" works too)',
+  },
+  {
+    cmd: 'Apolonia → [pausa hasta 6 s] → [comando]',
+    descEs: 'Al decir "Apolonia" y pausar, el agente espera 6 segundos tu orden sin repetir "Apolonia"',
+    descEn: 'Saying "Apolonia" and pausing opens a 6-second window for your next command',
   },
   {
     cmd: 'Apolonia desactivar',
@@ -45,8 +50,76 @@ const GENERAL_GUIDE: GuideItem[] = [
   },
   {
     cmd: 'Cancelar / Olvídalo',
-    descEs: 'Aborta un dictado en curso si estabas en pausa entre pasos',
-    descEn: 'Cancels an in-progress staged dictation during a pause',
+    descEs: 'Aborta un dictado o espera en curso sin ejecutar nada',
+    descEn: 'Cancels an in-progress waiting prompt without executing anything',
+  },
+];
+
+const PATIENT_CONSULTA_GUIDE: GuideItem[] = [
+  {
+    cmd: 'Apolonia buscar paciente [nombre]',
+    descEs: 'Filtra la lista de pacientes (si solo dices "Apolonia buscar paciente", espera 6 s el nombre)',
+    descEn: 'Searches patients (if you pause after "buscar paciente", waits 6s for the name)',
+  },
+  {
+    cmd: 'Apolonia seleccionar paciente [nombre]',
+    descEs: 'Selecciona al paciente y abre su expediente clínico (también acepta "seleccionar primero")',
+    descEn: 'Selects the patient and opens their clinical record (also accepts "select first")',
+  },
+  {
+    cmd: 'Apolonia abrir expediente [nombre opcional]',
+    descEs: 'Abre la sección Expedientes o directo el expediente del paciente indicado',
+    descEn: 'Opens Patients/Records or directly opens the named patient chart',
+  },
+  {
+    cmd: 'Apolonia abrir consulta [nombre opcional]',
+    descEs: 'Abre la Consulta del paciente activo (o del paciente que menciones)',
+    descEn: 'Opens Consultation for the active patient (or the named patient)',
+  },
+  {
+    cmd: 'Apolonia paso 1 / historial de consultas',
+    descEs: 'Abre Paso 1 · Historial de Consultas',
+    descEn: 'Opens Step 1 · Visit History',
+  },
+  {
+    cmd: 'Apolonia paso 2 / fotos clínicas',
+    descEs: 'Abre Paso 2 · Fotos Clínicas y Cámara Intraoral',
+    descEn: 'Opens Step 2 · Clinical Photos & Intraoral Camera',
+  },
+  {
+    cmd: 'Apolonia paso 3 / odontograma',
+    descEs: 'Abre Paso 3 · Odontograma FDI',
+    descEn: 'Opens Step 3 · FDI Odontogram',
+  },
+  {
+    cmd: 'Apolonia paso 4 / tratamientos',
+    descEs: 'Abre Paso 4 · Plan de Tratamientos',
+    descEn: 'Opens Step 4 · Treatments & Plans',
+  },
+  {
+    cmd: 'Apolonia paso 5 / generar recetas',
+    descEs: 'Abre Paso 5 · Generar Recetas',
+    descEn: 'Opens Step 5 · Prescriptions',
+  },
+  {
+    cmd: 'Apolonia paso 6 / notas de consulta',
+    descEs: 'Abre Paso 6 · Notas de la Consulta',
+    descEn: 'Opens Step 6 · Clinical Notes',
+  },
+  {
+    cmd: 'Apolonia paso 7 / resumen paciente',
+    descEs: 'Abre Paso 7 · Resumen del Paciente',
+    descEn: 'Opens Step 7 · Patient Summary',
+  },
+  {
+    cmd: 'Apolonia paso 8 / finalizar consulta',
+    descEs: 'Abre Paso 8 · Finalizar Consulta',
+    descEn: 'Opens Step 8 · Finish Consultation',
+  },
+  {
+    cmd: 'Apolonia siguiente paso / paso anterior / cerrar consulta',
+    descEs: 'Avanza o retrocede entre pestañas de la consulta, o regresa a Datos del Paciente',
+    descEn: 'Moves to next/previous consultation step or returns to Patient Data',
   },
 ];
 
@@ -188,26 +261,46 @@ export function ApoloniaVoiceDock() {
         ? isEs
           ? 'Cámara Intraoral'
           : 'Intraoral Camera'
-        : isEs
-          ? 'Sistema General'
-          : 'General System';
+        : activeScope === 'consulta'
+          ? isEs
+            ? 'Consulta'
+            : 'Consultation'
+          : isEs
+            ? 'Sistema General'
+            : 'General System';
 
   const pendingLabel = pendingDraft
-    ? pendingDraft.stage === 'awaiting_tooth'
+    ? pendingDraft.stage === 'awaiting_command'
       ? isEs
-        ? 'Esperando número de pieza... (6s)'
-        : 'Waiting for tooth number... (6s)'
-      : pendingDraft.stage === 'awaiting_tool'
+        ? 'Apolonia te escucha · Esperando comando... (6s)'
+        : 'Apolonia listening · Waiting for command... (6s)'
+      : pendingDraft.stage === 'awaiting_patient_search'
         ? isEs
-          ? `Pieza ${pendingDraft.fdi ?? ''} · Esperando herramienta... (6s)`
-          : `Tooth ${pendingDraft.fdi ?? ''} · Waiting for tool... (6s)`
-        : pendingDraft.stage === 'awaiting_surface'
+          ? 'Esperando nombre del paciente a buscar... (6s)'
+          : 'Waiting for patient name to search... (6s)'
+        : pendingDraft.stage === 'awaiting_patient_select'
           ? isEs
-            ? `Pieza ${pendingDraft.fdi ?? ''} · ${pendingDraft.tool ? getVoiceToolLabel(pendingDraft.tool, true) : ''} · Esperando posición (3s = Oclusal)`
-            : `Tooth ${pendingDraft.fdi ?? ''} · ${pendingDraft.tool ? getVoiceToolLabel(pendingDraft.tool, false) : ''} · Waiting surface (3s = Occlusal)`
-          : isEs
-            ? `Pieza ${pendingDraft.fdi ?? ''} · Esperando texto de nota... (6s)`
-            : `Tooth ${pendingDraft.fdi ?? ''} · Waiting for note text... (6s)`
+            ? 'Esperando nombre del paciente a seleccionar... (6s)'
+            : 'Waiting for patient name to select... (6s)'
+          : pendingDraft.stage === 'awaiting_patient_consulta'
+            ? isEs
+              ? 'Esperando paciente para abrir consulta... (6s)'
+              : 'Waiting for patient to open consultation... (6s)'
+            : pendingDraft.stage === 'awaiting_tooth'
+              ? isEs
+                ? 'Esperando número de pieza... (6s)'
+                : 'Waiting for tooth number... (6s)'
+              : pendingDraft.stage === 'awaiting_tool'
+                ? isEs
+                  ? `Pieza ${pendingDraft.fdi ?? ''} · Esperando herramienta... (6s)`
+                  : `Tooth ${pendingDraft.fdi ?? ''} · Waiting for tool... (6s)`
+                : pendingDraft.stage === 'awaiting_surface'
+                  ? isEs
+                    ? `Pieza ${pendingDraft.fdi ?? ''} · ${pendingDraft.tool ? getVoiceToolLabel(pendingDraft.tool, true) : ''} · Esperando posición (3s = Oclusal)`
+                    : `Tooth ${pendingDraft.fdi ?? ''} · ${pendingDraft.tool ? getVoiceToolLabel(pendingDraft.tool, false) : ''} · Waiting surface (3s = Occlusal)`
+                  : isEs
+                    ? `Pieza ${pendingDraft.fdi ?? ''} · Esperando texto de nota... (6s)`
+                    : `Tooth ${pendingDraft.fdi ?? ''} · Waiting for note text... (6s)`
     : null;
 
   const quickShortcuts =
@@ -215,9 +308,9 @@ export function ApoloniaVoiceDock() {
       ? [
           'Apolonia pieza 34 caries mesial',
           'Apolonia pieza 36 endodoncia',
-          'Apolonia limpiar pieza 34',
+          'Apolonia tratamientos',
+          'Apolonia siguiente paso',
           'Apolonia deshacer',
-          'Apolonia ayuda',
         ]
       : activeScope === 'camara'
         ? [
@@ -225,15 +318,29 @@ export function ApoloniaVoiceDock() {
             'Apolonia toma foto',
             'Apolonia pieza 16',
             'Apolonia guarda foto',
-            'Apolonia desactiva cámara',
+            'Apolonia odontograma',
           ]
-        : ['Apolonia activar', 'Apolonia ayuda', 'Apolonia desactivar'];
+        : activeScope === 'consulta'
+          ? [
+              'Apolonia fotos clínicas',
+              'Apolonia odontograma',
+              'Apolonia tratamientos',
+              'Apolonia recetas',
+              'Apolonia notas de consulta',
+              'Apolonia siguiente paso',
+            ]
+          : [
+              'Apolonia buscar paciente Camila',
+              'Apolonia seleccionar paciente Camila',
+              'Apolonia abrir consulta',
+              'Apolonia ayuda',
+            ];
 
   return (
     <>
       {/* Live Floating Mini-Bar when Apolonia mic is open (standby or active) & drawer closed */}
       {voiceStatus !== 'off' && !panelOpen && (
-        <div className="no-print fixed bottom-4 right-4 z-40 max-w-sm w-[calc(100vw-2rem)]">
+        <div className="no-print fixed bottom-4 right-4 z-[55] max-w-sm w-[calc(100vw-2rem)]">
           <div className="bg-obsidian/95 backdrop-blur-md text-white rounded-2xl shadow-2xl border border-cyanBrand/55 p-3 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <button
@@ -331,7 +438,7 @@ export function ApoloniaVoiceDock() {
       {/* Full Expandable Apolonia Global Voice Drawer (Console + Command Help Guide) */}
       {panelOpen && (
         <div
-          className="no-print fixed inset-0 z-[60] flex justify-end bg-black/55 backdrop-blur-xs"
+          className="no-print fixed inset-0 z-[65] flex justify-end bg-black/55 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
           aria-label={isEs ? 'Agente de Voz Apolonia' : 'Apolonia Voice Agent'}
@@ -769,11 +876,31 @@ export function ApoloniaVoiceDock() {
                     </div>
                   </div>
 
-                  {/* Section 2: Odontograma FDI */}
+                  {/* Section 2: Patients, Expediente & 8 Consultation Steps */}
                   <div>
                     <div className="flex items-center justify-between mb-2">
                       <h3 className="text-xs font-extrabold uppercase tracking-wider text-cyanBrand">
-                        {isEs ? '2. Odontograma FDI (Paso 3)' : '2. FDI Odontogram (Step 3)'}
+                        {isEs ? '2. Pacientes, Expediente y Consulta' : '2. Patients, Chart & Consultation'}
+                      </h3>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-emerald-300">
+                        {isEs ? 'Siempre disponible' : 'Always available'}
+                      </span>
+                    </div>
+                    <div className="space-y-2">
+                      {PATIENT_CONSULTA_GUIDE.map((item) => (
+                        <div key={item.cmd} className="p-2.5 rounded-xl bg-card border border-white/10">
+                          <p className="text-xs font-bold text-cyanBrand">“{item.cmd}”</p>
+                          <p className="text-[11px] text-slate-400 mt-0.5">{isEs ? item.descEs : item.descEn}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Section 3: Odontograma FDI */}
+                  <div>
+                    <div className="flex items-center justify-between mb-2">
+                      <h3 className="text-xs font-extrabold uppercase tracking-wider text-cyanBrand">
+                        {isEs ? '3. Odontograma FDI (Paso 3)' : '3. FDI Odontogram (Step 3)'}
                       </h3>
                       {activeScope === 'odontograma' && (
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/45 text-emerald-300">
@@ -791,12 +918,12 @@ export function ApoloniaVoiceDock() {
                     </div>
                   </div>
 
-                  {/* Section 3: USB Intraoral Camera */}
+                  {/* Section 4: USB Intraoral Camera */}
                   <div>
                     <div className="flex items-center justify-between mb-2">
                       <h3 className="text-xs font-extrabold uppercase tracking-wider text-cyanBrand flex items-center gap-1.5">
                         <Camera className="w-3.5 h-3.5" />
-                        <span>{isEs ? '3. Cámara Intraoral USB (Paso 2)' : '3. USB Intraoral Camera (Step 2)'}</span>
+                        <span>{isEs ? '4. Cámara Intraoral USB (Paso 2)' : '4. USB Intraoral Camera (Step 2)'}</span>
                       </h3>
                       {activeScope === 'camara' && (
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/45 text-emerald-300">
