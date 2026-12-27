@@ -7,7 +7,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
-  CreditCard,
   ExternalLink,
   FileText,
   MessageCircle,
@@ -33,10 +32,8 @@ interface Props {
   onOpenNewPatient: () => void;
   onRefresh: () => Promise<void>;
   onToast: (msg: string, isError?: boolean) => void;
+  voiceSelectNonce?: number;
 }
-
-const currency = (n: number) =>
-  new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 }).format(n || 0);
 
 function toLocalDateKey(date: Date): string {
   const y = date.getFullYear();
@@ -96,6 +93,7 @@ export function HomeDashboardSection({
   onOpenNewPatient,
   onRefresh,
   onToast,
+  voiceSelectNonce = 0,
 }: Props) {
   const isEs = lang === 'es';
   const t = translations[lang];
@@ -330,8 +328,8 @@ export function HomeDashboardSection({
 
   return (
     <div className="space-y-5">
-      {/* 1. Clinic KPI Summary Banner (moved from Expedientes to Home) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* 1. Clinic KPI Summary Banner (3 Clinical KPIs; Financial balance moved to Pagos for Admin only) */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="p-5 rounded-2xl bg-card border border-white/10 flex items-center justify-between">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">{t.kpiPatients}</p>
@@ -367,18 +365,6 @@ export function HomeDashboardSection({
             <FileText className="w-6 h-6" />
           </div>
         </div>
-
-        <div className="p-5 rounded-2xl bg-card border border-white/10 flex items-center justify-between">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">{t.kpiBalance}</p>
-            <p className="font-display font-extrabold text-2xl text-amber-300 mt-1">
-              {kpis ? currency(kpis.saldoPendienteTotal) : '—'}
-            </p>
-          </div>
-          <div className="w-12 h-12 rounded-2xl bg-indigoBrand/25 text-amber-300 flex items-center justify-center">
-            <CreditCard className="w-6 h-6" />
-          </div>
-        </div>
       </div>
 
       {/* 2. Duplicated Horizontal Search Patient Bar + New Patient Button */}
@@ -392,6 +378,7 @@ export function HomeDashboardSection({
         onSelectPatient={onSelectPatient}
         onOpenNewPatient={onOpenNewPatient}
         inputId="homePatientSearchInput"
+        voiceSelectNonce={voiceSelectNonce}
       />
 
       {/* 3. Interactive Calendar + Daily Appointments Board */}

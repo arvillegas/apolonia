@@ -62,9 +62,9 @@ const PATIENT_CONSULTA_GUIDE: GuideItem[] = [
     descEn: 'Searches patients (if you pause after "buscar paciente", waits 6s for the name)',
   },
   {
-    cmd: 'Apolonia seleccionar paciente [nombre]',
-    descEs: 'Selecciona al paciente y abre su expediente clínico (también acepta "seleccionar primero")',
-    descEn: 'Selects the patient and opens their clinical record (also accepts "select first")',
+    cmd: 'Apolonia seleccionar paciente [nombre / primero]',
+    descEs: 'Selecciona al paciente buscado, cierra el desplegable y abre su expediente (acepta "primero", "segundo", etc.)',
+    descEn: 'Selects the searched patient, closes the dropdown, and opens their chart (accepts "first", "second", etc.)',
   },
   {
     cmd: 'Apolonia abrir expediente [nombre opcional]',
@@ -72,9 +72,29 @@ const PATIENT_CONSULTA_GUIDE: GuideItem[] = [
     descEn: 'Opens Patients/Records or directly opens the named patient chart',
   },
   {
+    cmd: 'Apolonia regresar a expediente / volver al expediente',
+    descEs: 'Regresa al expediente del paciente activo desde la Consulta o cualquier otra sección',
+    descEn: 'Returns to the active patient record from Consultation or any other section',
+  },
+  {
+    cmd: 'Apolonia cerrar expediente',
+    descEs: 'Cierra el expediente del paciente actual y deja la pantalla lista para buscar otro',
+    descEn: 'Closes the current patient record and resets the view for the next patient',
+  },
+  {
+    cmd: 'Apolonia regresar a la página de inicio / inicio',
+    descEs: 'Cierra la consulta si está abierta y regresa a la página de Inicio / Agenda del día',
+    descEn: 'Closes any active consultation and returns to the Home / Daily Schedule page',
+  },
+  {
     cmd: 'Apolonia abrir consulta [nombre opcional]',
     descEs: 'Abre la Consulta del paciente activo (o del paciente que menciones)',
     descEn: 'Opens Consultation for the active patient (or the named patient)',
+  },
+  {
+    cmd: 'Apolonia cerrar consulta / salir de la consulta',
+    descEs: 'Cierra la pantalla completa de Consulta y regresa al expediente del paciente',
+    descEn: 'Closes the fullscreen Consultation view and returns to the patient record',
   },
   {
     cmd: 'Apolonia paso 1 / historial de consultas',
@@ -117,9 +137,29 @@ const PATIENT_CONSULTA_GUIDE: GuideItem[] = [
     descEn: 'Opens Step 8 · Finish Consultation',
   },
   {
-    cmd: 'Apolonia siguiente paso / paso anterior / cerrar consulta',
-    descEs: 'Avanza o retrocede entre pestañas de la consulta, o regresa a Datos del Paciente',
-    descEn: 'Moves to next/previous consultation step or returns to Patient Data',
+    cmd: 'Apolonia siguiente paso / paso anterior',
+    descEs: 'Avanza o retrocede entre las 8 pestañas de la consulta',
+    descEn: 'Moves to the next or previous consultation step',
+  },
+  {
+    cmd: 'Apolonia bajar / scroll para abajo',
+    descEs: 'Desplaza la pantalla hacia abajo en Datos del Paciente o Consulta',
+    descEn: 'Scrolls down on Patient Data or Consultation views',
+  },
+  {
+    cmd: 'Apolonia subir / scroll para arriba',
+    descEs: 'Desplaza la pantalla hacia arriba en Datos del Paciente o Consulta',
+    descEn: 'Scrolls up on Patient Data or Consultation views',
+  },
+  {
+    cmd: 'Apolonia ir hasta abajo / al final',
+    descEs: 'Desplaza directamente hasta el final de la página actual',
+    descEn: 'Scrolls all the way to the bottom of the current page',
+  },
+  {
+    cmd: 'Apolonia regresar al inicio del scroll / hasta arriba',
+    descEs: 'Vuelve automáticamente al inicio superior del scroll de la página actual',
+    descEn: 'Returns smoothly to the top of the current page scroll',
   },
 ];
 
@@ -217,6 +257,7 @@ export function ApoloniaVoiceDock() {
     lastReply,
     micLevel,
     activeMicLabel,
+    needsGestureResume,
     errorMessage,
     autoStart,
     setAutoStart,
@@ -235,6 +276,7 @@ export function ApoloniaVoiceDock() {
     activateAgent,
     startStandby,
     turnOffMic,
+    resumeMicFromGesture,
     cancelPendingDraft,
     testVoice,
     processTypedCommand,
@@ -325,15 +367,19 @@ export function ApoloniaVoiceDock() {
               'Apolonia fotos clínicas',
               'Apolonia odontograma',
               'Apolonia tratamientos',
-              'Apolonia recetas',
-              'Apolonia notas de consulta',
-              'Apolonia siguiente paso',
+              'Apolonia bajar',
+              'Apolonia subir',
+              'Apolonia hasta abajo',
+              'Apolonia regresar al inicio del scroll',
+              'Apolonia cerrar consulta',
             ]
           : [
               'Apolonia buscar paciente Camila',
-              'Apolonia seleccionar paciente Camila',
+              'Apolonia seleccionar paciente',
               'Apolonia abrir consulta',
-              'Apolonia ayuda',
+              'Apolonia bajar',
+              'Apolonia hasta abajo',
+              'Apolonia regresar al inicio del scroll',
             ];
 
   return (
@@ -345,7 +391,13 @@ export function ApoloniaVoiceDock() {
             <div className="flex items-center justify-between gap-2">
               <button
                 type="button"
-                onClick={() => openDock('live')}
+                onClick={() => {
+                  if (needsGestureResume) {
+                    resumeMicFromGesture();
+                  } else {
+                    openDock('live');
+                  }
+                }}
                 className="flex items-center gap-2.5 text-left min-w-0 flex-1 cursor-pointer"
               >
                 <span
@@ -377,7 +429,11 @@ export function ApoloniaVoiceDock() {
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-300 truncate">
-                    {interimTranscript ? (
+                    {needsGestureResume ? (
+                      <span className="text-amber-300 font-bold">
+                        {isEs ? 'Toca aquí para reanudar el micrófono' : 'Tap here to resume microphone'}
+                      </span>
+                    ) : interimTranscript ? (
                       <span className={interimHasApolonia ? 'text-emerald-300 font-semibold italic' : 'text-slate-400 italic'}>
                         “{interimTranscript}”
                       </span>
@@ -410,6 +466,7 @@ export function ApoloniaVoiceDock() {
                 </button>
                 <button
                   type="button"
+                  data-voice-turnoff="true"
                   onClick={turnOffMic}
                   title={isEs ? 'Apagar micrófono' : 'Turn off mic'}
                   className="p-1.5 rounded-lg text-slate-400 hover:text-rose-300 hover:bg-white/10 cursor-pointer"
@@ -552,6 +609,7 @@ export function ApoloniaVoiceDock() {
                 </button>
                 <button
                   type="button"
+                  data-voice-turnoff="true"
                   onClick={turnOffMic}
                   className={`py-2 px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
                     voiceStatus === 'off'
@@ -656,6 +714,21 @@ export function ApoloniaVoiceDock() {
                     </div>
                   )}
                 </div>
+              )}
+
+              {needsGestureResume && voiceStatus !== 'off' && (
+                <button
+                  type="button"
+                  onClick={resumeMicFromGesture}
+                  className="w-full p-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-xs font-bold text-amber-200 flex items-center justify-center gap-2 cursor-pointer transition"
+                >
+                  <Mic className="w-3.5 h-3.5" />
+                  <span>
+                    {isEs
+                      ? 'iOS pausó el micrófono · Toca aquí para continuar'
+                      : 'iOS paused the microphone · Tap here to resume'}
+                  </span>
+                </button>
               )}
 
               {errorMessage && (

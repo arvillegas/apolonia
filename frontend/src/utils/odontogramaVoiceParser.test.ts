@@ -12,6 +12,7 @@ import {
   hasApoloniaMention,
   isCancelDraftCommand,
   isValidFdi,
+  normalizeWakeWordForDisplay,
   parseOdontogramaVoiceTranscript,
   resolveAnatomicalSurface,
 } from './odontogramaVoiceParser.ts';
@@ -186,6 +187,13 @@ test('parses clear, notes, dentition switch, undo, save, pause, and flags invali
 test('detects Apolonia activar / desactivar wake words including phonetic variants and remainder', () => {
   assert.deepEqual(detectWakeWordCommand('Apolonia activar'), { kind: 'ACTIVATE', remainder: '' });
   assert.deepEqual(detectWakeWordCommand('Polonia activar'), { kind: 'ACTIVATE', remainder: '' });
+  assert.deepEqual(detectWakeWordCommand('a Polonia activar'), { kind: 'ACTIVATE', remainder: '' });
+  assert.deepEqual(detectWakeWordCommand('Apolonía activar'), { kind: 'ACTIVATE', remainder: '' });
+  assert.deepEqual(detectWakeWordCommand('Polonía activar'), { kind: 'ACTIVATE', remainder: '' });
+  assert.deepEqual(detectWakeWordCommand('Polonio activar'), { kind: 'ACTIVATE', remainder: '' });
+  assert.deepEqual(detectWakeWordCommand('Bolonia activar'), { kind: 'ACTIVATE', remainder: '' });
+  assert.deepEqual(detectWakeWordCommand('Apolo activar'), { kind: 'ACTIVATE', remainder: '' });
+  assert.deepEqual(detectWakeWordCommand('Colonia activar'), { kind: 'ACTIVATE', remainder: '' });
   assert.deepEqual(detectWakeWordCommand('Activar Apolonia'), { kind: 'ACTIVATE', remainder: '' });
   assert.deepEqual(detectWakeWordCommand('Apolonia activar, pieza 16 caries'), {
     kind: 'ACTIVATE',
@@ -193,6 +201,7 @@ test('detects Apolonia activar / desactivar wake words including phonetic varian
   });
 
   assert.deepEqual(detectWakeWordCommand('Apolonia desactivar'), { kind: 'DEACTIVATE' });
+  assert.deepEqual(detectWakeWordCommand('a Polonia desactivar'), { kind: 'DEACTIVATE' });
   assert.deepEqual(detectWakeWordCommand('Desactivar Apolonia'), { kind: 'DEACTIVATE' });
   assert.deepEqual(detectWakeWordCommand('Apolonia pausar'), { kind: 'DEACTIVATE' });
   assert.deepEqual(detectWakeWordCommand('Apolonia deactivate'), { kind: 'DEACTIVATE' });
@@ -203,10 +212,25 @@ test('detects Apolonia activar / desactivar wake words including phonetic varian
 });
 
 test('extracts Apolonia-prefixed commands and ignores normal conversation when prefix is required', () => {
-  // Single command with Apolonia prefix
+  // Single command with Apolonia prefix & real Chrome es-MX phonetic variants
   assert.equal(extractApoloniaCommandPayload('Apolonia pieza 34 caries mesial'), 'pieza 34 caries mesial');
   assert.equal(extractApoloniaCommandPayload('Polonia, pieza 16 resina oclusal'), 'pieza 16 resina oclusal');
+  assert.equal(extractApoloniaCommandPayload('a Polonia bajar'), 'bajar');
+  assert.equal(extractApoloniaCommandPayload('Polonía buscar paciente Camila'), 'buscar paciente Camila');
+  assert.equal(extractApoloniaCommandPayload('Apolonio abrir consulta'), 'abrir consulta');
+  assert.equal(extractApoloniaCommandPayload('Bolonia ir hasta abajo'), 'ir hasta abajo');
+  assert.equal(extractApoloniaCommandPayload('Boloña pieza 16 caries'), 'pieza 16 caries');
+  assert.equal(extractApoloniaCommandPayload('Apolo bajar'), 'bajar');
+  assert.equal(extractApoloniaCommandPayload('Colonia bajar'), 'bajar');
   assert.equal(extractApoloniaCommandPayload('Oye Apolonia pieza 36 endodoncia'), 'pieza 36 endodoncia');
+
+  assert.equal(normalizeWakeWordForDisplay('a Polonia pieza 34 caries'), 'Apolonia pieza 34 caries');
+  assert.equal(normalizeWakeWordForDisplay('Polonía bajar'), 'Apolonia bajar');
+  assert.equal(hasApoloniaMention('a Polonia'), true);
+  assert.equal(hasApoloniaMention('Polonía'), true);
+  // Patient address mentioning "colonia" must NOT trigger Apolonia!
+  assert.equal(hasApoloniaMention('vivo en la colonia Roma Norte'), false);
+  assert.equal(extractApoloniaCommandPayload('vivo en la colonia Roma Norte'), null);
 
   // Multiple Apolonia-prefixed commands in one utterance
   assert.equal(

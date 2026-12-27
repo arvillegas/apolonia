@@ -5,9 +5,11 @@ import {
   CreditCard,
   DollarSign,
   History,
+  Lock,
   Receipt,
   RefreshCw,
   Search,
+  TrendingUp,
   User,
   Wallet,
   X,
@@ -15,6 +17,7 @@ import {
 import { api } from '../services/api';
 import type { Lang } from '../i18n/translations';
 import type {
+  DashboardKpis,
   ExpedienteCompleto,
   PacienteResumen,
   UserProfile,
@@ -22,6 +25,7 @@ import type {
 import { RequiredMark } from './RequiredMark';
 
 interface Props {
+  kpis?: DashboardKpis | null;
   patients: PacienteResumen[];
   initialPatientId?: string | null;
   currentUser: UserProfile;
@@ -71,6 +75,7 @@ function normalizeText(str: string): string {
 }
 
 export function PagosSection({
+  kpis = null,
   patients,
   initialPatientId = null,
   currentUser,
@@ -80,12 +85,20 @@ export function PagosSection({
   onToast,
 }: Props) {
   const isEs = lang === 'es';
+  const isAdmin = currentUser.rol === 'administrador';
+  const isDoctor = currentUser.rol === 'odontologo' || currentUser.rol === 'especialista';
   const [searchQuery, setSearchQuery] = useState('');
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [selectedPatientId, setSelectedPatientId] = useState<string | null>(initialPatientId);
   const [expediente, setExpediente] = useState<ExpedienteCompleto | null>(null);
   const [loadingExpediente, setLoadingExpediente] = useState(false);
   const [savingPayment, setSavingPayment] = useState(false);
+  const [lastRecordedReceipt, setLastRecordedReceipt] = useState<{
+    patientName: string;
+    monto: number;
+    concepto: string;
+    time: string;
+  } | null>(null);
 
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
   const paymentFormRef = useRef<HTMLFormElement | null>(null);
@@ -223,6 +236,7 @@ export function PagosSection({
     }
     setSavingPayment(true);
     try {
+      const conceptSaved = pagoConcepto.trim() || (isEs ? 'Pago de consulta dental' : 'Dental visit payment');
       await api.registrarPago({
         pacienteId: expediente.paciente.id,
         presupuestoId: pagoPresupuestoId || null,
@@ -230,21 +244,56 @@ export function PagosSection({
         monto: montoNum,
         metodoPago: pagoMetodo,
         referenciaTransaccion: pagoReferencia.trim() || null,
-        concepto: pagoConcepto.trim() || (isEs ? 'Pago de consulta dental' : 'Dental visit payment'),
+        concepto: conceptSaved,
         notas: pagoNotas.trim() || null,
         registradoPor: currentUser.personalId || null,
+      });
+      setLastRecordedReceipt({
+        patientName: `${expediente.paciente.nombre} ${expediente.paciente.apellidos}`,
+        monto: montoNum,
+        concepto: conceptSaved,
+        time: new Date().toLocaleTimeString(isEs ? 'es-MX' : 'en-US', {
+          hour: '2-digit',
+          minute: '2-digit',
+        }),
       });
       setPagoMonto('');
       setPagoReferencia('');
       setPagoNotas('');
       await loadPatientExpediente(expediente.paciente.id);
       await onPaymentRecorded();
-      onToast(isEs ? 'Pago registrado y saldo actualizado.' : 'Payment recorded and balance updated.');
+      onToast(
+        isAdmin
+          ? isEs
+            ? 'Pago registrado y saldo actualizado.'
+            : 'Payment recorded and balance updated.'
+          : isEs
+            ? 'Pago registrado correctamente.'
+            : 'Payment recorded successfully.'
+      );
     } catch (err) {
       onToast((err as Error).message, true);
     } finally {
       setSavingPayment(false);
     }
+  }
+
+  if (isDoctor) {
+    return (
+      <div className="p-10 rounded-3xl bg-card border border-white/10 text-center space-y-3">
+        <div className="w-12 h-12 rounded-2xl bg-rose-500/15 border border-rose-400/35 text-rose-300 flex items-center justify-center mx-auto">
+          <Lock className="w-6 h-6" />
+        </div>
+        <h2 className="font-display font-extrabold text-xl text-white">
+          {isEs ? 'Acceso restringido' : 'Restricted Access'}
+        </h2>
+        <p className="text-sm text-slate-400 max-w-md mx-auto">
+          {isEs
+            ? 'El módulo de Pagos está reservado exclusivamente para Administración y personal de caja/asistencia.'
+            : 'The Payments module is restricted to Administrators and front-desk/assistant staff.'}
+        </p>
+      </div>
+    );
   }
 
   return (
@@ -254,15 +303,33 @@ export function PagosSection({
         <div>
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-300 text-xs font-bold uppercase tracking-wider mb-2">
             <CreditCard className="w-3.5 h-3.5" />
-            <span>{isEs ? 'Caja y Control Financiero' : 'Billing & Payments'}</span>
+            <span>
+              {isAdmin
+                ? isEs
+                  ? 'Caja y Control Financiero'
+                  : 'Billing & Financial Control'
+                : isEs
+                  ? 'Caja · Registro de Pagos'
+                  : 'Front Desk · Record Payments'}
+            </span>
           </div>
           <h1 className="font-display font-extrabold text-2xl sm:text-3xl text-white">
-            {isEs ? 'Pagos y Estado de Cuenta por Paciente' : 'Patient Payments & Account Statement'}
+            {isAdmin
+              ? isEs
+                ? 'Pagos y Estado de Cuenta por Paciente'
+                : 'Patient Payments & Account Statement'
+              : isEs
+                ? 'Registro de Pagos por Paciente'
+                : 'Record Patient Payments'}
           </h1>
           <p className="text-slate-300 text-sm mt-1">
-            {isEs
-              ? 'Busca un paciente para consultar sus tratamientos, revisar presupuestos, ver su historial de pagos y registrar nuevos cobros o abonos.'
-              : 'Search for a patient to view treatments, budgets, payment history, and record new payments.'}
+            {isAdmin
+              ? isEs
+                ? 'Consulta el saldo general por cobrar, revisa presupuestos, historial de recibos y registra nuevos cobros o abonos.'
+                : 'Review general receivables, patient budgets, payment history, and record new payments.'
+              : isEs
+                ? 'Busca y selecciona un paciente para registrar un nuevo pago o abono.'
+                : 'Search and select a patient to record a new payment.'}
           </p>
         </div>
 
@@ -290,6 +357,45 @@ export function PagosSection({
           </div>
         )}
       </div>
+
+      {/* Saldo por Cobrar General de la Clínica — EXCLUSIVO ADMINISTRADOR (movido desde Dashboard) */}
+      {isAdmin && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="p-5 rounded-3xl bg-card border border-amber-400/35 flex items-center justify-between gap-4 shadow-lg">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                {isEs ? 'Saldo por Cobrar General' : 'Total Outstanding Balance'}
+              </p>
+              <p className="font-display font-extrabold text-3xl text-amber-300 mt-1">
+                {kpis ? currency(kpis.saldoPendienteTotal) : '—'}
+              </p>
+              <p className="text-[11px] text-slate-400 mt-1">
+                {isEs ? 'Suma global pendiente de presupuestos activos' : 'Global pending balance across active budgets'}
+              </p>
+            </div>
+            <div className="w-14 h-14 rounded-2xl bg-amber-500/15 border border-amber-400/35 text-amber-300 flex items-center justify-center shrink-0">
+              <CreditCard className="w-7 h-7" />
+            </div>
+          </div>
+
+          <div className="p-5 rounded-3xl bg-card border border-emerald-400/35 flex items-center justify-between gap-4 shadow-lg">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wider text-emerald-300">
+                {isEs ? 'Total Recaudado General' : 'Total Collected Revenue'}
+              </p>
+              <p className="font-display font-extrabold text-3xl text-emerald-300 mt-1">
+                {kpis ? currency(kpis.totalRecaudado) : '—'}
+              </p>
+              <p className="text-[11px] text-slate-400 mt-1">
+                {isEs ? 'Pagos completados acumulados de la clínica' : 'Cumulative completed clinic payments'}
+              </p>
+            </div>
+            <div className="w-14 h-14 rounded-2xl bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 flex items-center justify-center shrink-0">
+              <TrendingUp className="w-7 h-7" />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Buscador de Paciente */}
       <div className="p-5 rounded-3xl bg-card border border-white/10 space-y-3">
@@ -464,41 +570,62 @@ export function PagosSection({
               </button>
             </div>
 
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <div className="p-4 rounded-2xl bg-obsidian/90 border border-white/10">
-                <p className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">
-                  {isEs ? 'Total Presupuestado' : 'Total Budgeted'}
-                </p>
-                <p className="font-display font-extrabold text-xl text-white mt-1">
-                  {currency(totals.totalPresupuestado)}
-                </p>
+            {isAdmin && (
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="p-4 rounded-2xl bg-obsidian/90 border border-white/10">
+                  <p className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">
+                    {isEs ? 'Total Presupuestado' : 'Total Budgeted'}
+                  </p>
+                  <p className="font-display font-extrabold text-xl text-white mt-1">
+                    {currency(totals.totalPresupuestado)}
+                  </p>
+                </div>
+                <div className="p-4 rounded-2xl bg-obsidian/90 border border-emerald-400/30">
+                  <p className="text-[11px] uppercase tracking-wider text-emerald-300 font-semibold">
+                    {isEs ? 'Total Pagado' : 'Total Paid'}
+                  </p>
+                  <p className="font-display font-extrabold text-xl text-emerald-300 mt-1">
+                    {currency(totals.totalPagado)}
+                  </p>
+                </div>
+                <div className="p-4 rounded-2xl bg-obsidian/90 border border-amber-400/30">
+                  <p className="text-[11px] uppercase tracking-wider text-amber-300 font-semibold">
+                    {isEs ? 'Saldo Pendiente' : 'Remaining Balance'}
+                  </p>
+                  <p className="font-display font-extrabold text-xl text-amber-300 mt-1">
+                    {currency(totals.saldoPendiente)}
+                  </p>
+                </div>
+                <div className="p-4 rounded-2xl bg-obsidian/90 border border-cyanBrand/30">
+                  <p className="text-[11px] uppercase tracking-wider text-cyanBrand font-semibold">
+                    {isEs ? 'Pagos Registrados' : 'Recorded Payments'}
+                  </p>
+                  <p className="font-display font-extrabold text-xl text-cyanBrand mt-1">
+                    {totals.totalPagosCount}
+                  </p>
+                </div>
               </div>
-              <div className="p-4 rounded-2xl bg-obsidian/90 border border-emerald-400/30">
-                <p className="text-[11px] uppercase tracking-wider text-emerald-300 font-semibold">
-                  {isEs ? 'Total Pagado' : 'Total Paid'}
-                </p>
-                <p className="font-display font-extrabold text-xl text-emerald-300 mt-1">
-                  {currency(totals.totalPagado)}
-                </p>
-              </div>
-              <div className="p-4 rounded-2xl bg-obsidian/90 border border-amber-400/30">
-                <p className="text-[11px] uppercase tracking-wider text-amber-300 font-semibold">
-                  {isEs ? 'Saldo Pendiente' : 'Remaining Balance'}
-                </p>
-                <p className="font-display font-extrabold text-xl text-amber-300 mt-1">
-                  {currency(totals.saldoPendiente)}
-                </p>
-              </div>
-              <div className="p-4 rounded-2xl bg-obsidian/90 border border-cyanBrand/30">
-                <p className="text-[11px] uppercase tracking-wider text-cyanBrand font-semibold">
-                  {isEs ? 'Pagos Registrados' : 'Recorded Payments'}
-                </p>
-                <p className="font-display font-extrabold text-xl text-cyanBrand mt-1">
-                  {totals.totalPagosCount}
-                </p>
-              </div>
-            </div>
+            )}
           </div>
+
+          {!isAdmin && lastRecordedReceipt && (
+            <div className="p-4 rounded-2xl bg-emerald-500/15 border border-emerald-400/40 text-emerald-100 text-xs sm:text-sm flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <CheckCircle2 className="w-5 h-5 text-emerald-300 shrink-0" />
+                <p className="truncate">
+                  <strong>{isEs ? 'Último cobro registrado:' : 'Last recorded payment:'}</strong>{' '}
+                  {lastRecordedReceipt.patientName} · {currency(lastRecordedReceipt.monto)} ({lastRecordedReceipt.concepto}) · {lastRecordedReceipt.time}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLastRecordedReceipt(null)}
+                className="text-emerald-200 hover:text-white cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
 
           {/* 2. Formulario: Registrar Nuevo Pago o Abono */}
           <form
@@ -511,7 +638,7 @@ export function PagosSection({
                 <DollarSign className="w-5 h-5" />
                 {isEs ? 'Registrar Pago o Abono' : 'Record Payment'}
               </h3>
-              {selectedBudget && selectedBudget.saldoPendiente > 0 && (
+              {isAdmin && selectedBudget && selectedBudget.saldoPendiente > 0 && (
                 <button
                   type="button"
                   onClick={() => {
@@ -554,7 +681,9 @@ export function PagosSection({
                   </option>
                   {expediente.presupuestos.map((pr) => (
                     <option key={pr.presupuestoId} value={pr.presupuestoId}>
-                      {pr.presupuestoFolio} · {pr.planNombre} (Saldo {currency(pr.saldoPendiente)})
+                      {isAdmin
+                        ? `${pr.presupuestoFolio} · ${pr.planNombre} (Saldo ${currency(pr.saldoPendiente)})`
+                        : `${pr.presupuestoFolio} · ${pr.planNombre}`}
                     </option>
                   ))}
                 </select>
@@ -650,8 +779,10 @@ export function PagosSection({
             </div>
           </form>
 
-          {/* 3. Tratamientos y Presupuestos del Paciente */}
-          <section className="p-5 sm:p-6 rounded-3xl bg-card border border-white/10 space-y-4">
+          {/* 3. Tratamientos y Presupuestos del Paciente — EXCLUSIVO ADMINISTRADOR */}
+          {isAdmin && (
+            <>
+              <section className="p-5 sm:p-6 rounded-3xl bg-card border border-white/10 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-display font-bold text-base uppercase tracking-wider text-cyanBrand flex items-center gap-2">
                 <ClipboardList className="w-5 h-5" />
@@ -919,7 +1050,9 @@ export function PagosSection({
                 </table>
               </div>
             )}
-          </section>
+              </section>
+            </>
+          )}
         </div>
       )}
     </div>

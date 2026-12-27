@@ -786,7 +786,7 @@ export const IntraoralCameraModal = forwardRef<IntraoralCameraModalHandle, Props
           <div className="p-4 space-y-3 overflow-y-auto flex-1">
             {/* Device selector + orientation controls */}
             <div className="flex flex-wrap items-end justify-between gap-2.5">
-              <div className="flex-1 min-w-[220px]">
+              <div className="flex-1 min-w-0 w-full sm:w-auto sm:min-w-[220px]">
                 <label className="block text-[11px] font-semibold text-slate-400 mb-1">
                   {isEs ? 'Cámara conectada (USB / Intraoral)' : 'Connected camera (USB / Intraoral)'}
                 </label>
@@ -901,7 +901,7 @@ export const IntraoralCameraModal = forwardRef<IntraoralCameraModalHandle, Props
             {/* Action Area: Live Capture vs Preview Metadata & Save */}
             {!captured ? (
               <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                <div className="flex items-center gap-2 min-w-[180px]">
+                <div className="flex items-center gap-2 min-w-0 w-full sm:w-auto">
                   <label className="text-[11px] font-semibold text-slate-400 shrink-0">
                     {isEs ? 'Pieza FDI (opcional):' : 'Tooth FDI (optional):'}
                   </label>

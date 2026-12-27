@@ -1181,8 +1181,8 @@ export function OdontogramaEditor({
     return (
       <div className="space-y-1">
         <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 text-center">{label}</p>
-        <div className="overflow-x-auto pb-1">
-          <div className="inline-flex min-w-full items-center justify-center gap-1">
+        <div className="overflow-x-auto pb-1.5 touch-pan-x -mx-1 px-1">
+          <div className="inline-flex w-max min-w-full items-center justify-center gap-1">
             <div className="flex items-center gap-0.5">
               {rightList.map((fdi) =>
                 renderTooth(fdi, isLower, { ...opts, highlightChanged: opts.changedSet?.has(fdi) })
@@ -1208,29 +1208,29 @@ export function OdontogramaEditor({
     <div className="space-y-4">
       {/* Mode Tabs: Odontograma Actual vs Historial por Consulta */}
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/10">
-        <div className="inline-flex items-center gap-1.5 p-1 rounded-2xl bg-obsidian/90 border border-white/10">
+        <div className="flex flex-wrap sm:inline-flex items-center gap-1.5 p-1 rounded-2xl bg-obsidian/90 border border-white/10 w-full sm:w-auto">
           <button
             type="button"
             onClick={() => setActiveTab('actual')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+            className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
               activeTab === 'actual'
                 ? 'bg-cyanBrand text-obsidian shadow-cyan-glow'
                 : 'text-slate-300 hover:text-white'
             }`}
           >
-            <Info className="w-3.5 h-3.5" />
+            <Info className="w-3.5 h-3.5 shrink-0" />
             <span>{isEs ? 'Odontograma Actual' : 'Current Odontogram'}</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('historial')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+            className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
               activeTab === 'historial'
                 ? 'bg-cyanBrand text-obsidian shadow-cyan-glow'
                 : 'text-slate-300 hover:text-white'
             }`}
           >
-            <History className="w-3.5 h-3.5" />
+            <History className="w-3.5 h-3.5 shrink-0" />
             <span>
               {isEs ? 'Historial por Consulta' : 'History by Visit'} ({historyList.length})
             </span>
@@ -1397,7 +1397,12 @@ export function OdontogramaEditor({
           )}
 
           {/* Odontogram Dental Chart */}
-          <div className="p-4 rounded-2xl bg-obsidian/95 border border-white/10 space-y-4">
+          <div className="p-3 sm:p-4 rounded-2xl bg-obsidian/95 border border-white/10 space-y-4">
+            <p className="md:hidden text-[11px] text-center text-cyanBrand/90 font-semibold">
+              {isEs
+                ? '← Desliza horizontalmente para ver todas las piezas FDI →'
+                : '← Swipe horizontally to view all FDI teeth →'}
+            </p>
             {(tipoDenticion === 'adulto' || tipoDenticion === 'mixta') &&
               renderArchRow(
                 UPPER_RIGHT_ADULT,
@@ -1580,7 +1585,7 @@ export function OdontogramaEditor({
 
               {/* Filter by Finding Type */}
               <div className="flex flex-wrap items-end gap-2">
-                <div className="flex-1 min-w-[200px]">
+                <div className="flex-1 min-w-0 w-full sm:w-auto sm:min-w-[200px]">
                   <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
                     {isEs ? 'Filtrar hallazgos por tipo' : 'Filter findings by type'}
                   </label>

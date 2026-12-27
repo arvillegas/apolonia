@@ -37,6 +37,7 @@ import { AppHeader, type ActiveSection } from './components/AppHeader';
 import { ApoloniaVoiceDock } from './components/ApoloniaVoiceDock';
 import { CatalogosSection } from './components/CatalogosSection';
 import { ApoloniaVoiceProvider, useApoloniaVoice } from './context/ApoloniaVoiceContext';
+import { matchPatientsByVoice } from './utils/systemVoiceParser';
 import { GoogleCalendarSection } from './components/GoogleCalendarSection';
 import { HomeDashboardSection } from './components/HomeDashboardSection';
 import { LoginPage } from './components/LoginPage';
@@ -57,16 +58,22 @@ const THEME_STORAGE_KEY = 'muluc_ehr_theme';
 function ApoloniaNavigationBridge({
   allPatientsRef,
   visiblePatientsRef,
+  searchRef,
   selectedIdRef,
+  onGoHome,
   onSearchPatient,
   onOpenExpedienteSection,
+  onCloseExpediente,
   onSelectPatient,
 }: {
   allPatientsRef: React.MutableRefObject<PacienteResumen[]>;
   visiblePatientsRef: React.MutableRefObject<PacienteResumen[]>;
+  searchRef: React.MutableRefObject<string>;
   selectedIdRef: React.MutableRefObject<string | null>;
+  onGoHome: () => void;
   onSearchPatient: (query: string) => void;
   onOpenExpedienteSection: () => void;
+  onCloseExpediente: () => void;
   onSelectPatient: (patientId: string, openConsultaAfter?: boolean, targetStep?: number) => void;
 }) {
   const { registerNavigationBridge } = useApoloniaVoice();
@@ -76,18 +83,24 @@ function ApoloniaNavigationBridge({
       getAllPatients: () =>
         allPatientsRef.current.length > 0 ? allPatientsRef.current : visiblePatientsRef.current,
       getVisiblePatients: () => visiblePatientsRef.current,
+      getSearchQuery: () => searchRef.current,
       getSelectedPatientId: () => selectedIdRef.current,
+      onGoHome,
       onSearchPatient,
       onOpenExpedienteSection,
+      onCloseExpediente,
       onSelectPatient,
     });
   }, [
     registerNavigationBridge,
     allPatientsRef,
     visiblePatientsRef,
+    searchRef,
     selectedIdRef,
+    onGoHome,
     onSearchPatient,
     onOpenExpedienteSection,
+    onCloseExpediente,
     onSelectPatient,
   ]);
 
@@ -117,6 +130,9 @@ export default function App() {
 
   const [isPublicRoute, setIsPublicRoute] = useState<boolean>(() =>
     window.location.pathname.toLowerCase().startsWith('/agendar')
+  );
+  const [entryView, setEntryView] = useState<'landing' | 'login'>(() =>
+    window.location.pathname.toLowerCase().startsWith('/login') ? 'login' : 'landing'
   );
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(() => getStoredSession()?.user ?? null);
   const [checkingAuth, setCheckingAuth] = useState<boolean>(() => Boolean(getStoredSession()?.accessToken));
@@ -152,10 +168,15 @@ export default function App() {
     step?: number;
     nonce: number;
   } | null>(null);
+  const [isInConsultation, setIsInConsultation] = useState(false);
+  const [voiceSearchNonce, setVoiceSearchNonce] = useState(0);
+  const [voiceSelectNonce, setVoiceSelectNonce] = useState(0);
 
   const allPatientsRef = useRef<PacienteResumen[]>([]);
   const visiblePatientsRef = useRef<PacienteResumen[]>([]);
+  const searchRef = useRef<string>('');
   const selectedIdRef = useRef<string | null>(null);
+  const searchReqSeqRef = useRef(0);
 
   useEffect(() => {
     visiblePatientsRef.current = patients;
@@ -165,8 +186,21 @@ export default function App() {
   }, [patients, search]);
 
   useEffect(() => {
+    searchRef.current = search;
+  }, [search]);
+
+  useEffect(() => {
     selectedIdRef.current = selectedId;
+    if (!selectedId) {
+      setIsInConsultation(false);
+    }
   }, [selectedId]);
+
+  useEffect(() => {
+    if (activeSection !== 'expedientes') {
+      setIsInConsultation(false);
+    }
+  }, [activeSection]);
 
   const showToast = useCallback((msg: string, isError = false) => {
     setToast({ msg, isError });
@@ -286,6 +320,10 @@ export default function App() {
         setPlantillasConsentimiento(plantillasConsentimientoData);
         setConfigClinica(configClinicaData);
         setPatients(patientsData);
+        visiblePatientsRef.current = patientsData;
+        if (!query.trim()) {
+          allPatientsRef.current = patientsData;
+        }
       } catch (err) {
         const detail =
           err instanceof Error && err.message && err.message !== 'Failed to fetch' ? ` (${err.message})` : '';
@@ -313,11 +351,42 @@ export default function App() {
     [currentUser, showToast]
   );
 
+  // Load full base data once on login (not on every search keystroke!)
   useEffect(() => {
     if (currentUser) {
-      loadBaseData(search);
+      loadBaseData('');
     }
-  }, [currentUser, loadBaseData, search]);
+  }, [currentUser, loadBaseData]);
+
+  // Lightweight patient-only search whenever search text changes
+  useEffect(() => {
+    if (!currentUser) return;
+    const reqId = ++searchReqSeqRef.current;
+    const trimmed = search.trim();
+    if (!trimmed && allPatientsRef.current.length > 0) {
+      setPatients(allPatientsRef.current);
+      visiblePatientsRef.current = allPatientsRef.current;
+      return;
+    }
+    const timer = window.setTimeout(async () => {
+      try {
+        const list = await api.buscarPacientes(trimmed);
+        if (searchReqSeqRef.current !== reqId) return;
+        const finalList =
+          list.length > 0 || !trimmed
+            ? list
+            : (matchPatientsByVoice(trimmed, allPatientsRef.current) as PacienteResumen[]);
+        setPatients(finalList);
+        visiblePatientsRef.current = finalList;
+        if (!trimmed) {
+          allPatientsRef.current = finalList;
+        }
+      } catch {
+        // Keep local matches visible if transient network hiccup occurs
+      }
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [currentUser, search]);
 
   useEffect(() => {
     if (currentUser && selectedId) {
@@ -339,14 +408,34 @@ export default function App() {
   }
 
   const handleSelectPatient = useCallback((patientId: string) => {
+    selectedIdRef.current = patientId;
     setSelectedId(patientId);
+    searchRef.current = '';
     setSearch('');
     setActiveSection('expedientes');
+    setVoiceSelectNonce((n) => n + 1);
+  }, []);
+
+  const handleVoiceGoHome = useCallback(() => {
+    searchRef.current = '';
+    setSearch('');
+    setVoiceSelectNonce((n) => n + 1);
+    setActiveSection('inicio');
   }, []);
 
   const handleVoiceSearchPatient = useCallback((query: string) => {
+    const clean = query.trim();
+    searchRef.current = clean;
     setActiveSection('expedientes');
-    setSearch(query);
+    setSearch(clean);
+    if (clean && allPatientsRef.current.length > 0) {
+      const localFiltered = matchPatientsByVoice(clean, allPatientsRef.current) as PacienteResumen[];
+      if (localFiltered.length > 0) {
+        setPatients(localFiltered);
+        visiblePatientsRef.current = localFiltered;
+      }
+    }
+    setVoiceSearchNonce((n) => n + 1);
     window.setTimeout(() => {
       const input = document.getElementById('expedientesPatientSearchInput') as HTMLInputElement | null;
       input?.focus();
@@ -357,22 +446,55 @@ export default function App() {
     setActiveSection('expedientes');
   }, []);
 
+  const handleVoiceCloseExpediente = useCallback(() => {
+    selectedIdRef.current = null;
+    setSelectedId(null);
+    setExpediente(null);
+    setVoiceOpenConsultaReq(null);
+    searchRef.current = '';
+    setSearch('');
+    if (allPatientsRef.current.length > 0) {
+      setPatients(allPatientsRef.current);
+      visiblePatientsRef.current = allPatientsRef.current;
+    }
+    setVoiceSelectNonce((n) => n + 1);
+    setActiveSection('expedientes');
+  }, []);
+
   const handleVoiceSelectPatient = useCallback(
     (patientId: string, openConsultaAfter = false, targetStep?: number) => {
+      selectedIdRef.current = patientId;
+      searchRef.current = '';
       setSelectedId(patientId);
       setSearch('');
+      if (allPatientsRef.current.length > 0) {
+        setPatients(allPatientsRef.current);
+        visiblePatientsRef.current = allPatientsRef.current;
+      }
+      setVoiceSelectNonce((n) => n + 1);
       setActiveSection('expedientes');
+      void loadExpediente(patientId);
       if (openConsultaAfter) {
         setVoiceOpenConsultaReq({ patientId, step: targetStep, nonce: Date.now() });
+      } else {
+        window.setTimeout(() => {
+          document.getElementById('expedienteDetailContainer')?.scrollIntoView({
+            behavior: 'smooth',
+            block: 'nearest',
+          });
+        }, 120);
       }
     },
-    []
+    [loadExpediente]
   );
 
   function handleLoginSuccess(session: AuthSession) {
     setCurrentUser(session.user);
     setSelectedId(null);
     setActiveSection('inicio');
+    if (window.location.pathname.toLowerCase().startsWith('/login')) {
+      window.history.replaceState({}, '', '/');
+    }
     showToast(
       lang === 'es'
         ? `Bienvenido(a), ${session.user.nombre} ${session.user.apellidos}.`
@@ -389,6 +511,8 @@ export default function App() {
     setCitas([]);
     setKpis(null);
     setActiveSection('inicio');
+    setEntryView('landing');
+    window.history.replaceState({}, '', '/');
     showToast(lang === 'es' ? 'Sesión cerrada de forma segura.' : 'Signed out securely.');
   }
 
@@ -416,8 +540,34 @@ export default function App() {
   }, []);
 
   const closePublicPortal = useCallback(() => {
-    window.history.pushState({}, '', '/');
+    window.history.pushState({}, '', '/login');
+    setEntryView('login');
     setIsPublicRoute(false);
+  }, []);
+
+  const goToClinicLanding = useCallback(() => {
+    window.history.pushState({}, '', '/');
+    setEntryView('landing');
+    setIsPublicRoute(false);
+  }, []);
+
+  const handleEntryViewChange = useCallback((next: 'landing' | 'login') => {
+    setEntryView(next);
+    window.history.pushState({}, '', next === 'login' ? '/login' : '/');
+  }, []);
+
+  useEffect(() => {
+    function onPopState() {
+      const path = window.location.pathname.toLowerCase();
+      if (path.startsWith('/agendar')) {
+        setIsPublicRoute(true);
+      } else {
+        setIsPublicRoute(false);
+        setEntryView(path.startsWith('/login') ? 'login' : 'landing');
+      }
+    }
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
   if (isPublicRoute) {
@@ -425,6 +575,7 @@ export default function App() {
       <PublicBookingPage
         lang={lang}
         onToggleLang={() => setLang((prev) => (prev === 'es' ? 'en' : 'es'))}
+        onGoToHome={goToClinicLanding}
         onGoToLogin={closePublicPortal}
       />
     );
@@ -449,6 +600,8 @@ export default function App() {
     return (
       <LoginPage
         lang={lang}
+        initialView={entryView}
+        onViewChange={handleEntryViewChange}
         onToggleLang={() => setLang((prev) => (prev === 'es' ? 'en' : 'es'))}
         onLoginSuccess={handleLoginSuccess}
         onOpenPublicBooking={openPublicPortal}
@@ -456,14 +609,22 @@ export default function App() {
     );
   }
 
+  const canAccessPagos =
+    currentUser.rol === 'administrador' ||
+    currentUser.rol === 'asistente' ||
+    currentUser.rol === 'recepcionista';
+
   return (
     <ApoloniaVoiceProvider lang={lang} enabled={Boolean(currentUser) && !isPublicRoute}>
     <ApoloniaNavigationBridge
       allPatientsRef={allPatientsRef}
       visiblePatientsRef={visiblePatientsRef}
+      searchRef={searchRef}
       selectedIdRef={selectedIdRef}
+      onGoHome={handleVoiceGoHome}
       onSearchPatient={handleVoiceSearchPatient}
       onOpenExpedienteSection={handleVoiceOpenExpedienteSection}
+      onCloseExpediente={handleVoiceCloseExpediente}
       onSelectPatient={handleVoiceSelectPatient}
     />
     <div className="min-h-screen flex flex-col bg-obsidian text-white overflow-x-clip">
@@ -491,8 +652,20 @@ export default function App() {
       />
 
       {/* ==================== MAIN CONTENT ==================== */}
-      <main id="main-content" className="flex-1 py-5 sm:py-7 circuit-bg" aria-labelledby="clinic-heading">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
+      <main
+        id="main-content"
+        className={`flex-1 circuit-bg ${
+          activeSection === 'expedientes' && isInConsultation ? 'py-3 sm:py-4' : 'py-5 sm:py-7'
+        }`}
+        aria-labelledby="clinic-heading"
+      >
+        <div
+          className={`mx-auto ${
+            activeSection === 'expedientes' && isInConsultation
+              ? 'max-w-[1600px] px-3 sm:px-5 lg:px-6 space-y-3'
+              : 'max-w-7xl px-4 sm:px-6 lg:px-8 space-y-5'
+          }`}
+        >
           <h1 id="clinic-heading" className="sr-only">
             {t.clinicTitle}
           </h1>
@@ -504,8 +677,9 @@ export default function App() {
             </div>
           )}
 
-          {activeSection === 'pagos' ? (
+          {activeSection === 'pagos' && canAccessPagos ? (
             <PagosSection
+              kpis={kpis}
               patients={patients}
               initialPatientId={selectedId}
               currentUser={currentUser}
@@ -553,35 +727,47 @@ export default function App() {
               onOpenNewPatient={() => setModalOpen(true)}
               onRefresh={handleRefreshAll}
               onToast={showToast}
+              voiceSelectNonce={voiceSelectNonce}
             />
           ) : (
             /* ==================== EXPEDIENTES (Solo Search + 2 Secciones del Paciente) ==================== */
-            <div className="space-y-5">
-              <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => setActiveSection('inicio')}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-cyanBrand hover:underline cursor-pointer"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  <span>{lang === 'es' ? 'Volver a Inicio / Agenda del día' : 'Back to Home / Daily Schedule'}</span>
-                </button>
-              </div>
+            <div className={isInConsultation ? 'space-y-3' : 'space-y-5'}>
+              {!isInConsultation && (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setActiveSection('inicio')}
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-cyanBrand hover:underline cursor-pointer"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>{lang === 'es' ? 'Volver a Inicio / Agenda del día' : 'Back to Home / Daily Schedule'}</span>
+                    </button>
+                  </div>
 
-              <PatientSearchBar
-                patients={patients}
-                search={search}
-                onSearchChange={setSearch}
-                selectedId={selectedId}
-                loadingList={loadingList}
-                lang={lang}
-                onSelectPatient={handleSelectPatient}
-                onOpenNewPatient={() => setModalOpen(true)}
-                inputId="expedientesPatientSearchInput"
-              />
+                  <PatientSearchBar
+                    patients={patients}
+                    search={search}
+                    onSearchChange={setSearch}
+                    selectedId={selectedId}
+                    loadingList={loadingList}
+                    lang={lang}
+                    onSelectPatient={handleSelectPatient}
+                    onOpenNewPatient={() => setModalOpen(true)}
+                    inputId="expedientesPatientSearchInput"
+                    voiceSearchNonce={voiceSearchNonce}
+                    voiceSelectNonce={voiceSelectNonce}
+                  />
+                </>
+              )}
 
               {/* Full-Width Selected Patient Clinical Workspace */}
-              <div className="p-6 sm:p-8 rounded-3xl bg-card border border-white/10">
+              <div
+                id="expedienteDetailContainer"
+                className={`rounded-2xl sm:rounded-3xl bg-card border border-white/10 ${
+                  isInConsultation ? 'p-3 sm:p-5 lg:p-6' : 'p-3.5 sm:p-6 lg:p-8'
+                }`}
+              >
                 {loadingDetail && !expediente ? (
                   <p className="text-sm text-slate-400 py-12 text-center">
                     {lang === 'es' ? 'Cargando expediente clínico...' : 'Loading clinical record...'}
@@ -605,8 +791,9 @@ export default function App() {
                     currentUser={currentUser}
                     lang={lang}
                     voiceOpenConsultaReq={voiceOpenConsultaReq}
+                    onConsultaModeChange={setIsInConsultation}
                     onRefresh={handleRefreshAll}
-                    onGoToPagos={() => setActiveSection('pagos')}
+                    onGoToPagos={canAccessPagos ? () => setActiveSection('pagos') : undefined}
                     onToast={showToast}
                   />
                 ) : (

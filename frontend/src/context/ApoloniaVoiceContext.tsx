@@ -16,6 +16,7 @@ import {
   getStagedFastExecDelayMs,
   hasApoloniaMention,
   isCancelDraftCommand,
+  normalizeWakeWordForDisplay,
   type VoiceOdontogramaTool,
   type VoicePendingDraft,
 } from '../utils/odontogramaVoiceParser';
@@ -26,6 +27,7 @@ import {
 } from '../utils/cameraVoiceParser';
 import {
   CONSULTA_STEP_NAMES,
+  extractVoiceSelectionIndex,
   getSystemFastExecDelayMs,
   matchPatientsByVoice,
   parseSystemVoiceCommand,
@@ -116,9 +118,12 @@ export interface CameraVoiceBridge {
 export interface NavigationVoiceBridge {
   getAllPatients: () => VoicePatientCandidate[];
   getVisiblePatients: () => VoicePatientCandidate[];
+  getSearchQuery: () => string;
   getSelectedPatientId: () => string | null;
+  onGoHome: () => void;
   onSearchPatient: (query: string) => void;
   onOpenExpedienteSection: () => void;
+  onCloseExpediente: () => void;
   onSelectPatient: (patientId: string, openConsultaAfter?: boolean, targetStep?: number) => void;
 }
 
@@ -148,6 +153,7 @@ interface ApoloniaVoiceContextValue {
   lastReply: string;
   micLevel: number;
   activeMicLabel: string | null;
+  needsGestureResume: boolean;
   errorMessage: string | null;
   autoStart: boolean;
   setAutoStart: (value: boolean) => void;
@@ -167,6 +173,7 @@ interface ApoloniaVoiceContextValue {
   startStandby: () => void;
   deactivateToStandby: () => void;
   turnOffMic: () => void;
+  resumeMicFromGesture: () => void;
   toggleListening: () => void;
   cancelPendingDraft: () => void;
   speakConfirmation: (text: string, force?: boolean) => void;
@@ -239,14 +246,41 @@ function stripAccents(input: string): string {
 }
 
 function isHelpVoiceCommand(rawTranscript: string): boolean {
-  const cleaned = stripAccents(rawTranscript.toLowerCase())
+  const payload = extractApoloniaCommandPayload(rawTranscript);
+  if (!payload) return false;
+  const cleaned = stripAccents(payload.toLowerCase())
     .replace(/[¿?¡!"'.,;:]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   if (!cleaned) return false;
-  return /\b(?:(?:oye|hey|hola|ok)\s+)?a?pol+onia\s+(?:ayuda|comandos|mostrar\s+comandos|que\s+puedes\s+hacer|guia|help|commands)\b/.test(
-    cleaned
-  );
+  return /^(?:ayuda|comandos|mostrar\s+comandos|que\s+puedes\s+hacer|guia|help|commands)$/.test(cleaned);
+}
+
+/**
+ * Inspects all SpeechRecognition alternatives (up to maxAlternatives) and prefers any hypothesis
+ * where Chrome/Edge recognized "Apolonia" (or an accepted phonetic wake variant) over a noisy top-1 miss.
+ */
+function pickBestRecognitionAlternative(result: SpeechRecognitionResultLike): string {
+  const first = result[0]?.transcript?.trim() || '';
+  if (!result || result.length <= 1) return first;
+
+  let bestWakeOnly: string | null = null;
+  for (let j = 0; j < result.length; j++) {
+    const candidate = result[j]?.transcript?.trim() || '';
+    if (!candidate) continue;
+    if (detectWakeWordCommand(candidate)) {
+      return candidate;
+    }
+    if (hasApoloniaMention(candidate)) {
+      if (extractApoloniaCommandPayload(candidate)) {
+        return candidate;
+      }
+      if (!bestWakeOnly) {
+        bestWakeOnly = candidate;
+      }
+    }
+  }
+  return bestWakeOnly || first;
 }
 
 function scoreVoiceForFemaleDefault(voice: SpeechSynthesisVoice, lang: Lang): number {
@@ -300,6 +334,15 @@ function writeBoolPref(key: string, value: boolean): void {
   }
 }
 
+function isIOSWebKit(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  return (
+    /iPhone|iPad|iPod/i.test(ua) ||
+    (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints ?? 0) > 1)
+  );
+}
+
 const ApoloniaVoiceContext = createContext<ApoloniaVoiceContextValue | null>(null);
 
 interface ProviderProps {
@@ -326,6 +369,7 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
   const [lastReply, setLastReply] = useState('');
   const [micLevel, setMicLevel] = useState(0);
   const [activeMicLabel, setActiveMicLabel] = useState<string | null>(null);
+  const [needsGestureResume, setNeedsGestureResume] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
   const [panelTab, setPanelTab] = useState<VoiceDockTab>('live');
@@ -346,10 +390,17 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
   const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
   const selectedVoiceNameRef = useRef(selectedVoiceName);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const recognitionActiveRef = useRef(false);
+  const recognitionStartedOnceRef = useRef(false);
+  const consecutiveRestartFailsRef = useRef(0);
+  const lastGestureResumeAtRef = useRef(0);
   const micRunningRef = useRef(false);
   const isArmedRef = useRef(false);
   const standbyWakeUntilRef = useRef<number>(0);
   const restartTimerRef = useRef<number | null>(null);
+  const speakWatchdogRef = useRef<number | null>(null);
+  const startRecognitionRef = useRef<() => void>(() => {});
+  const isIOSRef = useRef<boolean>(isIOSWebKit());
   const fastExecTimerRef = useRef<number | null>(null);
   const draftTimeoutRef = useRef<number | null>(null);
   const pendingDraftRef = useRef<VoicePendingDraft | null>(null);
@@ -530,6 +581,11 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
   }, []);
 
   const startAudioMeter = useCallback(async () => {
+    // On iOS / iPadOS WebKit, opening a parallel getUserMedia stream conflicts with
+    // webkitSpeechRecognition on the exclusive AVAudioSession and causes iPhone to drop the mic.
+    if (isIOSRef.current) {
+      return;
+    }
     if (
       typeof window === 'undefined' ||
       typeof navigator === 'undefined' ||
@@ -596,16 +652,24 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
 
   const turnOffMic = useCallback(() => {
     micRunningRef.current = false;
+    recognitionActiveRef.current = false;
+    consecutiveRestartFailsRef.current = 0;
     isArmedRef.current = false;
     standbyWakeUntilRef.current = 0;
     clearRestartTimer();
     clearFastExecTimer();
     clearPendingDraft();
+    if (speakWatchdogRef.current !== null) {
+      window.clearTimeout(speakWatchdogRef.current);
+      speakWatchdogRef.current = null;
+    }
     executedIndicesRef.current.clear();
     stopAudioMeter();
     setInterimTranscript('');
     setInterimHasApolonia(false);
     setIsSpeaking(false);
+    isSpeakingRef.current = false;
+    setNeedsGestureResume(false);
     if (recognitionRef.current) {
       try {
         recognitionRef.current.onend = null;
@@ -630,6 +694,10 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
       if (!force && !voiceFeedbackRef.current) return;
       if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
       try {
+        if (speakWatchdogRef.current !== null) {
+          window.clearTimeout(speakWatchdogRef.current);
+          speakWatchdogRef.current = null;
+        }
         window.speechSynthesis.cancel();
         const utterance = new SpeechSynthesisUtterance(clean);
         const voices = voicesRef.current.length > 0 ? voicesRef.current : window.speechSynthesis.getVoices();
@@ -645,22 +713,42 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
         utterance.volume = 0.92;
         isSpeakingRef.current = true;
         setIsSpeaking(true);
-        echoCooldownUntilRef.current = Date.now() + 2500;
+        const estimatedMs = Math.min(5500, Math.max(2000, clean.length * 75));
+        echoCooldownUntilRef.current = Date.now() + estimatedMs;
 
+        let finished = false;
         const finishSpeak = () => {
+          if (finished) return;
+          finished = true;
+          if (speakWatchdogRef.current !== null) {
+            window.clearTimeout(speakWatchdogRef.current);
+            speakWatchdogRef.current = null;
+          }
           isSpeakingRef.current = false;
           setIsSpeaking(false);
-          echoCooldownUntilRef.current = Date.now() + 200;
+          echoCooldownUntilRef.current = Date.now() + 220;
+          // On iOS WebKit, speechSynthesis often stops SpeechRecognition via AVAudioSession switch.
+          // Attempt a clean restart once speech finishes.
+          if (isIOSRef.current && micRunningRef.current && !recognitionActiveRef.current) {
+            clearRestartTimer();
+            restartTimerRef.current = window.setTimeout(() => {
+              if (micRunningRef.current && !recognitionActiveRef.current && !isSpeakingRef.current) {
+                startRecognitionRef.current();
+              }
+            }, 260);
+          }
         };
         utterance.onend = finishSpeak;
         utterance.onerror = finishSpeak;
+        // Watchdog in case iOS WebKit omits utterance.onend so recognition never stays muted forever
+        speakWatchdogRef.current = window.setTimeout(finishSpeak, estimatedMs + 600);
         window.speechSynthesis.speak(utterance);
       } catch {
         isSpeakingRef.current = false;
         setIsSpeaking(false);
       }
     },
-    [appendLog]
+    [appendLog, clearRestartTimer]
   );
 
   // Sync active scope indicator whenever module bridges mount/unmount
@@ -747,10 +835,65 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
 
       const allPatients = nav.getAllPatients();
       const visiblePatients = nav.getVisiblePatients();
+      const activeSearch = nav.getSearchQuery().trim();
+
+      // Ensure voice selection sees the filtered result immediately, even if server search is still returning
+      const effectiveVisible = (() => {
+        if (!activeSearch) return visiblePatients;
+        const localMatches = matchPatientsByVoice(activeSearch, allPatients);
+        if (visiblePatients.length > 0 && visiblePatients.length < allPatients.length) {
+          return visiblePatients;
+        }
+        return localMatches.length > 0 ? localMatches : visiblePatients;
+      })();
 
       switch (action.type) {
+        case 'SCROLL_DOWN': {
+          const stepPx = Math.max(320, Math.round(window.innerHeight * 0.72));
+          window.scrollBy({ top: stepPx, behavior: 'smooth' });
+          speakConfirmation(isEs ? 'Bajando.' : 'Scrolling down.');
+          return true;
+        }
+
+        case 'SCROLL_UP': {
+          const stepPx = Math.max(320, Math.round(window.innerHeight * 0.72));
+          window.scrollBy({ top: -stepPx, behavior: 'smooth' });
+          speakConfirmation(isEs ? 'Subiendo.' : 'Scrolling up.');
+          return true;
+        }
+
+        case 'SCROLL_BOTTOM': {
+          const maxBottom = Math.max(
+            document.documentElement.scrollHeight,
+            document.body.scrollHeight
+          );
+          window.scrollTo({ top: maxBottom, behavior: 'smooth' });
+          speakConfirmation(isEs ? 'Hasta abajo.' : 'Scrolled to bottom.');
+          return true;
+        }
+
+        case 'SCROLL_TOP': {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          speakConfirmation(isEs ? 'Inicio del scroll.' : 'Back to top.');
+          return true;
+        }
+
+        case 'GO_HOME': {
+          if (consult?.isConsultaOpen()) {
+            consult.openExpedienteView();
+          }
+          nav.onGoHome();
+          speakConfirmation(
+            isEs ? 'Regresando a la página de inicio.' : 'Returning to the Home page.'
+          );
+          return true;
+        }
+
         case 'SEARCH_PATIENT': {
           if (!action.query) {
+            if (consult?.isConsultaOpen()) {
+              consult.openExpedienteView();
+            }
             nav.onOpenExpedienteSection();
             schedulePendingDraft({
               stage: 'awaiting_patient_search',
@@ -763,7 +906,9 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
             );
             return true;
           }
-          consult?.openExpedienteView();
+          if (consult?.isConsultaOpen()) {
+            consult.openExpedienteView();
+          }
           nav.onSearchPatient(action.query);
           const matches = matchPatientsByVoice(action.query, allPatients);
           if (matches.length === 0) {
@@ -794,26 +939,35 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
         }
 
         case 'SELECT_PATIENT': {
-          if (action.selectFirst) {
-            const first = visiblePatients[0] || allPatients[0];
-            if (!first) {
-              speakConfirmation(isEs ? 'No hay pacientes disponibles.' : 'No patients available.');
+          const targetPool = effectiveVisible.length > 0 ? effectiveVisible : allPatients;
+
+          if (action.selectFirst || action.selectIndex !== undefined) {
+            const idx = action.selectIndex ?? 0;
+            const picked = targetPool[idx] || allPatients[idx];
+            if (!picked) {
+              speakConfirmation(
+                isEs ? 'No encontré un paciente en esa posición.' : 'No patient found at that position.'
+              );
               return true;
             }
-            consult?.openExpedienteView();
-            nav.onSelectPatient(first.id, false);
+            if (consult?.isConsultaOpen()) {
+              consult.openExpedienteView();
+            }
+            nav.onSelectPatient(picked.id, false);
             speakConfirmation(
               isEs
-                ? `Expediente de ${first.nombre} ${first.apellidos} abierto.`
-                : `Opened chart for ${first.nombre} ${first.apellidos}.`
+                ? `Expediente de ${picked.nombre} ${picked.apellidos} abierto.`
+                : `Opened chart for ${picked.nombre} ${picked.apellidos}.`
             );
             return true;
           }
 
           if (!action.query) {
-            if (visiblePatients.length === 1) {
-              const only = visiblePatients[0];
-              consult?.openExpedienteView();
+            if (effectiveVisible.length === 1) {
+              const only = effectiveVisible[0];
+              if (consult?.isConsultaOpen()) {
+                consult.openExpedienteView();
+              }
               nav.onSelectPatient(only.id, false);
               speakConfirmation(
                 isEs
@@ -829,15 +983,26 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
               timeoutMs: VOICE_STAGE_TIMEOUT_COMMAND_MS,
               commitOnTimeout: false,
             });
-            speakConfirmation(
-              isEs ? '¿Qué paciente deseas seleccionar?' : 'Which patient would you like to select?'
-            );
+            if (activeSearch && effectiveVisible.length > 1) {
+              const names = effectiveVisible
+                .slice(0, 3)
+                .map((p) => `${p.nombre} ${p.apellidos}`)
+                .join(', ');
+              speakConfirmation(
+                isEs
+                  ? `Hay ${effectiveVisible.length} coincidencias: ${names}. Di el nombre o di primero.`
+                  : `There are ${effectiveVisible.length} matches: ${names}. Say the name or say first.`
+              );
+            } else {
+              speakConfirmation(
+                isEs ? '¿Qué paciente deseas seleccionar?' : 'Which patient would you like to select?'
+              );
+            }
             return true;
           }
 
-          const pool = visiblePatients.length > 0 ? visiblePatients : allPatients;
-          let matches = matchPatientsByVoice(action.query, pool);
-          if (matches.length === 0 && pool !== allPatients) {
+          let matches = matchPatientsByVoice(action.query, targetPool);
+          if (matches.length === 0 && targetPool !== allPatients) {
             matches = matchPatientsByVoice(action.query, allPatients);
           }
 
@@ -851,7 +1016,9 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
           }
 
           const chosen = matches[0];
-          consult?.openExpedienteView();
+          if (consult?.isConsultaOpen()) {
+            consult.openExpedienteView();
+          }
           nav.onSelectPatient(chosen.id, false);
           speakConfirmation(
             isEs
@@ -874,7 +1041,9 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
               return true;
             }
             const chosen = matches[0];
-            consult?.openExpedienteView();
+            if (consult?.isConsultaOpen()) {
+              consult.openExpedienteView();
+            }
             nav.onSelectPatient(chosen.id, false);
             speakConfirmation(
               isEs
@@ -884,11 +1053,13 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
             return true;
           }
 
-          consult?.openExpedienteView();
+          if (consult?.isConsultaOpen()) {
+            consult.openExpedienteView();
+          }
           nav.onOpenExpedienteSection();
           const selectedId = nav.getSelectedPatientId();
-          if (!selectedId && visiblePatients.length === 1) {
-            const only = visiblePatients[0];
+          if (!selectedId && effectiveVisible.length === 1) {
+            const only = effectiveVisible[0];
             nav.onSelectPatient(only.id, false);
             speakConfirmation(
               isEs
@@ -898,6 +1069,48 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
           } else {
             speakConfirmation(isEs ? 'Expediente abierto.' : 'Patient record opened.');
           }
+          return true;
+        }
+
+        case 'RETURN_TO_EXPEDIENTE': {
+          if (consult?.isConsultaOpen()) {
+            consult.openExpedienteView();
+            speakConfirmation(
+              isEs ? 'Regresando al expediente del paciente.' : 'Returning to the patient record.'
+            );
+            return true;
+          }
+          nav.onOpenExpedienteSection();
+          const selectedId = nav.getSelectedPatientId();
+          const currentPatient = selectedId
+            ? allPatients.find((p) => p.id === selectedId) || visiblePatients.find((p) => p.id === selectedId)
+            : null;
+          if (currentPatient) {
+            speakConfirmation(
+              isEs
+                ? `Regresando al expediente de ${currentPatient.nombre} ${currentPatient.apellidos}.`
+                : `Returning to ${currentPatient.nombre} ${currentPatient.apellidos}'s record.`
+            );
+          } else if (effectiveVisible.length === 1) {
+            const only = effectiveVisible[0];
+            nav.onSelectPatient(only.id, false);
+            speakConfirmation(
+              isEs
+                ? `Expediente de ${only.nombre} ${only.apellidos} abierto.`
+                : `Opened chart for ${only.nombre} ${only.apellidos}.`
+            );
+          } else {
+            speakConfirmation(isEs ? 'Regresando a expedientes.' : 'Returning to patient records.');
+          }
+          return true;
+        }
+
+        case 'CLOSE_EXPEDIENTE': {
+          if (consult?.isConsultaOpen()) {
+            consult.openExpedienteView();
+          }
+          nav.onCloseExpediente();
+          speakConfirmation(isEs ? 'Expediente cerrado.' : 'Patient record closed.');
           return true;
         }
 
@@ -934,8 +1147,8 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
             speakConfirmation(isEs ? 'Consulta abierta.' : 'Consultation opened.');
             return true;
           }
-          if (visiblePatients.length === 1) {
-            const only = visiblePatients[0];
+          if (effectiveVisible.length === 1) {
+            const only = effectiveVisible[0];
             nav.onSelectPatient(only.id, true, action.step);
             speakConfirmation(
               isEs
@@ -963,10 +1176,15 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
         case 'CLOSE_CONSULTA': {
           if (consult?.isConsultaOpen()) {
             consult.openExpedienteView();
-            speakConfirmation(isEs ? 'Regresando a datos del paciente.' : 'Returned to patient data.');
+            speakConfirmation(
+              isEs
+                ? 'Consulta cerrada. Regresando al expediente del paciente.'
+                : 'Consultation closed. Returning to patient record.'
+            );
           } else {
-            nav.onOpenExpedienteSection();
-            speakConfirmation(isEs ? 'Datos del paciente.' : 'Patient data.');
+            speakConfirmation(
+              isEs ? 'No hay una consulta abierta.' : 'There is no active consultation open.'
+            );
           }
           return true;
         }
@@ -1057,10 +1275,11 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
           clearPendingDraft();
           isArmedRef.current = true;
           setVoiceStatus('active');
-          setLastFinalTranscript(pausedWake ? `Apolonia ${trimmed}` : trimmed);
+          const displayText = pausedWake ? `Apolonia ${trimmed}` : normalizeWakeWordForDisplay(trimmed);
+          setLastFinalTranscript(displayText);
           setInterimTranscript('');
           setInterimHasApolonia(false);
-          appendLog('user', pausedWake ? `Apolonia ${trimmed}` : trimmed);
+          appendLog('user', displayText);
           odontoBridge?.onActivationChange?.(true, true);
 
           if (wake.remainder) {
@@ -1112,29 +1331,50 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
         return true;
       }
 
-      // 2. Follow-up answer for patient search / select / consulta waiting stages (no need to repeat "Apolonia"!)
+      // 2. Follow-up answer for patient search / select / consulta waiting stages (with or without repeating "Apolonia")
       if (
         activeDraft &&
-        !hasApoloniaMention(trimmed) &&
         (activeDraft.stage === 'awaiting_patient_search' ||
           activeDraft.stage === 'awaiting_patient_select' ||
           activeDraft.stage === 'awaiting_patient_consulta')
       ) {
-        // Wait for final so full surname isn't cut short on interim
-        if (!isFinalSource) return false;
-        clearPendingDraft();
-        setLastFinalTranscript(trimmed);
-        setInterimTranscript('');
-        setInterimHasApolonia(false);
-        appendLog('user', trimmed);
+        const explicitSysOverride = hasApoloniaMention(trimmed)
+          ? parseSystemVoiceCommand(trimmed, {
+              requireWakePrefix: true,
+              isConsultaOpen: Boolean(consultBridgeRef.current?.isConsultaOpen()),
+            })
+          : null;
 
-        if (activeDraft.stage === 'awaiting_patient_search') {
-          return executeSystemVoiceAction({ type: 'SEARCH_PATIENT', query: trimmed });
+        if (!explicitSysOverride) {
+          const answerText = hasApoloniaMention(trimmed)
+            ? (extractApoloniaCommandPayload(trimmed) || '').trim()
+            : trimmed;
+          if (!answerText) return false;
+          // Wait for final so full surname isn't cut short on interim
+          if (!isFinalSource) return false;
+          clearPendingDraft();
+          setLastFinalTranscript(trimmed);
+          setInterimTranscript('');
+          setInterimHasApolonia(false);
+          appendLog('user', trimmed);
+
+          if (activeDraft.stage === 'awaiting_patient_search') {
+            return executeSystemVoiceAction({ type: 'SEARCH_PATIENT', query: answerText });
+          }
+          if (activeDraft.stage === 'awaiting_patient_select') {
+            const ordIdx = extractVoiceSelectionIndex(answerText);
+            if (ordIdx !== null) {
+              return executeSystemVoiceAction({
+                type: 'SELECT_PATIENT',
+                query: '',
+                selectFirst: ordIdx === 0 ? true : undefined,
+                selectIndex: ordIdx,
+              });
+            }
+            return executeSystemVoiceAction({ type: 'SELECT_PATIENT', query: answerText });
+          }
+          return executeSystemVoiceAction({ type: 'OPEN_CONSULTA', query: answerText });
         }
-        if (activeDraft.stage === 'awaiting_patient_select') {
-          return executeSystemVoiceAction({ type: 'SELECT_PATIENT', query: trimmed });
-        }
-        return executeSystemVoiceAction({ type: 'OPEN_CONSULTA', query: trimmed });
       }
 
       // 3. UNIVERSAL "Apolonia" PAUSE-WAIT WINDOW:
@@ -1167,7 +1407,11 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
         (activeDraft.stage === 'awaiting_command' ||
           (activeDraft.stage === 'awaiting_tooth' && !activeDraft.accumulatedPayload));
 
-      const effectiveText = continuingAfterBareApolonia ? `Apolonia ${trimmed}` : trimmed;
+      const effectiveText = continuingAfterBareApolonia
+        ? `Apolonia ${trimmed}`
+        : hasApoloniaMention(trimmed)
+          ? normalizeWakeWordForDisplay(trimmed)
+          : trimmed;
 
       // 4. Help command ("Apolonia ayuda" / "Apolonia comandos") — works from anywhere!
       if (
@@ -1249,7 +1493,10 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
           !isFinalSource &&
           (sysAction.type === 'SEARCH_PATIENT' || sysAction.type === 'SELECT_PATIENT') &&
           !sysAction.query &&
-          !(sysAction.type === 'SELECT_PATIENT' && sysAction.selectFirst)
+          !(
+            sysAction.type === 'SELECT_PATIENT' &&
+            (sysAction.selectFirst || sysAction.selectIndex !== undefined)
+          )
         ) {
           return false;
         }
@@ -1364,15 +1611,20 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
         // ignore
       }
       recognitionRef.current = null;
+      recognitionActiveRef.current = false;
     }
 
     const rec = new recognitionCtor();
     rec.lang = langRef.current === 'es' ? 'es-MX' : 'en-US';
     rec.continuous = true;
     rec.interimResults = true;
-    rec.maxAlternatives = 1;
+    rec.maxAlternatives = 3;
 
     rec.onstart = () => {
+      recognitionActiveRef.current = true;
+      recognitionStartedOnceRef.current = true;
+      consecutiveRestartFailsRef.current = 0;
+      setNeedsGestureResume(false);
       setErrorMessage(null);
       setPermissionState('granted');
       startAudioMeter();
@@ -1388,7 +1640,7 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
 
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const result = event.results[i];
-        const transcript = result[0]?.transcript?.trim() || '';
+        const transcript = pickBestRecognitionAlternative(result);
         if (!transcript) continue;
 
         if (result.isFinal) {
@@ -1521,6 +1773,15 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
       const err = event.error;
       if (err === 'no-speech' || err === 'aborted') return;
       if (err === 'not-allowed' || err === 'service-not-allowed') {
+        // On iOS WebKit, background restarts after TTS or modal transitions can transiently emit
+        // not-allowed/service-not-allowed even when permission was already granted; keep the agent
+        // armed and re-attach seamlessly on the next user tap instead of shutting down the mic.
+        if (isIOSRef.current && recognitionStartedOnceRef.current && micRunningRef.current) {
+          recognitionActiveRef.current = false;
+          consecutiveRestartFailsRef.current += 1;
+          setNeedsGestureResume(true);
+          return;
+        }
         setPermissionState('denied');
         setErrorMessage(
           langRef.current === 'es'
@@ -1531,6 +1792,12 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
         return;
       }
       if (err === 'audio-capture') {
+        if (isIOSRef.current && recognitionStartedOnceRef.current && micRunningRef.current) {
+          recognitionActiveRef.current = false;
+          consecutiveRestartFailsRef.current += 1;
+          setNeedsGestureResume(true);
+          return;
+        }
         setErrorMessage(
           langRef.current === 'es'
             ? 'No se detectó ningún micrófono disponible.'
@@ -1549,13 +1816,28 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
     };
 
     rec.onend = () => {
+      const wasActive = recognitionActiveRef.current;
+      recognitionActiveRef.current = false;
       recognitionRef.current = null;
       if (micRunningRef.current) {
+        if (isIOSRef.current) {
+          if (isSpeakingRef.current) {
+            // Wait for speakConfirmation's finishSpeak handler to restart cleanly
+            return;
+          }
+          if (!wasActive) {
+            consecutiveRestartFailsRef.current += 1;
+          }
+          if (consecutiveRestartFailsRef.current >= 2) {
+            setNeedsGestureResume(true);
+            return;
+          }
+        }
         restartTimerRef.current = window.setTimeout(() => {
-          if (micRunningRef.current) {
+          if (micRunningRef.current && !recognitionActiveRef.current) {
             startRecognitionInstance();
           }
-        }, 260);
+        }, isIOSRef.current ? 420 : 260);
       } else {
         setVoiceStatus('off');
       }
@@ -1565,8 +1847,17 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
     try {
       rec.start();
     } catch {
+      recognitionActiveRef.current = false;
+      recognitionRef.current = null;
+      if (isIOSRef.current) {
+        consecutiveRestartFailsRef.current += 1;
+        if (consecutiveRestartFailsRef.current >= 2) {
+          setNeedsGestureResume(true);
+          return;
+        }
+      }
       restartTimerRef.current = window.setTimeout(() => {
-        if (micRunningRef.current) {
+        if (micRunningRef.current && !recognitionActiveRef.current) {
           startRecognitionInstance();
         }
       }, 450);
@@ -1580,6 +1871,80 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
     processRecognizedTranscript,
     turnOffMic,
   ]);
+
+  useEffect(() => {
+    startRecognitionRef.current = startRecognitionInstance;
+  }, [startRecognitionInstance]);
+
+  const resumeMicFromGesture = useCallback(() => {
+    if (!supported || !enabled || !micRunningRef.current) return;
+    if (recognitionActiveRef.current) {
+      setNeedsGestureResume(false);
+      return;
+    }
+    consecutiveRestartFailsRef.current = 0;
+    setNeedsGestureResume(false);
+    // Cancel any stalled iOS speechSynthesis so AVAudioSession immediately returns to recording
+    if (isIOSRef.current && isSpeakingRef.current && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
+      isSpeakingRef.current = false;
+      setIsSpeaking(false);
+    }
+    startRecognitionInstance();
+  }, [supported, enabled, startRecognitionInstance]);
+
+  // On iOS WebKit (especially iPhone Chrome/Safari), SpeechRecognition stopped by TTS or
+  // full-screen drawer/navigation transitions often requires a fresh user gesture to call rec.start().
+  // Automatically re-attach synchronously on the next tap anywhere (except explicit Turn-Off buttons).
+  useEffect(() => {
+    if (!isIOSRef.current || !enabled || !supported) return;
+
+    const handleUserGesture = (e: Event) => {
+      if (!micRunningRef.current || recognitionActiveRef.current || recognitionRef.current) return;
+      const now = Date.now();
+      if (now - lastGestureResumeAtRef.current < 450) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.('[data-voice-turnoff="true"]')) return;
+      lastGestureResumeAtRef.current = now;
+      consecutiveRestartFailsRef.current = 0;
+      setNeedsGestureResume(false);
+      if (isSpeakingRef.current && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        try {
+          window.speechSynthesis.cancel();
+        } catch {
+          // ignore
+        }
+        isSpeakingRef.current = false;
+        setIsSpeaking(false);
+      }
+      startRecognitionRef.current();
+    };
+
+    const handleVisibility = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        micRunningRef.current &&
+        !recognitionActiveRef.current &&
+        !recognitionRef.current
+      ) {
+        consecutiveRestartFailsRef.current = 0;
+        startRecognitionRef.current();
+      }
+    };
+
+    window.addEventListener('touchend', handleUserGesture, { capture: true, passive: true });
+    window.addEventListener('click', handleUserGesture, true);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('touchend', handleUserGesture, true);
+      window.removeEventListener('click', handleUserGesture, true);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [enabled, supported]);
 
   const activateAgent = useCallback(() => {
     if (!supported || !enabled) return;
@@ -1767,6 +2132,7 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
         lastReply,
         micLevel,
         activeMicLabel,
+        needsGestureResume,
         errorMessage,
         autoStart,
         setAutoStart,
@@ -1786,6 +2152,7 @@ export function ApoloniaVoiceProvider({ lang, enabled, children }: ProviderProps
         startStandby,
         deactivateToStandby,
         turnOffMic,
+        resumeMicFromGesture,
         toggleListening,
         cancelPendingDraft: clearPendingDraft,
         speakConfirmation,

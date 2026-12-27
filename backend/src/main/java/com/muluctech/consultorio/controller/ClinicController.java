@@ -1,6 +1,7 @@
 package com.muluctech.consultorio.controller;
 
 import com.muluctech.consultorio.dto.ClinicDtos.*;
+import com.muluctech.consultorio.security.AuthenticatedUser;
 import com.muluctech.consultorio.service.ClinicService;
 import jakarta.validation.Valid;
 import org.springframework.core.io.Resource;
@@ -8,9 +9,11 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -34,8 +37,22 @@ public class ClinicController {
     }
 
     @GetMapping("/dashboard/kpis")
-    public DashboardKpisDto kpis() {
-        return service.obtenerKpis();
+    public DashboardKpisDto kpis(Authentication auth) {
+        DashboardKpisDto raw = service.obtenerKpis();
+        boolean isAdmin = auth != null && (
+                (auth.getPrincipal() instanceof AuthenticatedUser u && "administrador".equalsIgnoreCase(u.rol()))
+                || auth.getAuthorities().stream().anyMatch(a -> "ROLE_ADMINISTRADOR".equalsIgnoreCase(a.getAuthority()))
+        );
+        if (isAdmin) {
+            return raw;
+        }
+        return new DashboardKpisDto(
+                raw.totalPacientes(),
+                raw.citasProgramadas(),
+                raw.totalConsultas(),
+                BigDecimal.ZERO,
+                BigDecimal.ZERO
+        );
     }
 
     @GetMapping("/personal")

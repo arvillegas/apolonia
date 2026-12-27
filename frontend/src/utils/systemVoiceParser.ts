@@ -4,9 +4,16 @@ import {
 } from './odontogramaVoiceParser.ts';
 
 export type SystemVoiceAction =
+  | { type: 'GO_HOME' }
+  | { type: 'SCROLL_DOWN' }
+  | { type: 'SCROLL_UP' }
+  | { type: 'SCROLL_BOTTOM' }
+  | { type: 'SCROLL_TOP' }
   | { type: 'SEARCH_PATIENT'; query: string }
-  | { type: 'SELECT_PATIENT'; query: string; selectFirst?: boolean }
+  | { type: 'SELECT_PATIENT'; query: string; selectFirst?: boolean; selectIndex?: number }
   | { type: 'OPEN_EXPEDIENTE'; query: string }
+  | { type: 'RETURN_TO_EXPEDIENTE' }
+  | { type: 'CLOSE_EXPEDIENTE' }
   | { type: 'OPEN_CONSULTA'; query: string; step?: number }
   | { type: 'CLOSE_CONSULTA' }
   | { type: 'GO_TO_CONSULTA_STEP'; step: number }
@@ -34,6 +41,28 @@ export const CONSULTA_STEP_NAMES: Record<number, { es: string; en: string }> = {
 
 function stripAccents(input: string): string {
   return input.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+function parseOrdinalIndex(raw: string): number | null {
+  const norm = stripAccents(raw.toLowerCase())
+    .replace(/[¿?¡!"'.,;:]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^(?:el\s+|la\s+|al\s+|numero\s+|opcion\s+)/, '')
+    .trim();
+
+  const map: Record<string, number> = {
+    '1': 0, uno: 0, primero: 0, primer: 0, primera: 0, first: 0,
+    '2': 1, dos: 1, segundo: 1, segunda: 1, second: 1,
+    '3': 2, tres: 2, tercero: 2, tercer: 2, tercera: 2, third: 2,
+    '4': 3, cuatro: 3, cuarto: 3, cuarta: 3, fourth: 3,
+    '5': 4, cinco: 4, quinto: 4, quinta: 4, fifth: 4,
+  };
+  return norm in map ? map[norm] : null;
+}
+
+export function extractVoiceSelectionIndex(raw: string): number | null {
+  return parseOrdinalIndex(raw);
 }
 
 function cleanQueryText(raw: string): string {
@@ -64,7 +93,7 @@ function parseStepNumberWord(cleaned: string): number | null {
 }
 
 function parseNamedConsultaStep(cleaned: string): number | null {
-  const navPrefix = '(?:(?:ir\\s+a|abrir|abre|mostrar|muestra|ver|pasar\\s+a|cambiar\\s+a|pestana(?:\\s+de)?|seccion(?:\\s+de)?)\\s+)?(?:el\\s+|la\\s+|las\\s+|los\\s+)?';
+  const navPrefix = '(?:(?:ir\\s+al?|ve\\s+al?|abrir|abre|mostrar|muestra|ver|pasar\\s+al?|cambiar\\s+al?|entrar?\\s+al?|pestana(?:\\s+de)?|seccion(?:\\s+de)?)\\s+)?(?:el\\s+|la\\s+|las\\s+|los\\s+)?';
 
   // Step 1: Historial de Consultas
   if (
@@ -78,21 +107,25 @@ function parseNamedConsultaStep(cleaned: string): number | null {
   // Step 2: Fotos Clínicas (avoid colliding with camera verbs like "toma foto", "guarda foto", "activa camara")
   if (
     new RegExp(
-      `^${navPrefix}(?:fotos(?:\\s+clinicas)?|fotografias(?:\\s+clinicas)?|radiografias|galeria(?:\\s+clinica)?|clinical\\s+photos)$`
+      `^${navPrefix}(?:fotos(?:\\s+clinicas)?|foto\\s*grafias(?:\\s+clinicas)?|radio\\s*grafias?|galeria(?:\\s+clinica)?|clinical\\s+photos)$`
     ).test(cleaned)
   ) {
     return 2;
   }
 
-  // Step 3: Odontograma (must NOT match "guardar odontograma")
-  if (new RegExp(`^${navPrefix}(?:odontograma|odontogram)$`).test(cleaned)) {
+  // Step 3: Odontograma (must NOT match "guardar odontograma"; tolerates ASR splits like "odonto grama")
+  if (
+    new RegExp(
+      `^${navPrefix}(?:odonto\\s*gramas?|odonto\\s*gram|adonto\\s*gramas?|donto\\s*gramas?|autograma|odonto)$`
+    ).test(cleaned)
+  ) {
     return 3;
   }
 
   // Step 4: Tratamientos / Plan de tratamiento
   if (
     new RegExp(
-      `^${navPrefix}(?:tratamientos?|plan\\s+de\\s+tratamientos?|presupuestos?|treatments?)$`
+      `^${navPrefix}(?:tratamientos?|plan\\s+de\\s+tratamientos?|pre\\s*supuestos?|treatments?)$`
     ).test(cleaned)
   ) {
     return 4;
@@ -101,7 +134,7 @@ function parseNamedConsultaStep(cleaned: string): number | null {
   // Step 5: Generar Recetas
   if (
     new RegExp(
-      `^${navPrefix}(?:generar\\s+recetas?|recetas?(?:\\s+medicas?)?|prescripcion(?:es)?|prescriptions?)$`
+      `^${navPrefix}(?:generar\\s+recetas?|recetas?(?:\\s+medicas?)?|pre\\s*scripcion(?:es)?|prescriptions?)$`
     ).test(cleaned)
   ) {
     return 5;
@@ -187,15 +220,83 @@ export function parseSystemVoiceCommand(
     return { type: 'GO_TO_CONSULTA_STEP', step: stepByName };
   }
 
-  // 3. Close Consultation / Return to Datos del Paciente
+  // 2b. Page scroll commands (for Datos del Paciente & Consulta hands-free navigation)
+  // Check TOP & BOTTOM before GO_HOME and before incremental UP / DOWN!
   if (
-    /^(?:cerrar|salir\s+de|volver\s+de)\s+(?:la\s+)?consulta$/.test(cleaned) ||
-    /^(?:abrir\s+|ver\s+|ir\s+a\s+)?datos\s+del\s+paciente$/.test(cleaned)
+    /^(?:(?:ir|ve|subir|sube|regresar|regresa|volver|vuelve|scroll(?:ear)?|deslizar?|desplazar?)\s+)?(?:(?:a\s+la\s+|al\s+|hacia\s+|para\s+)?(?:inicio\s+del\s+scroll|principio(?:\s+de\s+la\s+pagina|\s+del\s+scroll)?|inicio\s+de\s+la\s+pagina|tope)|(?:hasta\s+arriba|arriba\s+del\s+todo|todo\s+arriba)|(?:subir|sube)\s+(?:todo|hasta\s+arriba)|(?:regresar|regresa|volver|vuelve|ir)\s+(?:hasta\s+)?arriba|scroll\s+al\s+inicio)$/.test(
+      cleaned
+    ) ||
+    /^(?:(?:scroll|go|back|return)\s+(?:to\s+)?)?(?:the\s+)?top$/.test(cleaned)
+  ) {
+    return { type: 'SCROLL_TOP' };
+  }
+
+  if (
+    /^(?:(?:ir|ve|bajar|baja|scroll(?:ear)?|deslizar?|desplazar?)\s+)?(?:(?:hasta\s+abajo|abajo\s+del\s+todo|todo\s+abajo)|(?:al\s+)?final(?:\s+de\s+la\s+pagina|\s+del\s+scroll)?|(?:bajar|baja)\s+(?:todo|hasta\s+abajo))$/.test(
+      cleaned
+    ) ||
+    /^(?:(?:scroll|go)\s+(?:to\s+)?)?(?:the\s+)?bottom$/.test(cleaned)
+  ) {
+    return { type: 'SCROLL_BOTTOM' };
+  }
+
+  if (
+    /^(?:(?:bajar|baja)(?:\s+(?:la\s+)?(?:pantalla|pagina)|(?:\s+el)?\s+scroll|\s+(?:un\s+poco|mas))?|(?:(?:scroll(?:ear)?|deslizar?|desplazar?|mover)\s+)?(?:(?:para|hacia)\s+)?abajo|scroll\s+down|page\s+down)$/.test(
+      cleaned
+    )
+  ) {
+    return { type: 'SCROLL_DOWN' };
+  }
+
+  if (
+    /^(?:(?:subir|sube)(?:\s+(?:la\s+)?(?:pantalla|pagina)|(?:\s+el)?\s+scroll|\s+(?:un\s+poco|mas))?|(?:(?:scroll(?:ear)?|deslizar?|desplazar?|mover)\s+)?(?:(?:para|hacia)\s+)?arriba|scroll\s+up|page\s+up)$/.test(
+      cleaned
+    )
+  ) {
+    return { type: 'SCROLL_UP' };
+  }
+
+  // 3. Go to Home page ("Apolonia regresar a la página de inicio" / "Apolonia ir a inicio" / "Apolonia inicio")
+  if (
+    /^(?:(?:regresar|regresa|volver|vuelve|ir|ve|abrir|abre|mostrar|muestra)\s+(?:a\s+la\s+|al\s+|a\s+|la\s+)?)?(?:pagina\s+de\s+inicio|pantalla\s+de\s+inicio|inicio|agenda\s+del\s+dia)$/.test(
+      cleaned
+    ) ||
+    /^(?:(?:go|back|return)\s+(?:to\s+)?)?home(?:\s+page)?$/.test(cleaned)
+  ) {
+    return { type: 'GO_HOME' };
+  }
+
+  // 4. Close Consultation / Return to Datos del Paciente
+  if (
+    /^(?:cerrar|cierra|salir\s+de|sal\s+de|volver\s+de|regresar\s+de)\s+(?:la\s+)?consulta$/.test(cleaned) ||
+    /^(?:(?:regresar|regresa|volver|vuelve|ir|abrir|ver)\s+(?:a\s+(?:los\s+)?)?)?datos\s+del\s+paciente$/.test(
+      cleaned
+    ) ||
+    /^(?:close|exit)\s+consultation$/.test(cleaned)
   ) {
     return { type: 'CLOSE_CONSULTA' };
   }
 
-  // 4. Open Consultation (optionally with patient name: "Apolonia abrir consulta Camila")
+  // 5. Close Expediente ("Apolonia cerrar expediente" / "Apolonia salir del expediente")
+  if (
+    /^(?:cerrar|cierra|salir\s+de)\s+(?:el\s+|del\s+)?(?:expediente(?:\s+(?:del\s+)?paciente)?|paciente)$/.test(
+      cleaned
+    ) ||
+    /^(?:salir|sal)\s+del\s+expediente(?:\s+(?:del\s+)?paciente)?$/.test(cleaned) ||
+    /^(?:close|exit)\s+(?:the\s+)?(?:patient\s+)?(?:chart|record)$/.test(cleaned)
+  ) {
+    return { type: 'CLOSE_EXPEDIENTE' };
+  }
+
+  // 6. Return to Expediente ("Apolonia regresar a expediente" / "Apolonia volver al expediente")
+  if (
+    /^(?:regresar|regresa|volver|vuelve)\s+(?:al?\s+)?expedientes?(?:\s+(?:del\s+)?paciente)?$/.test(cleaned) ||
+    /^(?:back|return)\s+to\s+(?:the\s+)?(?:patient\s+)?(?:chart|record)$/.test(cleaned)
+  ) {
+    return { type: 'RETURN_TO_EXPEDIENTE' };
+  }
+
+  // 7. Open Consultation (optionally with patient name: "Apolonia abrir consulta Camila")
   const openConsultaMatch = cleaned.match(
     /^(?:(?:abrir|abre|iniciar|inicia|empezar|empieza|comenzar|nueva|entrar\s+a|ir\s+a)\s+)?(?:la\s+)?consulta(?:\s+(?:de\s+|del\s+|con\s+|para\s+)?(?:paciente\s+)?(.+))?$/
   );
@@ -204,7 +305,7 @@ export function parseSystemVoiceCommand(
     return { type: 'OPEN_CONSULTA', query: tail };
   }
 
-  // 5. Open Expediente directly (optionally with patient name/code: "Apolonia abrir expediente Camila")
+  // 8. Open Expediente directly (optionally with patient name/code: "Apolonia abrir expediente Camila")
   const openExpMatch = cleaned.match(
     /^(?:(?:abrir|abre|ver|mostrar|muestra|ir\s+a)\s+)?(?:el\s+|los\s+)?expedientes?(?:\s+(?:de\s+|del\s+)?(?:paciente\s+)?(.+))?$/
   );
@@ -213,31 +314,48 @@ export function parseSystemVoiceCommand(
     return { type: 'OPEN_EXPEDIENTE', query: tail };
   }
 
-  // 6. Select patient & open expediente ("Apolonia seleccionar paciente Camila" / "Apolonia abrir paciente Camila")
+  // 9. Select patient & open expediente ("Apolonia seleccionar paciente Camila" / "Apolonia abrir paciente Camila")
   const selectPatientMatch = cleaned.match(
     /^(?:seleccionar?|selecciona|elegir|elige|escoger|escoge|abrir|abre)\s+(?:al?\s+|el\s+|la\s+)?paciente(?:\s+(.+))?$/
   );
   if (selectPatientMatch) {
-    const tail = selectPatientMatch[1] ? cleanQueryText(selectPatientMatch[1]) : '';
-    if (/^(?:primero|primer|primera|uno|1)$/.test(tail)) {
-      return { type: 'SELECT_PATIENT', query: '', selectFirst: true };
+    const rawTail = selectPatientMatch[1] ? selectPatientMatch[1].trim() : '';
+    const ordIdx = rawTail ? parseOrdinalIndex(rawTail) : null;
+    if (ordIdx !== null) {
+      return {
+        type: 'SELECT_PATIENT',
+        query: '',
+        selectFirst: ordIdx === 0 ? true : undefined,
+        selectIndex: ordIdx,
+      };
     }
+    const tail = rawTail ? cleanQueryText(rawTail) : '';
     return { type: 'SELECT_PATIENT', query: tail };
   }
 
-  // Short "Apolonia seleccionar primero" / "Apolonia seleccionar a Camila"
+  // Short "Apolonia seleccionar primero" / "Apolonia seleccionar a Camila" / "Apolonia seleccionar"
+  if (/^(?:seleccionar|selecciona|elegir|elige)$/.test(cleaned) && !isConsultaOpen) {
+    return { type: 'SELECT_PATIENT', query: '' };
+  }
   const selectShortMatch = cleaned.match(/^(?:seleccionar?|selecciona|elegir|elige)\s+(?:al?\s+)?(.+)$/);
   if (selectShortMatch && !isConsultaOpen) {
-    const tail = cleanQueryText(selectShortMatch[1]);
-    if (/^(?:primero|primer|primera|uno|1)$/.test(tail)) {
-      return { type: 'SELECT_PATIENT', query: '', selectFirst: true };
+    const rawTail = selectShortMatch[1].trim();
+    const ordIdx = parseOrdinalIndex(rawTail);
+    if (ordIdx !== null) {
+      return {
+        type: 'SELECT_PATIENT',
+        query: '',
+        selectFirst: ordIdx === 0 ? true : undefined,
+        selectIndex: ordIdx,
+      };
     }
+    const tail = cleanQueryText(rawTail);
     if (tail && !/\b(?:herramienta|caries|resina|sellante|fractura|corona|endodoncia)\b/.test(tail)) {
       return { type: 'SELECT_PATIENT', query: tail };
     }
   }
 
-  // 7. Search patient ("Apolonia buscar paciente Camila" / "Apolonia buscar paciente")
+  // 10. Search patient ("Apolonia buscar paciente Camila" / "Apolonia buscar paciente")
   const searchPatientMatch = cleaned.match(
     /^(?:buscar|busca|encontrar|encuentra|filtrar|filtra)\s+(?:al?\s+|el\s+|la\s+)?(?:paciente|pacientes)(?:\s+(.+))?$/
   );
@@ -342,7 +460,7 @@ export function getSystemFastExecDelayMs(
   if (
     (action.type === 'SEARCH_PATIENT' || action.type === 'SELECT_PATIENT') &&
     !action.query &&
-    !(action.type === 'SELECT_PATIENT' && action.selectFirst)
+    !(action.type === 'SELECT_PATIENT' && (action.selectFirst || action.selectIndex !== undefined))
   ) {
     return null;
   }
@@ -361,6 +479,16 @@ export function getSystemFastExecDelayMs(
   // "Apolonia abrir expediente" / "Apolonia abrir consulta" without name -> short grace period in case name follows
   if (action.type === 'OPEN_EXPEDIENTE' || action.type === 'OPEN_CONSULTA') {
     return 1000;
+  }
+
+  // Scroll commands -> extra snappy!
+  if (
+    action.type === 'SCROLL_DOWN' ||
+    action.type === 'SCROLL_UP' ||
+    action.type === 'SCROLL_BOTTOM' ||
+    action.type === 'SCROLL_TOP'
+  ) {
+    return 350;
   }
 
   // Step switches & next/prev -> snappy!

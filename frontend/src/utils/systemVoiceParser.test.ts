@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  extractVoiceSelectionIndex,
   getSystemFastExecDelayMs,
   matchPatientsByVoice,
   parseSystemVoiceCommand,
@@ -30,6 +31,17 @@ test('parses patient search, selection, expediente, and consultation commands', 
     type: 'SELECT_PATIENT',
     query: '',
     selectFirst: true,
+    selectIndex: 0,
+  });
+  assert.deepEqual(parseSystemVoiceCommand('Apolonia seleccionar segundo'), {
+    type: 'SELECT_PATIENT',
+    query: '',
+    selectFirst: undefined,
+    selectIndex: 1,
+  });
+  assert.deepEqual(parseSystemVoiceCommand('Apolonia seleccionar paciente'), {
+    type: 'SELECT_PATIENT',
+    query: '',
   });
   assert.deepEqual(parseSystemVoiceCommand('Apolonia abrir expediente'), {
     type: 'OPEN_EXPEDIENTE',
@@ -50,6 +62,36 @@ test('parses patient search, selection, expediente, and consultation commands', 
   assert.deepEqual(parseSystemVoiceCommand('Apolonia cerrar consulta'), {
     type: 'CLOSE_CONSULTA',
   });
+  assert.deepEqual(parseSystemVoiceCommand('Apolonia cierra la consulta'), {
+    type: 'CLOSE_CONSULTA',
+  });
+  assert.deepEqual(parseSystemVoiceCommand('Apolonia salir de la consulta'), {
+    type: 'CLOSE_CONSULTA',
+  });
+  assert.deepEqual(parseSystemVoiceCommand('Apolonia regresar a la página de inicio'), {
+    type: 'GO_HOME',
+  });
+  assert.deepEqual(parseSystemVoiceCommand('Apolonia volver a inicio'), {
+    type: 'GO_HOME',
+  });
+  assert.deepEqual(parseSystemVoiceCommand('Apolonia inicio'), {
+    type: 'GO_HOME',
+  });
+  assert.deepEqual(parseSystemVoiceCommand('Apolonia cerrar expediente'), {
+    type: 'CLOSE_EXPEDIENTE',
+  });
+  assert.deepEqual(parseSystemVoiceCommand('Apolonia salir del expediente'), {
+    type: 'CLOSE_EXPEDIENTE',
+  });
+  assert.deepEqual(parseSystemVoiceCommand('Apolonia regresar a expediente'), {
+    type: 'RETURN_TO_EXPEDIENTE',
+  });
+  assert.deepEqual(parseSystemVoiceCommand('Apolonia volver al expediente'), {
+    type: 'RETURN_TO_EXPEDIENTE',
+  });
+  assert.equal(extractVoiceSelectionIndex('el primero'), 0);
+  assert.equal(extractVoiceSelectionIndex('segundo'), 1);
+  assert.equal(extractVoiceSelectionIndex('Camila'), null);
 });
 
 test('parses all 8 consultation step commands by name and number without colliding with odontogram/camera', () => {
@@ -58,6 +100,11 @@ test('parses all 8 consultation step commands by name and number without collidi
   assert.deepEqual(parseSystemVoiceCommand('Apolonia fotos clínicas'), { type: 'GO_TO_CONSULTA_STEP', step: 2 });
   assert.deepEqual(parseSystemVoiceCommand('Apolonia paso dos'), { type: 'GO_TO_CONSULTA_STEP', step: 2 });
   assert.deepEqual(parseSystemVoiceCommand('Apolonia odontograma'), { type: 'GO_TO_CONSULTA_STEP', step: 3 });
+  assert.deepEqual(parseSystemVoiceCommand('Apolonia Odonto Grama'), { type: 'GO_TO_CONSULTA_STEP', step: 3 });
+  assert.deepEqual(parseSystemVoiceCommand('Apolonia ir al odonto grama'), { type: 'GO_TO_CONSULTA_STEP', step: 3 });
+  assert.deepEqual(parseSystemVoiceCommand('Apolonia abrir odontograma'), { type: 'GO_TO_CONSULTA_STEP', step: 3 });
+  assert.deepEqual(parseSystemVoiceCommand('Apolonia paso 3 odontograma'), { type: 'GO_TO_CONSULTA_STEP', step: 3 });
+  assert.deepEqual(parseSystemVoiceCommand('Polonia Odonto Grama'), { type: 'GO_TO_CONSULTA_STEP', step: 3 });
   assert.deepEqual(parseSystemVoiceCommand('Apolonia tratamientos'), { type: 'GO_TO_CONSULTA_STEP', step: 4 });
   assert.deepEqual(parseSystemVoiceCommand('Apolonia plan de tratamiento'), { type: 'GO_TO_CONSULTA_STEP', step: 4 });
   assert.deepEqual(parseSystemVoiceCommand('Apolonia generar recetas'), { type: 'GO_TO_CONSULTA_STEP', step: 5 });
@@ -70,6 +117,7 @@ test('parses all 8 consultation step commands by name and number without collidi
 
   // Must NOT collide with odontogram or camera actions
   assert.equal(parseSystemVoiceCommand('Apolonia guardar odontograma'), null);
+  assert.equal(parseSystemVoiceCommand('Apolonia guardar odonto grama'), null);
   assert.equal(parseSystemVoiceCommand('Apolonia nota en pieza 26 dolor al frío'), null);
   assert.equal(parseSystemVoiceCommand('Apolonia toma foto'), null);
   assert.equal(parseSystemVoiceCommand('Apolonia activa cámara'), null);
@@ -96,6 +144,34 @@ test('fast interim delay waits when patient name is not yet dictated', () => {
   assert.equal(getSystemFastExecDelayMs('Apolonia buscar paciente', false), null);
   assert.equal(getSystemFastExecDelayMs('Apolonia seleccionar paciente', false), null);
   assert.equal(getSystemFastExecDelayMs('Apolonia buscar paciente Camila', false), 1100);
+  assert.equal(getSystemFastExecDelayMs('Apolonia regresar a inicio', false), 500);
+  assert.equal(getSystemFastExecDelayMs('Apolonia cerrar consulta', true), 500);
+  assert.equal(getSystemFastExecDelayMs('Apolonia cerrar expediente', false), 500);
+  assert.equal(getSystemFastExecDelayMs('Apolonia regresar a expediente', true), 500);
+  assert.equal(getSystemFastExecDelayMs('Apolonia bajar', false), 350);
+  assert.equal(getSystemFastExecDelayMs('Apolonia hasta abajo', true), 350);
   assert.equal(getSystemFastExecDelayMs('Apolonia paso 3', true), 500);
   assert.equal(getSystemFastExecDelayMs('Apolonia odontograma', true), 500);
+});
+
+test('parses scroll up/down/top/bottom commands without colliding with Go Home', () => {
+  assert.deepEqual(parseSystemVoiceCommand('Apolonia bajar'), { type: 'SCROLL_DOWN' });
+  assert.deepEqual(parseSystemVoiceCommand('Apolonia scroll para abajo'), { type: 'SCROLL_DOWN' });
+  assert.deepEqual(parseSystemVoiceCommand('Apolonia scrollear hacia abajo'), { type: 'SCROLL_DOWN' });
+  assert.deepEqual(parseSystemVoiceCommand('Apolonia para abajo'), { type: 'SCROLL_DOWN' });
+  assert.deepEqual(parseSystemVoiceCommand('Apolonia subir'), { type: 'SCROLL_UP' });
+  assert.deepEqual(parseSystemVoiceCommand('Apolonia scroll para arriba'), { type: 'SCROLL_UP' });
+  assert.deepEqual(parseSystemVoiceCommand('Apolonia scrollear hacia arriba'), { type: 'SCROLL_UP' });
+  assert.deepEqual(parseSystemVoiceCommand('Apolonia ir hasta abajo'), { type: 'SCROLL_BOTTOM' });
+  assert.deepEqual(parseSystemVoiceCommand('Apolonia hasta abajo'), { type: 'SCROLL_BOTTOM' });
+  assert.deepEqual(parseSystemVoiceCommand('Apolonia ir al final'), { type: 'SCROLL_BOTTOM' });
+  assert.deepEqual(parseSystemVoiceCommand('Apolonia regresar al inicio del scroll'), { type: 'SCROLL_TOP' });
+  assert.deepEqual(parseSystemVoiceCommand('Apolonia inicio del scroll'), { type: 'SCROLL_TOP' });
+  assert.deepEqual(parseSystemVoiceCommand('Apolonia ir hasta arriba'), { type: 'SCROLL_TOP' });
+  assert.deepEqual(parseSystemVoiceCommand('Apolonia subir todo'), { type: 'SCROLL_TOP' });
+
+  // Must NOT hijack Go Home
+  assert.deepEqual(parseSystemVoiceCommand('Apolonia regresar a la página de inicio'), { type: 'GO_HOME' });
+  assert.deepEqual(parseSystemVoiceCommand('Apolonia regresar a inicio'), { type: 'GO_HOME' });
+  assert.deepEqual(parseSystemVoiceCommand('Apolonia inicio'), { type: 'GO_HOME' });
 });

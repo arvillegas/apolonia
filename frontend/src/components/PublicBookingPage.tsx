@@ -26,6 +26,7 @@ import type {
 interface Props {
   lang: Lang;
   onToggleLang: () => void;
+  onGoToHome?: () => void;
   onGoToLogin: () => void;
 }
 
@@ -40,7 +41,7 @@ function toYmd(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
-export function PublicBookingPage({ lang, onToggleLang, onGoToLogin }: Props) {
+export function PublicBookingPage({ lang, onToggleLang, onGoToHome, onGoToLogin }: Props) {
   const isEs = lang === 'es';
 
   const [loadingInfo, setLoadingInfo] = useState(true);
@@ -202,23 +203,41 @@ export function PublicBookingPage({ lang, onToggleLang, onGoToLogin }: Props) {
       {/* Header */}
       <header className="sticky top-0 z-40 bg-obsidian/90 backdrop-blur-md border-b border-white/10">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-20 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <img
-              src="/apolonia-icon.png"
-              alt="Apolonia"
-              className="w-11 h-11 rounded-xl bg-white p-1 object-contain border border-cyanBrand/40 shadow-cyan-glow shrink-0"
-            />
-            <div className="flex flex-col leading-none">
-              <div className="flex items-center gap-2">
-                <span className="font-display font-extrabold text-xl tracking-tight text-white">Apolonia</span>
-                <span className="hidden sm:inline-block px-2 py-0.5 rounded-full bg-cyanBrand/15 text-cyanBrand text-[10px] font-bold uppercase tracking-wider">
-                  {isEs ? 'Agenda en Línea' : 'Online Booking'}
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            {onGoToHome && (
+              <button
+                type="button"
+                onClick={onGoToHome}
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-card border border-white/15 hover:border-cyanBrand/60 text-xs font-bold text-slate-200 hover:text-cyanBrand transition-all cursor-pointer shrink-0"
+              >
+                <ArrowLeft className="w-3.5 h-3.5 text-cyanBrand" />
+                <span className="hidden sm:inline">{isEs ? 'Inicio' : 'Home'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onGoToHome ?? onGoToLogin}
+              className="flex items-center gap-2.5 sm:gap-3 text-left min-w-0 cursor-pointer"
+            >
+              <img
+                src="/apolonia-icon.png"
+                alt="Apolonia"
+                className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-white p-1 object-contain border border-cyanBrand/40 shadow-cyan-glow shrink-0"
+              />
+              <div className="flex flex-col leading-none min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="font-display font-extrabold text-lg sm:text-xl tracking-tight text-white truncate">
+                    Apolonia
+                  </span>
+                  <span className="hidden md:inline-block px-2 py-0.5 rounded-full bg-cyanBrand/15 text-cyanBrand text-[10px] font-bold uppercase tracking-wider">
+                    {isEs ? 'Agenda en Línea' : 'Online Booking'}
+                  </span>
+                </div>
+                <span className="font-display font-bold text-[9px] sm:text-[10px] tracking-[0.18em] text-cyanBrand uppercase mt-0.5 truncate">
+                  {isEs ? 'CLÍNICAS DENTALES' : 'DENTAL CLINICS'}
                 </span>
               </div>
-              <span className="font-display font-bold text-[10px] tracking-[0.18em] text-cyanBrand uppercase mt-0.5">
-                {isEs ? 'CLÍNICAS DENTALES' : 'DENTAL CLINICS'}
-              </span>
-            </div>
+            </button>
           </div>
 
           <div className="flex items-center gap-2">

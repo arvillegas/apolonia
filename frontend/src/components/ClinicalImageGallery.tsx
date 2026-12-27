@@ -1,5 +1,19 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Calendar, ChevronLeft, ChevronRight, Download, Eye, FileImage, FileText, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Eye,
+  FileImage,
+  FileText,
+  Maximize2,
+  Minimize2,
+  RotateCcw,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
 import { api } from '../services/api';
 import type { Lang } from '../i18n/translations';
 import type { ArchivoClinico, CatalogoTipoArchivo, ConsultaEvolucion } from '../types/clinic';
@@ -72,6 +86,80 @@ export function ClinicalImageGallery({
   const isEs = lang === 'es';
   const [previews, setPreviews] = useState<Record<string, string>>({});
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
+  const [isPseudoFullscreen, setIsPseudoFullscreen] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [isDragging, setIsDragging] = useState(false);
+
+  const lightboxRef = useRef<HTMLDivElement | null>(null);
+  const dragStartRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
+
+  const isFullscreen = isNativeFullscreen || isPseudoFullscreen;
+
+  const resetZoomAndPan = useCallback(() => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+    setIsDragging(false);
+    dragStartRef.current = null;
+  }, []);
+
+  const adjustZoom = useCallback((delta: number) => {
+    setZoom((prev) => {
+      const next = Math.min(4, Math.max(1, Math.round((prev + delta) * 100) / 100));
+      if (next <= 1) {
+        setPan({ x: 0, y: 0 });
+      }
+      return next;
+    });
+  }, []);
+
+  const closeLightbox = useCallback(() => {
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    }
+    setIsPseudoFullscreen(false);
+    resetZoomAndPan();
+    setLightboxIndex(null);
+  }, [resetZoomAndPan]);
+
+  const toggleFullscreen = useCallback(async () => {
+    const el = lightboxRef.current;
+    if (!el) return;
+
+    if (document.fullscreenElement) {
+      try {
+        await document.exitFullscreen();
+      } catch {
+        setIsNativeFullscreen(false);
+      }
+      return;
+    }
+
+    if (isPseudoFullscreen) {
+      setIsPseudoFullscreen(false);
+      return;
+    }
+
+    if (typeof el.requestFullscreen === 'function') {
+      try {
+        await el.requestFullscreen();
+        return;
+      } catch {
+        // Fallback to full-viewport mode when browser restricts native fullscreen
+      }
+    }
+    setIsPseudoFullscreen(true);
+  }, [isPseudoFullscreen]);
+
+  // Sync native browser fullscreen state
+  useEffect(() => {
+    function onFullscreenChange() {
+      setIsNativeFullscreen(Boolean(document.fullscreenElement));
+    }
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -213,36 +301,59 @@ export function ClinicalImageGallery({
       : null;
 
   const goPrev = useCallback(() => {
+    resetZoomAndPan();
     setLightboxIndex((curr) => {
       if (curr === null || navigablePhotos.length <= 1) return curr;
       return (curr - 1 + navigablePhotos.length) % navigablePhotos.length;
     });
-  }, [navigablePhotos.length]);
+  }, [navigablePhotos.length, resetZoomAndPan]);
 
   const goNext = useCallback(() => {
+    resetZoomAndPan();
     setLightboxIndex((curr) => {
       if (curr === null || navigablePhotos.length <= 1) return curr;
       return (curr + 1) % navigablePhotos.length;
     });
-  }, [navigablePhotos.length]);
+  }, [navigablePhotos.length, resetZoomAndPan]);
 
-  // Keyboard navigation while enlarged lightbox is open
+  // Keyboard navigation, fullscreen & zoom shortcuts while enlarged lightbox is open
   useEffect(() => {
     if (lightboxIndex === null) return;
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') {
-        setLightboxIndex(null);
+        if (isPseudoFullscreen) {
+          e.preventDefault();
+          setIsPseudoFullscreen(false);
+          return;
+        }
+        if (document.fullscreenElement) {
+          // Browser exits native fullscreen automatically on Escape; keep lightbox open
+          return;
+        }
+        closeLightbox();
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
         goPrev();
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
         goNext();
+      } else if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        void toggleFullscreen();
+      } else if (e.key === '+' || e.key === '=') {
+        e.preventDefault();
+        adjustZoom(0.5);
+      } else if (e.key === '-' || e.key === '_') {
+        e.preventDefault();
+        adjustZoom(-0.5);
+      } else if (e.key === '0') {
+        e.preventDefault();
+        resetZoomAndPan();
       }
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [lightboxIndex, goPrev, goNext]);
+  }, [lightboxIndex, isPseudoFullscreen, closeLightbox, goPrev, goNext, toggleFullscreen, adjustZoom, resetZoomAndPan]);
 
   // Keep index valid if archivos change
   useEffect(() => {
@@ -276,7 +387,10 @@ export function ClinicalImageGallery({
         {previewUrl && navIdx !== undefined ? (
           <button
             type="button"
-            onClick={() => setLightboxIndex(navIdx)}
+            onClick={() => {
+              resetZoomAndPan();
+              setLightboxIndex(navIdx);
+            }}
             className="relative group w-full h-40 bg-black/50 overflow-hidden cursor-pointer"
           >
             <img
@@ -381,19 +495,32 @@ export function ClinicalImageGallery({
 
       {activePhoto && lightboxIndex !== null && (
         <div
+          ref={lightboxRef}
           role="dialog"
           aria-modal="true"
           aria-label={activePhoto.titulo}
-          onClick={() => setLightboxIndex(null)}
-          className="fixed inset-0 z-[60] bg-black/90 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
+          onClick={() => {
+            if (!isFullscreen) closeLightbox();
+          }}
+          className={`fixed inset-0 z-[70] bg-black/95 backdrop-blur-sm flex items-center justify-center ${
+            isFullscreen ? 'p-0' : 'p-2 sm:p-4 lg:p-6'
+          }`}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="max-w-5xl w-full rounded-3xl bg-card border border-white/15 overflow-hidden shadow-2xl flex flex-col max-h-[92vh]"
+            className={`w-full overflow-hidden shadow-2xl flex flex-col ${
+              isFullscreen
+                ? 'h-screen max-w-none max-h-none rounded-none border-0 bg-black'
+                : 'max-w-6xl rounded-3xl bg-card border border-white/15 max-h-[94vh]'
+            }`}
           >
             {/* Lightbox Header */}
-            <div className="px-4 sm:px-5 py-3.5 border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
-              <div className="min-w-0 space-y-0.5">
+            <div
+              className={`px-3 sm:px-5 py-3 border-b border-white/10 flex flex-wrap items-center justify-between gap-2.5 shrink-0 ${
+                isFullscreen ? 'bg-black/85' : ''
+              }`}
+            >
+              <div className="min-w-0 space-y-0.5 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="px-2 py-0.5 rounded-md bg-cyanBrand/20 border border-cyanBrand/40 text-cyanBrand font-mono text-[11px] font-bold">
                     {lightboxIndex + 1} / {navigablePhotos.length}
@@ -403,9 +530,87 @@ export function ClinicalImageGallery({
                 <p className="text-xs text-cyanBrand/90 font-medium truncate">
                   {activePhoto.fechaLabel} · {activePhoto.motivoLabel}
                 </p>
-                <p className="text-[11px] text-slate-400 truncate">{activePhoto.sub}</p>
+                {!isFullscreen && (
+                  <p className="text-[11px] text-slate-400 truncate">{activePhoto.sub}</p>
+                )}
               </div>
-              <div className="flex items-center gap-1.5 shrink-0">
+
+              {/* Zoom + Fullscreen + Download + Close Controls */}
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                {/* Zoom Controls */}
+                <div className="inline-flex items-center rounded-xl bg-obsidian/90 border border-white/15 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => adjustZoom(-0.5)}
+                    disabled={zoom <= 1}
+                    title={isEs ? 'Alejar (-)' : 'Zoom out (-)'}
+                    aria-label={isEs ? 'Alejar imagen' : 'Zoom out'}
+                    className="p-1.5 rounded-lg text-slate-200 hover:bg-white/10 hover:text-cyanBrand disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    <ZoomOut className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={resetZoomAndPan}
+                    title={isEs ? 'Restablecer zoom a 100% (0)' : 'Reset zoom to 100% (0)'}
+                    className="px-2 py-1 text-[11px] font-mono font-bold text-cyanBrand hover:bg-white/10 rounded-lg min-w-[46px] text-center cursor-pointer"
+                  >
+                    {Math.round(zoom * 100)}%
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => adjustZoom(0.5)}
+                    disabled={zoom >= 4}
+                    title={isEs ? 'Acercar (+)' : 'Zoom in (+)'}
+                    aria-label={isEs ? 'Acercar imagen' : 'Zoom in'}
+                    className="p-1.5 rounded-lg text-slate-200 hover:bg-white/10 hover:text-cyanBrand disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    <ZoomIn className="w-4 h-4" />
+                  </button>
+                  {zoom > 1 && (
+                    <button
+                      type="button"
+                      onClick={resetZoomAndPan}
+                      title={isEs ? 'Restablecer vista (0)' : 'Reset view (0)'}
+                      aria-label={isEs ? 'Restablecer zoom' : 'Reset zoom'}
+                      className="p-1.5 rounded-lg text-amber-300 hover:bg-white/10 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Fullscreen Toggle */}
+                <button
+                  type="button"
+                  onClick={() => void toggleFullscreen()}
+                  title={
+                    isFullscreen
+                      ? isEs
+                        ? 'Salir de pantalla completa (F / Esc)'
+                        : 'Exit fullscreen (F / Esc)'
+                      : isEs
+                        ? 'Pantalla completa (F)'
+                        : 'Fullscreen (F)'
+                  }
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
+                    isFullscreen
+                      ? 'bg-cyanBrand text-obsidian border-cyanBrand'
+                      : 'bg-white/10 hover:bg-cyanBrand/25 border-white/15 text-white hover:text-cyanBrand'
+                  }`}
+                >
+                  {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+                  <span className="hidden sm:inline">
+                    {isFullscreen
+                      ? isEs
+                        ? 'Salir'
+                        : 'Exit'
+                      : isEs
+                        ? 'Pantalla completa'
+                        : 'Fullscreen'}
+                  </span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() =>
@@ -420,24 +625,68 @@ export function ClinicalImageGallery({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setLightboxIndex(null)}
+                  onClick={closeLightbox}
                   title={isEs ? 'Cerrar (Esc)' : 'Close (Esc)'}
-                  className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                  className="p-2 rounded-xl bg-white/10 hover:bg-rose-500/30 text-white cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
             </div>
 
-            {/* Lightbox Image + Prev / Next Controls */}
-            <div className="relative flex-1 bg-black/75 flex items-center justify-center min-h-[300px] overflow-hidden p-4 sm:px-14">
+            {/* Lightbox Image Viewport (Wheel Zoom + Drag Pan + Double-Click Fullscreen + Prev/Next) */}
+            <div
+              onWheel={(e) => {
+                e.preventDefault();
+                adjustZoom(e.deltaY < 0 ? 0.25 : -0.25);
+              }}
+              onPointerDown={(e) => {
+                if (zoom <= 1) return;
+                (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
+                setIsDragging(true);
+                dragStartRef.current = {
+                  x: e.clientX,
+                  y: e.clientY,
+                  panX: pan.x,
+                  panY: pan.y,
+                };
+              }}
+              onPointerMove={(e) => {
+                if (!dragStartRef.current || zoom <= 1) return;
+                const dx = e.clientX - dragStartRef.current.x;
+                const dy = e.clientY - dragStartRef.current.y;
+                setPan({
+                  x: dragStartRef.current.panX + dx,
+                  y: dragStartRef.current.panY + dy,
+                });
+              }}
+              onPointerUp={(e) => {
+                if (dragStartRef.current) {
+                  try {
+                    (e.currentTarget as HTMLDivElement).releasePointerCapture(e.pointerId);
+                  } catch {
+                    // ignore
+                  }
+                }
+                dragStartRef.current = null;
+                setIsDragging(false);
+              }}
+              onPointerCancel={() => {
+                dragStartRef.current = null;
+                setIsDragging(false);
+              }}
+              className={`relative flex-1 bg-black flex items-center justify-center min-h-[300px] overflow-hidden select-none ${
+                isFullscreen ? 'p-2 sm:px-14' : 'p-4 sm:px-14'
+              } ${zoom > 1 ? (isDragging ? 'cursor-grabbing' : 'cursor-grab') : ''}`}
+            >
               {navigablePhotos.length > 1 && (
                 <button
                   type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
                   onClick={goPrev}
                   aria-label={isEs ? 'Foto anterior' : 'Previous photo'}
                   title={isEs ? 'Anterior (←)' : 'Previous (←)'}
-                  className="absolute left-2 sm:left-3 z-10 p-2.5 sm:p-3 rounded-full bg-obsidian/85 hover:bg-cyanBrand hover:text-obsidian border border-white/20 text-white shadow-lg transition-all cursor-pointer"
+                  className="absolute left-2 sm:left-3 z-20 p-2.5 sm:p-3 rounded-full bg-obsidian/85 hover:bg-cyanBrand hover:text-obsidian border border-white/20 text-white shadow-lg transition-all cursor-pointer"
                 >
                   <ChevronLeft className="w-5 h-5" />
                 </button>
@@ -446,25 +695,53 @@ export function ClinicalImageGallery({
               <img
                 src={activePhoto.url}
                 alt={activePhoto.titulo}
-                className="max-h-[64vh] max-w-full w-auto rounded-xl object-contain select-none"
+                draggable={false}
+                onDoubleClick={() => void toggleFullscreen()}
+                style={{
+                  transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
+                  transition: isDragging ? 'none' : 'transform 160ms ease-out',
+                }}
+                className={`max-w-full w-auto rounded-xl object-contain select-none ${
+                  isFullscreen
+                    ? navigablePhotos.length > 1
+                      ? 'max-h-[calc(100vh-146px)]'
+                      : 'max-h-[calc(100vh-76px)]'
+                    : 'max-h-[68vh]'
+                }`}
               />
 
               {navigablePhotos.length > 1 && (
                 <button
                   type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
                   onClick={goNext}
                   aria-label={isEs ? 'Foto siguiente' : 'Next photo'}
                   title={isEs ? 'Siguiente (→)' : 'Next (→)'}
-                  className="absolute right-2 sm:right-3 z-10 p-2.5 sm:p-3 rounded-full bg-obsidian/85 hover:bg-cyanBrand hover:text-obsidian border border-white/20 text-white shadow-lg transition-all cursor-pointer"
+                  className="absolute right-2 sm:right-3 z-20 p-2.5 sm:p-3 rounded-full bg-obsidian/85 hover:bg-cyanBrand hover:text-obsidian border border-white/20 text-white shadow-lg transition-all cursor-pointer"
                 >
                   <ChevronRight className="w-5 h-5" />
                 </button>
               )}
+
+              {/* Subtle bottom hint */}
+              <div className="pointer-events-none absolute bottom-2.5 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-black/70 border border-white/10 text-[10px] text-slate-300 hidden sm:block">
+                {zoom > 1
+                  ? isEs
+                    ? 'Arrastra para mover · Rueda para zoom · 0 para restablecer'
+                    : 'Drag to pan · Scroll to zoom · 0 to reset'
+                  : isEs
+                    ? 'Rueda o +/- para zoom · Doble clic o F para pantalla completa'
+                    : 'Scroll or +/- to zoom · Double-click or F for fullscreen'}
+              </div>
             </div>
 
             {/* Thumbnail Strip Navigation */}
             {navigablePhotos.length > 1 && (
-              <div className="px-4 py-3 border-t border-white/10 bg-obsidian/90 shrink-0">
+              <div
+                className={`px-4 py-2.5 border-t border-white/10 shrink-0 ${
+                  isFullscreen ? 'bg-black/90' : 'bg-obsidian/90'
+                }`}
+              >
                 <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
                   {navigablePhotos.map((photo, idx) => {
                     const isCurrent = idx === lightboxIndex;
@@ -472,7 +749,10 @@ export function ClinicalImageGallery({
                       <button
                         key={photo.id}
                         type="button"
-                        onClick={() => setLightboxIndex(idx)}
+                        onClick={() => {
+                          resetZoomAndPan();
+                          setLightboxIndex(idx);
+                        }}
                         title={`${photo.titulo} (${photo.fechaLabel})`}
                         className={`relative w-16 h-12 rounded-lg overflow-hidden shrink-0 border-2 transition-all cursor-pointer ${
                           isCurrent

@@ -69,6 +69,10 @@ export function AppHeader({
 }: Props) {
   const isEs = lang === 'es';
   const isAdmin = currentUser.rol === 'administrador';
+  const canAccessPagos =
+    currentUser.rol === 'administrador' ||
+    currentUser.rol === 'asistente' ||
+    currentUser.rol === 'recepcionista';
   const canViewReports =
     currentUser.rol === 'administrador' ||
     currentUser.rol === 'odontologo' ||
@@ -136,7 +140,9 @@ export function AppHeader({
   }> = [
     { key: 'inicio', label: isEs ? 'Inicio' : 'Home', icon: Home },
     { key: 'expedientes', label: isEs ? 'Expedientes' : 'Patients', icon: Users },
-    { key: 'pagos', label: isEs ? 'Pagos' : 'Payments', icon: CreditCard, accent: 'emerald' },
+    ...(canAccessPagos
+      ? [{ key: 'pagos' as ActiveSection, label: isEs ? 'Pagos' : 'Payments', icon: CreditCard, accent: 'emerald' as const }]
+      : []),
     ...(canViewReports
       ? [{ key: 'reportes' as ActiveSection, label: isEs ? 'Reportes' : 'Reports', icon: BarChart3 }]
       : []),

@@ -236,7 +236,7 @@ export function PatientSummarySection({
       </div>
 
       {/* Executive Patient KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         <div className="p-3.5 rounded-2xl bg-obsidian/90 border border-white/10">
           <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
             {isEs ? 'Consultas' : 'Visits'}

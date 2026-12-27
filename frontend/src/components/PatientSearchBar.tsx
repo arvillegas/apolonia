@@ -13,6 +13,8 @@ interface Props {
   onSelectPatient: (patientId: string) => void;
   onOpenNewPatient: () => void;
   inputId?: string;
+  voiceSearchNonce?: number;
+  voiceSelectNonce?: number;
 }
 
 export function PatientSearchBar({
@@ -25,10 +27,28 @@ export function PatientSearchBar({
   onSelectPatient,
   onOpenNewPatient,
   inputId = 'patientSearchInput',
+  voiceSearchNonce = 0,
+  voiceSelectNonce = 0,
 }: Props) {
   const t = translations[lang];
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  // Open dropdown automatically when Apolonia voice search runs with a query
+  useEffect(() => {
+    if (voiceSearchNonce > 0 && search.trim()) {
+      setDropdownOpen(true);
+    }
+  }, [voiceSearchNonce]);
+
+  // Close dropdown and blur input when Apolonia selects a patient or navigates away
+  useEffect(() => {
+    if (voiceSelectNonce > 0) {
+      setDropdownOpen(false);
+      inputRef.current?.blur();
+    }
+  }, [voiceSelectNonce]);
 
   useEffect(() => {
     function handleOutsideClick(e: MouseEvent) {
@@ -55,6 +75,7 @@ export function PatientSearchBar({
         <div className="relative flex items-center">
           <Search className="w-4 h-4 text-cyanBrand absolute left-4 pointer-events-none" />
           <input
+            ref={inputRef}
             id={inputId}
             type="text"
             autoComplete="off"

@@ -103,6 +103,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PATCH, "/api/plan-items/*/estado").hasAnyRole("ODONTOLOGO", "ESPECIALISTA", "ADMINISTRADOR")
                         .requestMatchers(HttpMethod.PUT, "/api/configuracion/clinica").hasAnyRole("ODONTOLOGO", "ESPECIALISTA", "ADMINISTRADOR")
                         .requestMatchers(HttpMethod.PUT, "/api/configuracion/plantilla-receta").hasAnyRole("ODONTOLOGO", "ESPECIALISTA", "ADMINISTRADOR")
+                        // Pagos: exclusivo Administrador, Asistente y Recepcionista (doctores no acceden a caja)
+                        .requestMatchers(HttpMethod.POST, "/api/pagos").hasAnyRole("ADMINISTRADOR", "ASISTENTE", "RECEPCIONISTA")
                         // Reportes y estadísticas: Finanzas exclusivo Administrador; Clínicos/Epidemiología para Admin, Odontólogo y Especialista
                         .requestMatchers(HttpMethod.GET, "/api/reportes/finanzas").hasRole("ADMINISTRADOR")
                         .requestMatchers(HttpMethod.GET, "/api/reportes/**").hasAnyRole("ODONTOLOGO", "ESPECIALISTA", "ADMINISTRADOR")

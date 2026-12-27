@@ -138,9 +138,36 @@ export type WakeWordCommand =
   | { kind: 'ACTIVATE'; remainder: string }
   | { kind: 'DEACTIVATE' };
 
+// Shared phonetic wake-word token covering Chrome/Edge es-MX ASR confusions of "Apolonia"
+// (dropped initial "A", accents on í/ó, masculine -o, Bolonia/Boloña, Apolo, and "Colonia" only before a command verb).
+const APOLONIA_SIMPLE_WAKE_CLEAN =
+  '(?:(?:(?:a|la|o)\\s+)?(?:a?pol+oni[ao]|a?pol+ona|bol+on(?:i[ao]|a)|apolo|apolon))';
+
+const APOLONIA_COLONIA_CMD_LOOKAHEAD =
+  '(?=\\s+(?:activar|activa|desactivar|desactiva|ayuda|comandos|pieza|diente|buscar|busca|seleccionar|selecciona|abrir|abre|cerrar|cierra|regresar|regresa|volver|vuelve|bajar|baja|subir|sube|scroll|scrollear|ir|paso|siguiente|anterior|fotos|odonto(?:\\s*grama)?|tratamientos|recetas|notas|resumen|finalizar|toma|tomar|captura|capturar|guarda|guardar|herramienta|limpiar|deshacer|hasta|para|hacia)\\b)';
+
+const APOLONIA_WAKE_TOKEN_CLEAN = `(?:${APOLONIA_SIMPLE_WAKE_CLEAN}|colonia${APOLONIA_COLONIA_CMD_LOOKAHEAD})`;
+
+const APOLONIA_WAKE_RAW_TOKEN =
+  '(?:(?:(?:a|la|o)\\s+)?(?:[aá]?p[oó]l+[oó]n[ií][ao]|[aá]?p[oó]l+[oó]na|b[oó]l+[oó](?:n[ií][ao]|ña)|[aá]p[oó]lo(?:n)?)|c[oó]l[oó]n[ií]a(?=\\s+(?:activar|activa|desactivar|desactiva|ayuda|comandos|pieza|diente|buscar|busca|seleccionar|selecciona|abrir|abre|cerrar|cierra|regresar|regresa|volver|vuelve|bajar|baja|subir|sube|scroll|scrollear|ir|paso|siguiente|anterior|fotos|odonto(?:\\s*grama)?|tratamientos|recetas|notas|resumen|finalizar|toma|tomar|captura|capturar|guarda|guardar|herramienta|limpiar|deshacer|hasta|para|hacia)\\b))';
+
+const APOLONIA_PREFIX_REGEX = new RegExp(
+  `(?:^|[\\s,.;:!?¿¡]+)(?:(?:oye|hey|hola|ok)\\s+)?${APOLONIA_WAKE_RAW_TOKEN}(?=$|[\\s,.;:!?-])`,
+  'gi'
+);
+
+const DEACTIVATE_WAKE_REGEX = new RegExp(
+  `\\b(?:(?:${APOLONIA_WAKE_TOKEN_CLEAN})\\s+(?:desactivar|desactiva|desactivarse|apagar|apaga|pausar|pausa|detener|detente|deactivate|disable|sleep|pause|off)|(?:desactivar|desactiva|apagar|apaga|pausar|detener|deactivate|disable)\\s+(?:${APOLONIA_SIMPLE_WAKE_CLEAN}|agente(?:\\s+de\\s+voz)?|voz|microfono|voice(?:\\s+agent)?))\\b`
+);
+
+const ACTIVATE_WAKE_REGEX = new RegExp(
+  `\\b(?:(?:${APOLONIA_WAKE_TOKEN_CLEAN})\\s+(?:activar|activa|activarse|encender|enciende|escuchar|escucha|iniciar|inicia|despertar|despierta|activate|enable|start|wake(?:\\s+up)?|on)|(?:activar|activa|encender|iniciar|activate|enable|start)\\s+(?:${APOLONIA_SIMPLE_WAKE_CLEAN}|agente(?:\\s+de\\s+voz)?|voz|voice(?:\\s+agent)?))\\b`
+);
+
 /**
  * Detects explicit wake/sleep phrases like "Apolonia activar" / "Apolonia desactivar"
- * (including common SpeechRecognition phonetic variants such as "Apollonia" or "Polonia").
+ * (including common SpeechRecognition phonetic variants such as "Polonia", "a Polonia",
+ * "Apolonía", "Polonio", "Bolonia", or "Apolo").
  * If the user says a command in the same breath ("Apolonia activar, pieza 16 caries"),
  * returns the trailing text in `remainder`.
  */
@@ -152,16 +179,12 @@ export function detectWakeWordCommand(rawTranscript: string): WakeWordCommand | 
   if (!cleaned) return null;
 
   // Deactivate patterns first (so "desactivar" never accidentally matches "activar")
-  const deactivateRegex =
-    /\b(?:(?:a?pol+onia)\s+(?:desactivar|desactiva|desactivarse|apagar|apaga|pausar|pausa|detener|detente|deactivate|disable|sleep|pause|off)|(?:desactivar|desactiva|apagar|apaga|pausar|detener|deactivate|disable)\s+(?:a?pol+onia|agente(?:\s+de\s+voz)?|voz|microfono|voice(?:\s+agent)?))\b/;
-  if (deactivateRegex.test(cleaned)) {
+  if (DEACTIVATE_WAKE_REGEX.test(cleaned)) {
     return { kind: 'DEACTIVATE' };
   }
 
   // Activate patterns
-  const activateRegex =
-    /\b(?:(?:a?pol+onia)\s+(?:activar|activa|activarse|encender|enciende|escuchar|escucha|iniciar|inicia|despertar|despierta|activate|enable|start|wake(?:\s+up)?|on)|(?:activar|activa|encender|iniciar|activate|enable|start)\s+(?:a?pol+onia|agente(?:\s+de\s+voz)?|voz|voice(?:\s+agent)?))\b/;
-  const match = cleaned.match(activateRegex);
+  const match = cleaned.match(ACTIVATE_WAKE_REGEX);
   if (match && match.index !== undefined) {
     const afterMatch = cleaned.slice(match.index + match[0].length).trim();
     return { kind: 'ACTIVATE', remainder: afterMatch };
@@ -170,8 +193,22 @@ export function detectWakeWordCommand(rawTranscript: string): WakeWordCommand | 
   return null;
 }
 
-const APOLONIA_PREFIX_REGEX =
-  /(?:^|[\s,.;:!?¿¡]+)(?:(?:oye|hey|hola|ok)\s+)?a?pol+[oó]nia(?=$|[\s,.;:!?-])/gi;
+/**
+ * Normalizes phonetic ASR wake-word variants ("Polonia", "a Polonia", "Polonio", "Bolonia", etc.)
+ * into clean "Apolonia" for display in the voice log & live bar.
+ */
+export function normalizeWakeWordForDisplay(rawTranscript: string): string {
+  const trimmed = rawTranscript.trim();
+  if (!trimmed) return '';
+  APOLONIA_PREFIX_REGEX.lastIndex = 0;
+  return trimmed
+    .replace(APOLONIA_PREFIX_REGEX, (match) => {
+      const leading = match.match(/^[\s,.;:!?¿¡]+/)?.[0] ?? '';
+      return `${leading}Apolonia`;
+    })
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 /**
  * Extracts one or more command payloads prefixed by "Apolonia" (including phonetic variants
@@ -625,7 +662,7 @@ export function parseOdontogramaVoiceTranscript(
       actions.push({ type: 'UNDO' });
       continue;
     }
-    if (/\b(guardar\s+odontograma|guardar\s+cambios|guardar|save\s+odontogram|save)\b/.test(seg)) {
+    if (/\b(guardar\s+(?:el\s+)?odonto\s*grama|guardar\s+cambios|guardar|save\s+odonto\s*gram|save)\b/.test(seg)) {
       actions.push({ type: 'SAVE' });
       continue;
     }
