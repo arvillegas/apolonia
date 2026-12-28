@@ -73,6 +73,16 @@ function formatDateLabel(raw: string, isEs: boolean): string {
   return raw;
 }
 
+function isArchivoDisponible(f: ArchivoClinico): boolean {
+  return Boolean(f.archivoLocalDisponible || f.rutaAlmacenamiento?.startsWith('r2://'));
+}
+
+function isImageFile(f: ArchivoClinico): boolean {
+  const mime = (f.mimeType || '').toLowerCase();
+  if (mime.startsWith('image/')) return true;
+  return /\.(jpe?g|png|webp|gif|bmp)$/i.test(f.nombreArchivoOriginal || '');
+}
+
 export function ClinicalImageGallery({
   archivos,
   tiposArchivo,
@@ -161,40 +171,54 @@ export function ClinicalImageGallery({
     return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
   }, []);
 
+  const previewCacheRef = useRef<Record<string, string>>({});
+
   useEffect(() => {
     let cancelled = false;
-    const createdUrls: string[] = [];
+    const imageFiles = archivos.filter((f) => isArchivoDisponible(f) && isImageFile(f));
+    const validIds = new Set(imageFiles.map((f) => f.id));
 
-    async function loadImagePreviews() {
-      const imageFiles = archivos.filter((f) => f.archivoLocalDisponible && f.mimeType.startsWith('image/'));
-      const entries: Array<[string, string]> = [];
-      for (const f of imageFiles) {
+    // Revoke only URLs for files that are no longer in the list
+    for (const [id, url] of Object.entries(previewCacheRef.current)) {
+      if (!validIds.has(id)) {
+        URL.revokeObjectURL(url);
+        delete previewCacheRef.current[id];
+      }
+    }
+    setPreviews({ ...previewCacheRef.current });
+
+    const missing = imageFiles.filter((f) => !previewCacheRef.current[f.id]);
+    if (missing.length === 0) return;
+
+    Promise.all(
+      missing.map(async (f) => {
         try {
           const url = await api.obtenerBlobUrlArchivo(f.id);
           if (cancelled) {
             URL.revokeObjectURL(url);
             return;
           }
-          createdUrls.push(url);
-          entries.push([f.id, url]);
+          previewCacheRef.current[f.id] = url;
+          setPreviews((prev) => ({ ...prev, [f.id]: url }));
         } catch {
           // ignore preview errors; fallback to icon + download
         }
-      }
-      if (!cancelled) {
-        setPreviews(Object.fromEntries(entries));
-      }
-    }
-
-    loadImagePreviews();
+      })
+    );
 
     return () => {
       cancelled = true;
-      for (const url of createdUrls) {
+    };
+  }, [archivos]);
+
+  useEffect(() => {
+    const cache = previewCacheRef.current;
+    return () => {
+      for (const url of Object.values(cache)) {
         URL.revokeObjectURL(url);
       }
     };
-  }, [archivos]);
+  }, []);
 
   // Build consultation lookup maps (by ID and by YYYY-MM-DD date)
   const { consultaById, consultaByDate } = useMemo(() => {
@@ -375,7 +399,8 @@ export function ClinicalImageGallery({
   function renderCard(f: ArchivoClinico) {
     const tipoLabel = tiposArchivo.find((t) => t.codigo === f.tipo)?.nombre || f.tipo;
     const previewUrl = previews[f.id];
-    const isImg = f.mimeType.startsWith('image/');
+    const isImg = isImageFile(f);
+    const isAvailable = isArchivoDisponible(f);
     const subtitle = `${tipoLabel}${f.piezasDentales ? ` · Pieza ${f.piezasDentales}` : ''} · ${Math.max(1, Math.round(f.tamanoBytes / 1024))} KB`;
     const navIdx = photoIndexById.get(f.id);
 
@@ -412,7 +437,7 @@ export function ClinicalImageGallery({
               <FileText className="w-6 h-6 text-indigo-300/80" />
             )}
             <span className="text-[11px] font-mono">
-              {f.archivoLocalDisponible ? (isImg ? 'IMG' : 'DOC') : 'Demo S3'}
+              {isAvailable ? (isImg ? (isEs ? 'Cargando...' : 'Loading...') : 'DOC') : 'Demo S3'}
             </span>
           </div>
         )}
@@ -430,7 +455,7 @@ export function ClinicalImageGallery({
             )}
           </div>
 
-          {f.archivoLocalDisponible && (
+          {isAvailable && (
             <button
               type="button"
               onClick={() =>

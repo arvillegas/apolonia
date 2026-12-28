@@ -351,6 +351,22 @@ export function OdontogramaEditor({
   const piezasRef = useRef(piezas);
   const tipoDenticionRef = useRef(tipoDenticion);
   const activeToolRef = useRef(activeTool);
+  const dirtyRef = useRef(dirty);
+  const savingInFlightRef = useRef(false);
+  const autoSavePayloadRef = useRef({
+    pacienteId,
+    tipoDenticion,
+    piezas,
+    observaciones,
+    actualizadoPor,
+    consultaId,
+    citaId,
+    motivoConsulta,
+    readOnly,
+    isEs,
+    onSaved,
+    onToast,
+  });
 
   useEffect(() => {
     piezasRef.current = piezas;
@@ -363,6 +379,89 @@ export function OdontogramaEditor({
   useEffect(() => {
     activeToolRef.current = activeTool;
   }, [activeTool]);
+
+  useEffect(() => {
+    dirtyRef.current = dirty;
+  }, [dirty]);
+
+  // Keep latest editable state in ref (updated in effect so cleanup on pacienteId switch
+  // still sees the outgoing patient's exact unsaved payload).
+  useEffect(() => {
+    autoSavePayloadRef.current = {
+      pacienteId,
+      tipoDenticion,
+      piezas,
+      observaciones,
+      actualizadoPor,
+      consultaId,
+      citaId,
+      motivoConsulta,
+      readOnly,
+      isEs,
+      onSaved,
+      onToast,
+    };
+  }, [
+    pacienteId,
+    tipoDenticion,
+    piezas,
+    observaciones,
+    actualizadoPor,
+    consultaId,
+    citaId,
+    motivoConsulta,
+    readOnly,
+    isEs,
+    onSaved,
+    onToast,
+  ]);
+
+  // Auto-save unsaved odontogram edits when leaving Step 3, closing consultation,
+  // switching main sections, or switching to another patient.
+  useEffect(() => {
+    return () => {
+      const snap = autoSavePayloadRef.current;
+      if (snap.readOnly || !dirtyRef.current || savingInFlightRef.current) return;
+      dirtyRef.current = false;
+      savingInFlightRef.current = true;
+      api
+        .guardarOdontograma(snap.pacienteId, {
+          tipoDenticion: snap.tipoDenticion,
+          piezas: snap.piezas,
+          observaciones: snap.observaciones.trim() || null,
+          actualizadoPor: snap.actualizadoPor || null,
+          consultaId: snap.consultaId || null,
+          citaId: snap.citaId || null,
+          motivoConsulta: snap.motivoConsulta || null,
+        })
+        .then((saved) => {
+          snap.onSaved?.(saved);
+          snap.onToast?.(
+            snap.isEs
+              ? 'Odontograma guardado automáticamente.'
+              : 'Odontogram auto-saved.'
+          );
+        })
+        .catch((err: unknown) => {
+          const msg = err instanceof Error ? err.message : 'Error';
+          snap.onToast?.(msg, true);
+        })
+        .finally(() => {
+          savingInFlightRef.current = false;
+        });
+    };
+  }, [pacienteId]);
+
+  // Warn if closing/reloading browser tab while edits haven't been flushed yet
+  useEffect(() => {
+    if (readOnly || !dirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [readOnly, dirty]);
 
   useEffect(() => {
     return () => {
@@ -654,7 +753,8 @@ export function OdontogramaEditor({
   }, [readOnly]);
 
   async function handleSave() {
-    if (readOnly) return;
+    if (readOnly || savingInFlightRef.current) return;
+    savingInFlightRef.current = true;
     setSaving(true);
     try {
       const saved = await api.guardarOdontograma(pacienteId, {
@@ -666,6 +766,7 @@ export function OdontogramaEditor({
         citaId: citaId || null,
         motivoConsulta: motivoConsulta || null,
       });
+      dirtyRef.current = false;
       setDirty(false);
       try {
         const updatedHist = await api.getOdontogramaHistorial(pacienteId);
@@ -683,6 +784,7 @@ export function OdontogramaEditor({
     } catch (err) {
       onToast?.((err as Error).message, true);
     } finally {
+      savingInFlightRef.current = false;
       setSaving(false);
     }
   }
@@ -1297,7 +1399,7 @@ export function OdontogramaEditor({
             <div className="flex flex-wrap items-center gap-2">
               {!readOnly && dirty && (
                 <span className="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[11px] font-bold">
-                  {isEs ? 'Cambios sin guardar' : 'Unsaved changes'}
+                  {isEs ? 'Cambios pendientes · se guardan al salir' : 'Pending changes · auto-saved on exit'}
                 </span>
               )}
               {!readOnly && (

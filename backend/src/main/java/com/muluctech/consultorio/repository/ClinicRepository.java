@@ -1397,6 +1397,23 @@ public class ClinicRepository {
     // -------------------------------------------------------------------------
     // Archivos Clínicos Adjuntos
     // -------------------------------------------------------------------------
+    private static boolean archivoDisponible(String ruta) {
+        if (ruta == null || ruta.isBlank()) {
+            return false;
+        }
+        if (ruta.startsWith("r2://")) {
+            return true;
+        }
+        if (ruta.startsWith("s3://")) {
+            return false;
+        }
+        try {
+            return Files.exists(Path.of(ruta));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     public List<ArchivoClinicoDto> listarArchivosPaciente(UUID pacienteId) {
         return jdbc.sql("""
                 SELECT
@@ -1411,7 +1428,7 @@ public class ClinicRepository {
                 .param("pacienteId", pacienteId)
                 .query((rs, rowNum) -> {
                     String ruta = rs.getString("ruta_almacenamiento");
-                    boolean localExiste = ruta != null && !ruta.startsWith("s3://") && Files.exists(Path.of(ruta));
+                    boolean localExiste = archivoDisponible(ruta);
                     return new ArchivoClinicoDto(
                             rs.getObject("id", UUID.class),
                             rs.getObject("paciente_id", UUID.class),
@@ -1446,7 +1463,7 @@ public class ClinicRepository {
                 .param("id", archivoId)
                 .query((rs, rowNum) -> {
                     String ruta = rs.getString("ruta_almacenamiento");
-                    boolean localExiste = ruta != null && !ruta.startsWith("s3://") && Files.exists(Path.of(ruta));
+                    boolean localExiste = archivoDisponible(ruta);
                     return new ArchivoClinicoDto(
                             rs.getObject("id", UUID.class),
                             rs.getObject("paciente_id", UUID.class),
