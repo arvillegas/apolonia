@@ -1622,6 +1622,19 @@ public class ClinicRepository {
                     .query(UUID.class)
                     .optional()
                     .orElse(null);
+        } else {
+            existingSnapshotId = jdbc.sql("""
+                    SELECT id FROM odontograma_historial
+                    WHERE paciente_id = :pacienteId
+                      AND consulta_id IS NULL
+                      AND cita_id IS NULL
+                      AND creado_en::date = CURRENT_DATE
+                    ORDER BY creado_en DESC LIMIT 1
+                    """)
+                    .param("pacienteId", pacienteId)
+                    .query(UUID.class)
+                    .optional()
+                    .orElse(null);
         }
 
         if (existingSnapshotId != null) {

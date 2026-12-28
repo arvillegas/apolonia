@@ -67,7 +67,7 @@ export function PublicBookingPage({ lang, onToggleLang, onGoToHome, onGoToLogin 
   const [telefono, setTelefono] = useState('');
   const [email, setEmail] = useState('');
   const [fechaNacimiento, setFechaNacimiento] = useState('1994-06-15');
-  const [motivo, setMotivo] = useState('Consulta de valoración y diagnóstico');
+  const [motivo, setMotivo] = useState('');
   const [alergias, setAlergias] = useState('');
   const [notas, setNotas] = useState('');
   const [website, setWebsite] = useState(''); // honeypot
@@ -106,9 +106,6 @@ export function PublicBookingPage({ lang, onToggleLang, onGoToHome, onGoToLogin 
       .getPublicAgendaInfo()
       .then((data) => {
         setInfo(data);
-        if (data.motivos.length > 0) {
-          setMotivo(data.motivos[0].nombre);
-        }
         // Pick first available date starting today
         const activeSet = new Set(data.horarioSemanal.filter((x) => x.activo).map((x) => x.dia.toUpperCase()));
         for (let offset = 0; offset <= data.diasAnticipacionMax; offset++) {
@@ -170,7 +167,7 @@ export function PublicBookingPage({ lang, onToggleLang, onGoToHome, onGoToLogin 
         fechaNacimiento,
         odontologoId: selectedSlot.odontologoId,
         fechaHoraInicio: selectedSlot.inicioIso,
-        motivo,
+        motivo: motivo.trim(),
         alergias: alergias.trim() || null,
         notas: notas.trim() || null,
         website,
@@ -190,6 +187,7 @@ export function PublicBookingPage({ lang, onToggleLang, onGoToHome, onGoToLogin 
     setApellidos('');
     setTelefono('');
     setEmail('');
+    setMotivo('');
     setAlergias('');
     setNotas('');
     // Refresh slots
@@ -637,21 +635,19 @@ export function PublicBookingPage({ lang, onToggleLang, onGoToHome, onGoToLogin 
                         {isEs ? 'Motivo de la consulta' : 'Reason for visit'}
                         <RequiredMark />
                       </label>
-                      <select
+                      <input
+                        type="text"
+                        required
+                        maxLength={250}
                         value={motivo}
                         onChange={(e) => setMotivo(e.target.value)}
+                        placeholder={
+                          isEs
+                            ? 'Ej. Limpieza dental, dolor de muela, valoración...'
+                            : 'e.g. Dental cleaning, toothache, checkup...'
+                        }
                         className="w-full px-3.5 py-2.5 rounded-xl bg-obsidian border border-white/15 focus:border-cyanBrand text-white text-sm"
-                      >
-                        {info.motivos.map((m) => (
-                          <option key={m.id} value={m.nombre}>
-                            {m.nombre}
-                          </option>
-                        ))}
-                        <option value="Urgencia / Dolor dental">
-                          {isEs ? 'Urgencia / Dolor dental' : 'Dental emergency / Pain'}
-                        </option>
-                        <option value="Consulta general">{isEs ? 'Otra consulta general' : 'General checkup'}</option>
-                      </select>
+                      />
                     </div>
                   </div>
 
